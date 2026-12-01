@@ -471,12 +471,14 @@ function viewStatus(client, note) {
   };
 }
 
-function viewStatusPacks(client) {
-  const sample = (list) => list.map(e => `• ${entryText({ ...e, text: presence.render(e.text, client) })}`).join('\n');
+async function viewStatusPacks(client) {
+  const sample = async (list) => (await Promise.all(list.map(async e => `• ${entryText({ ...e, text: await presence.render(e.text, client) })}`))).join('\n');
+  const samples = [];
+  for (const p of presence.PACKS) samples.push(`**${p.label}**: ${p.desc}\n${await sample(p.list)}`);
   return {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Ready-made status sets').setDescription([
       'Pick a set to replace your current list. Numbers shown are live, as they would appear right now. You can edit anything afterwards.', '',
-      ...presence.PACKS.map(p => `**${p.label}**: ${p.desc}\n${sample(p.list)}`)].join('\n').slice(0, 3900))],
+      ...samples].join('\n').slice(0, 3900))],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('owner:st_pack').setPlaceholder('Use a set…').addOptions(presence.PACKS.map(p => ({ label: p.label, value: p.key, description: p.desc.slice(0, 100) })))),
       row(back('status', 'Back to status')),
@@ -497,13 +499,13 @@ function viewStatusNew(type = 'playing') {
   };
 }
 
-function viewStatusOne(client, id, note) {
+async function viewStatusOne(client, id, note) {
   const e = presence.list().find(x => x.id === id);
   if (!e) return viewStatus(client, 'That status no longer exists.');
   const list = presence.list(), i = list.indexOf(e);
   return {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle(`Status ${i + 1}`).setDescription([note,
-      `**Type:** ${typeLabel(e.type)}`, `**Text:** ${e.text}`, `**Shows as:** ${typeLabel(e.type) === 'Custom' ? '' : typeLabel(e.type) + ' '}${presence.render(e.text, client)}`].filter(Boolean).join('\n'))],
+      `**Type:** ${typeLabel(e.type)}`, `**Text:** ${e.text}`, `**Shows as:** ${typeLabel(e.type) === 'Custom' ? '' : typeLabel(e.type) + ' '}${await presence.render(e.text, client)}`].filter(Boolean).join('\n'))],
     components: [
       row(new StringSelectMenuBuilder().setCustomId(`owner:st_type:${id}`).setPlaceholder('Change the type')
         .addOptions(Object.entries(presence.TYPES).map(([value, t]) => ({ label: t.label, value, default: value === e.type })))),
@@ -693,7 +695,7 @@ async function handleComponent(interaction, client) {
       const current = presence.list().find(e => e.id === parts[2]);
       const res = presence.edit(parts[2], current?.type, interaction.fields.getTextInputValue('text'));
       if (res.ok) { audit({ action: 'Bot status edited', actor: interaction.user }); presence.refresh(client); }
-      await show(interaction, res.ok ? viewStatusOne(client, parts[2], 'Saved.') : viewStatus(client, res.error));
+      await show(interaction, res.ok ? await viewStatusOne(client, parts[2], 'Saved.') : viewStatus(client, res.error));
       return true;
     }
     return false;
@@ -720,7 +722,7 @@ async function handleComponent(interaction, client) {
       await show(interaction, viewBlocks(`${kind === 'u' ? 'User' : 'Server'} \`${target}\` can use the bot again.`));
       return true;
     }
-    if (action === 'st_pick') { await show(interaction, viewStatusOne(client, v)); return true; }
+    if (action === 'st_pick') { await show(interaction, await viewStatusOne(client, v)); return true; }
     if (action === 'st_tpl') {
       const t = presence.TEMPLATES[Number(v)];
       const res = t ? presence.add(t.type, t.text) : { ok: false, error: 'That template no longer exists.' };
@@ -739,7 +741,7 @@ async function handleComponent(interaction, client) {
       const current = presence.list().find(e => e.id === parts[2]);
       const res = current ? presence.edit(parts[2], v, current.text) : { ok: false };
       if (res.ok) { audit({ action: 'Bot status type changed', actor: interaction.user, details: v }); presence.refresh(client); }
-      await show(interaction, viewStatusOne(client, parts[2], res.ok ? 'Saved.' : 'That status no longer exists.'));
+      await show(interaction, await viewStatusOne(client, parts[2], res.ok ? 'Saved.' : 'That status no longer exists.'));
       return true;
     }
     if (action === 'st_online') { presence.setStatus(v); audit({ action: 'Bot presence changed', actor: interaction.user, details: v }); presence.refresh(client); await show(interaction, viewStatus(client, 'Saved.')); return true; }
@@ -792,7 +794,7 @@ async function handleComponent(interaction, client) {
     case 'blk_add':    await interaction.showModal(blockModal()); return true;
     case 'blk_rmview': await show(interaction, viewUnblock()); return true;
     case 'st_new':     await show(interaction, viewStatusNew()); return true;
-    case 'st_packs':   await show(interaction, viewStatusPacks(client)); return true;
+    case 'st_packs':   await show(interaction, await viewStatusPacks(client)); return true;
     case 'st_shuffle': { const on = !presence.settings().shuffle; presence.setShuffle(on); audit({ action: 'Status shuffle changed', actor: interaction.user, details: on ? 'on' : 'off' }); presence.refresh(client); await show(interaction, viewStatus(client, `Shuffle is ${on ? 'on' : 'off'}.`)); return true; }
     case 'st_text':    await interaction.showModal(statusTextModal(`owner:st_addmodal:${parts[2]}`, 'New status')); return true;
     case 'st_edit': {
@@ -801,7 +803,7 @@ async function handleComponent(interaction, client) {
       await interaction.showModal(statusTextModal(`owner:st_editmodal:${e.id}`, 'Edit status', e.text));
       return true;
     }
-    case 'st_mv': { presence.move(parts[2], Number(parts[3])); presence.refresh(client); await show(interaction, viewStatusOne(client, parts[2])); return true; }
+    case 'st_mv': { presence.move(parts[2], Number(parts[3])); presence.refresh(client); await show(interaction, await viewStatusOne(client, parts[2])); return true; }
     case 'st_rm': {
       const res = presence.remove(parts[2]);
       if (res.ok) { audit({ action: 'Bot status removed', actor: interaction.user }); presence.refresh(client); }

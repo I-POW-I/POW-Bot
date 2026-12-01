@@ -115,14 +115,18 @@ const clockNow = () => new Intl.DateTimeFormat('en-GB', { hour: 'numeric', minut
 const dayNow = () => new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZone: zone() }).format(new Date());
 
 /** Fill in the placeholders. */
-function render(text, client) {
-  return String(text)
+async function render(text, client) {
+  // the two hour counts come from the database, so they are read first and dropped in below
+  const t = String(text);
+  const hours = /\{voicehours\}/i.test(t) ? number(await voiceHours()) : '';
+  const today = /\{today\}/i.test(t) ? number(await hoursToday()) : '';
+  return t
     .replace(/\{members\}|\{users\}/gi, () => number(totalMembers(client)))
-    .replace(/\{voicehours\}/gi, async () => number(await voiceHours()))
+    .replace(/\{voicehours\}/gi, hours)
     .replace(/\{voicenow\}/gi, () => number(inVoiceNow(client)))
     .replace(/\{streaming\}/gi, () => number(streamingNow(client)))
     .replace(/\{calls\}/gi, () => number(callCount(client)))
-    .replace(/\{today\}/gi, async () => number(await hoursToday()))
+    .replace(/\{today\}/gi, today)
     .replace(/\{commands\}/gi, () => number(commandsToday()))
     .replace(/\{day\}/gi, () => dayNow())
     .replace(/\{time\}/gi, () => clockNow())
@@ -190,7 +194,7 @@ function reset() { globalConfig.update(s => { s.presence = { status: 'dnd', rota
 let index = 0, timer = null, lastClient = null;
 
 /** Apply the next status now. Safe to call at any time. */
-function apply(client, { advance = true } = {}) {
+async function apply(client, { advance = true } = {}) {
   try {
     if (!client?.user) return;
     const l = list();
@@ -199,7 +203,7 @@ function apply(client, { advance = true } = {}) {
     const entry = l[index];
     client.user.setPresence({
       status: settings().status,
-      activities: [{ name: render(entry.text, client), type: TYPES[entry.type]?.type ?? ActivityType.Custom }],
+      activities: [{ name: await render(entry.text, client), type: TYPES[entry.type]?.type ?? ActivityType.Custom }],
     });
   } catch (err) {
     log('WARN', 'Could not update the bot status', { err });
@@ -208,20 +212,20 @@ function apply(client, { advance = true } = {}) {
 
 function schedule(client) {
   clearTimeout(timer);
-  timer = setTimeout(() => { apply(client); schedule(client); }, settings().rotateSeconds * 1000);
+  timer = setTimeout(() => { apply(client).catch(() => {}); schedule(client); }, settings().rotateSeconds * 1000);
   timer.unref?.();
 }
 
 /** Show the current status straight away (after the owner edits the list, or the bot joins/leaves a channel). */
 function refresh(client = lastClient) {
   if (!client) return;
-  index = -1; apply(client); schedule(client);
+  index = -1; apply(client).catch(() => {}); schedule(client);
 }
 
 function start(client) {
   lastClient = client;
   index = -1;
-  apply(client);
+  apply(client).catch(() => {});
   schedule(client);
   log('INFO', `Status rotation started (${list().length} status(es), every ${settings().rotateSeconds}s)`);
 }
