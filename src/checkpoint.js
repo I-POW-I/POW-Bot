@@ -63,25 +63,18 @@ function isExempt(member, s) {
 
 // ── The warning message in the channel ────────────────────────────────────────
 
-function warningMessage(s) {
-  return {
-    embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('⛔ Do not post in this channel')
-      .setDescription([
-        'This channel is a trap for spam bots and hacked accounts.',
-        `Anyone who sends a message here is **${actionText(s)}** automatically.`,
-        '',
-        'Nothing happens in this channel, so there is no reason to type in it. If you can read this, you are fine: just do not post.',
-      ].join('\n'))],
-  };
+function warningMessage(s, guild) {
+  const t = require('./messages').render('checkpoint.warning', guild?.id, { server: guild?.name || '', action: actionText(s) });
+  return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
 }
 
 /** Post the warning, or refresh the one that is already there. */
 async function postWarning(guild, channel, s) {
   if (s.messageId) {
     const old = await channel.messages.fetch(s.messageId).catch(() => null);
-    if (old) { await old.edit(warningMessage(s)); return old.id; }
+    if (old) { await old.edit(warningMessage(s, guild)); return old.id; }
   }
-  const sent = await channel.send(warningMessage(s));
+  const sent = await channel.send(warningMessage(s, guild));
   await sent.pin().catch(() => {});
   return sent.id;
 }
@@ -156,13 +149,8 @@ async function sendLog(guild, s, embed) {
 const inFlight = new Set();   // one action per member at a time, however many messages they post
 
 function dmFor(guild, s) {
-  const lines = {
-    softban: 'You were removed because you posted in a channel that exists only to catch spam bots and hacked accounts. If this was really you, you are free to rejoin. If your account was hacked, change your password and turn on two factor authentication first.',
-    kick:    'You were removed because you posted in a channel that exists only to catch spam bots and hacked accounts. If this was really you, you are free to rejoin. If your account was hacked, change your password and turn on two factor authentication first.',
-    ban:     'You were banned because you posted in a channel that exists only to catch spam bots and hacked accounts. If this was a mistake, contact the server staff.',
-    timeout: `You were timed out for ${duration(TIMEOUTS[s.timeout])} because you posted in a channel that exists only to catch spam bots and hacked accounts. If your account was hacked, change your password and turn on two factor authentication.`,
-  };
-  return { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle(`Security check in ${guild.name}`).setDescription(lines[s.action])] };
+  const t = require('./messages').render(`checkpoint.dm.${s.action}`, guild.id, { server: guild.name, action: actionText(s), duration: duration(TIMEOUTS[s.timeout]) });
+  return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
 }
 
 /** Do what the server chose. Returns { ok, text } and never throws. */

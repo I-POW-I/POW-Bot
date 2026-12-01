@@ -111,22 +111,10 @@ async function sendLog(guild, embed) {
 
 // ── The message to the member ─────────────────────────────────────────────────
 
-const DM_LINES = {
-  warn:      (g) => `You received a warning in **${g}**.`,
-  timeout:   (g, c) => `You were timed out in **${g}** for ${duration(c.duration_ms)}.`,
-  untimeout: (g) => `Your timeout in **${g}** was removed.`,
-  kick:      (g) => `You were kicked from **${g}**. You can rejoin if you have an invite.`,
-  softban:   (g) => `You were removed from **${g}** and your recent messages were deleted. You can rejoin if you have an invite.`,
-  ban:       (g) => `You were banned from **${g}**.`,
-  unban:     (g) => `You were unbanned from **${g}**.`,
-};
-
 async function notify(guild, user, c) {
   if (!settings(guild.id).dm || !user?.send) return false;
-  const embed = new EmbedBuilder().setColor((ACTIONS[c.action] || {}).colour || 0x5865F2)
-    .setTitle(`${ACTIONS[c.action]?.label || 'Moderation action'} · Case #${c.number}`)
-    .setDescription([DM_LINES[c.action](guild.name, c), '', `**Reason:** ${(c.reason || 'No reason given').slice(0, 800)}`,
-      c.action === 'ban' ? '\nIf you think this is a mistake, contact the server staff.' : null].filter(v => v != null).join('\n'));
+  const t = require('./messages').render(`mod.dm.${c.action}`, guild.id, { server: guild.name, reason: (c.reason || 'No reason given').slice(0, 800), case: c.number, duration: c.duration_ms ? duration(c.duration_ms) : '' });
+  const embed = new EmbedBuilder().setColor((ACTIONS[c.action] || {}).colour || 0x5865F2).setTitle(t.title).setDescription(t.description);
   return user.send({ embeds: [embed] }).then(() => true).catch(() => false);
 }
 

@@ -30,7 +30,7 @@ async function run() {
   catch { log('WARN', 'PostgreSQL test skipped: the pg package is not installed', { tag: 'DATA' }); return; }
 
   const started = Date.now();
-  const client = new Client({ connectionString: url, connectionTimeoutMillis: 8000, query_timeout: 5000 });
+  const client = new Client({ connectionString: url, connectionTimeoutMillis: 30000, query_timeout: 15000 });
   client.on('error', () => {});
   try {
     await client.connect();

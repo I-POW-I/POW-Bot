@@ -33,6 +33,8 @@ const DEFAULTS = () => ({
   restarts:    [],
   gameHub:     { channels: {}, seen: {} },
   disabledCommands: [],
+  access:      { caps: {} },
+  messages:    {},
   pendingRestart: null,
 });
 
@@ -58,6 +60,8 @@ function load() {
     restarts:    Array.isArray(raw.restarts) ? raw.restarts : [],
     gameHub:     { channels: { ...(raw.gameHub?.channels || {}) }, seen: { ...(raw.gameHub?.seen || {}) } },
     disabledCommands: Array.isArray(raw.disabledCommands) ? raw.disabledCommands : [],
+    access:      { caps: { ...(raw.access?.caps || {}) } },
+    messages:    { ...(raw.messages || {}) },
   };
   return state;
 }

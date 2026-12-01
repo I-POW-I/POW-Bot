@@ -25,6 +25,7 @@ const system           = require('./system');
 const discloud         = require('./discloud');
 const globalConfig     = require('./globalConfig');
 const { isBotAdmin }   = require('./permissions');
+const access = require('./access');
 const { audit, formatBreadcrumbs, recentBreadcrumbs } = require('./diagnostics');
 
 const MEMORY_CHECK_MS    = 60_000;
@@ -364,6 +365,8 @@ async function handleComponent(interaction, client) {
   if (!interaction.isButton() || !(id.startsWith('alert_') || id.startsWith('restart_'))) return false;
 
   if (!isBotAdmin(interaction.user.id)) { await deny(interaction); return true; }
+  const need = id === 'alert_mute' ? 'alerts' : id === 'alert_logs' ? 'logs' : (id === 'alert_restart' || id.startsWith('restart_confirm:')) ? 'restart' : null;
+  if (need && !access.can(interaction.user.id, need)) { await interaction.reply({ content: 'The bot owner has not given you access to this. They can change it in /owner > Access.', flags: [MessageFlags.Ephemeral] }); return true; }
 
   if (id === 'alert_mute') {
     alerts.mute(3600e3);

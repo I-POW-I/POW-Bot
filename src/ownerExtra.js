@@ -80,7 +80,7 @@ function toolsView(note) {
     '**Health**: how responsive the bot is, memory and the database.',
     '**Game Updates Hub**: whether the hub server is connected and which games have a channel.'].filter(Boolean).join('\n'))],
   components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_hub', 'Game Updates Hub'), btn('owner:x_cmds', 'Switch commands off')),
-    row(btn('owner:x_save', 'Save data now'), btn('owner:home', 'Back'))] };
+    row(btn('owner:x_save', 'Save data now'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 /** Commands the owner can switch off for everyone (the owner and bot admins can still use them). /owner and /setup can never be switched off. */
@@ -171,7 +171,7 @@ function usageView() {
       { name: 'Most used commands', value: u.top.length ? u.top.map(([n, v], i) => `${i + 1}. \`/${n}\` · ${v}`).join('\n') : 'None yet', inline: false },
       { name: 'Since the last restart', value: (() => { const c = d.getCounters(); return `${c.commands} commands · ${c.buttons} buttons · ${c.errors} errors · ${c.warnings} warnings`; })(), inline: false },
     );
-  return { embeds: [embed], components: [row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn('owner:x_stats', 'Refresh'), btn('owner:home', 'Back'))] };
+  return { embeds: [embed], components: [row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn('owner:x_stats', 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
 function errorsView() {
@@ -213,7 +213,7 @@ async function handle(interaction, client) {
       await interaction.update(toolsView('Everything is written to disk.')); return true;
     }
     case 'x_health': await interaction.update(await healthView()); return true;
-    case 'x_hub': await interaction.update(hubView(client || interaction.client)); return true;
+    case 'x_hub': await interaction.deferUpdate(); await interaction.editReply(await require('./ownerGameHub').viewList(client || interaction.client)); return true;
     case 'x_stats': await interaction.update(usageView()); return true;
     case 'x_errors': await interaction.update(errorsView()); return true;
     case 'x_look': {

@@ -134,6 +134,7 @@ async function pollUpdates(client) {
       }
     } catch (err) { log('WARN', 'Failed to post a game update', { game: sub.game_name, err }); }
   }
+  await require('./gameHub').pollOwned(client, mirrored).catch(() => {});   // games added in /owner > Game Hub, whether or not a server follows them
 }
 
 /** Every way a post can be recognised: its number(s) and its title (letters and digits only, no commas). */

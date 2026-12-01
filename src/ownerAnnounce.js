@@ -101,7 +101,7 @@ function viewHome(note) {
       'Post a changelog, an update, a maintenance notice or other news to the servers you choose.',
       '',
       'You write it, preview it, then choose the servers and the channel in each one. Nothing is selected for you, and nothing is sent until you confirm.'].filter(Boolean).join('\n'))],
-    components: [row(select), row(btn('owner:ann_hist', 'Sent announcements'), btn('owner:home', 'Back'))],
+    components: [row(select), row(btn('owner:ann_hist', 'Sent announcements'), btn('owner:to:grp_bot', 'Back'))],
   };
 }
 

@@ -24,6 +24,7 @@ const {
 const crypto = require('crypto');
 
 const { isOwner, isBotAdmin, ownerIds } = require('./permissions');
+const access = require('./access');
 require('./ownerExtra');   // starts measuring how responsive the bot is from the moment it starts
 const globalConfig = require('./globalConfig');
 const alerts       = require('./errorAlerts');
@@ -49,20 +50,33 @@ const FEATURES = {
 };
 
 const SECTIONS = [
-  { key: 'overview',  emoji: '📊', label: 'Overview',                 desc: 'System, usage, services and safety settings' },
-  { key: 'servers',   emoji: '🌐', label: 'Servers',                  desc: 'Every server the bot is in' },
-  { key: 'alerts',    emoji: '🔔', label: 'Alerts',                   desc: 'Where alerts go, mute, console digest, memory restart' },
-  { key: 'status',    emoji: '💬', label: 'Bot status',               desc: 'The rotating status line under the bot\'s name', ownerOnly: true },
-  { key: 'announce',  emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
-  { key: 'tools',     emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
-  { key: 'control',   emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
-  { key: 'blocks',    emoji: '⛔', label: 'Blocked users and servers', desc: 'Stop someone using the bot', ownerOnly: true },
-  { key: 'database',  emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
-  { key: 'audit',     emoji: '🧾', label: 'Recent changes',           desc: 'What was changed through the bot, and by whom' },
+  { key: 'overview',  group: 'monitor', emoji: '📊', label: 'Overview',                 desc: 'System, usage, services and safety settings' },
+  { key: 'alerts',    group: 'monitor', emoji: '🔔', label: 'Alerts',                   desc: 'Where alerts go, mute, console digest, memory restart' },
+  { key: 'audit',     group: 'monitor', emoji: '🧾', label: 'Recent changes',           desc: 'What was changed through the bot, and by whom' },
+  { key: 'servers',   group: 'servers', emoji: '🌐', label: 'Servers',                  desc: 'Every server the bot is in' },
+  { key: 'blocks',    group: 'servers', emoji: '⛔', label: 'Blocked users and servers', desc: 'Stop someone using the bot', ownerOnly: true },
+  { key: 'status',    group: 'bot',     emoji: '💬', label: 'Bot status',               desc: 'The rotating status line under the bot\'s name', ownerOnly: true },
+  { key: 'messages',  group: 'bot',     emoji: '✉️', label: 'Messages',                 desc: 'The wording of what the bot says: presets, your own text, locks', ownerOnly: true },
+  { key: 'announce',  group: 'bot',     emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
+  { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
+  { key: 'gamehub',   group: 'control', emoji: '🎮', label: 'Game Hub',                 desc: 'Every game the hub covers: test, add, pause, repair', ownerOnly: true },
+  { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
+  { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
+  { key: 'access',    group: 'control', emoji: '🔑', label: 'Access',                   desc: 'What bot admins can and cannot do', ownerOnly: true },
 ];
 
-/** Component actions only the owner (not ADMIN_IDS) may use. */
-const OWNER_ONLY = /^owner:(x_|ann_|announce|al_(ch|lvl|dig|dto|mem|dm|rm|more|view|time|trep|tping|tmax|rules|quiet|rcat|rmode|rto|rreset|qon|qerr|qfrom|qto)|srv_act|blk_|mt_|ft|st_|op_cmds|op_backup|db_|yes|no)/;
+/** The home screen shows these groups; a group with one section opens that section directly. */
+const GROUPS = [
+  { key: 'monitor', emoji: '📊', label: 'Monitor',  desc: 'How the bot is doing: overview, alerts and recent changes' },
+  { key: 'servers', emoji: '🌐', label: 'Servers',  desc: 'The servers the bot is in, and who is blocked' },
+  { key: 'bot',     emoji: '💬', label: 'The bot',  desc: 'Its status line and announcements to servers' },
+  { key: 'control', emoji: '🛠️', label: 'Control',  desc: 'Maintenance, switches, commands and owner tools' },
+  { key: 'data',    emoji: '🗄️', label: 'Data',     desc: 'The database and backups' },
+];
+const visibleSections = (group, userId) => SECTIONS.filter(s => s.group === group && access.can(userId, s.key));
+/** Where a section's Back button goes: its group page, or home when the group has only one section. */
+const groupOf = (sectionKey) => { const g = SECTIONS.find(s => s.key === sectionKey)?.group; return g && SECTIONS.filter(s => s.group === g).length > 1 ? `grp_${g}` : 'home'; };
+
 
 // ── Pending confirmations ─────────────────────────────────────────────────────
 
@@ -118,14 +132,16 @@ function viewHome(client, userId, note) {
     .setFooter({ text: owner ? 'Bot owner' : 'Bot admin' });
 
   const menu = new StringSelectMenuBuilder().setCustomId('owner:go').setPlaceholder('Open a section…')
-    .addOptions(SECTIONS.filter(s => owner || !s.ownerOnly).map(s => ({ label: s.label, value: s.key, description: s.desc, emoji: s.emoji })));
-  return { embeds: [embed], components: [row(menu), row(btn('owner:op_restart', 'Restart bot', ButtonStyle.Danger), btn('owner:op_logs', 'Console logs'), btn('owner:op_digest', 'Send digest'), btn('owner:x_stats', 'Usage'), btn('owner:home', 'Refresh'))] };
+    .addOptions(GROUPS.map(g => ({ g, list: visibleSections(g.key, userId) })).filter(x => x.list.length).map(({ g, list }) => list.length === 1
+      ? { label: list[0].label, value: list[0].key, description: list[0].desc, emoji: list[0].emoji }
+      : { label: g.label, value: `grp_${g.key}`, description: g.desc, emoji: g.emoji }));
+  return { embeds: [embed], components: [row(menu), row(btn('owner:op_restart', 'Restart bot', ButtonStyle.Danger, !access.can(userId, 'restart')), btn('owner:op_logs', 'Console logs', ButtonStyle.Secondary, !access.can(userId, 'logs')), btn('owner:op_digest', 'Send digest', ButtonStyle.Secondary, !access.can(userId, 'digest')), btn('owner:x_stats', 'Usage', ButtonStyle.Secondary, !access.can(userId, 'usage')), btn('owner:home', 'Refresh'))] };
 }
 
 // ── Overview ──────────────────────────────────────────────────────────────────
 
 async function viewOverview(client) {
-  return { embeds: await buildOwnerEmbeds(client), components: [row(back())] };
+  return { embeds: await buildOwnerEmbeds(client), components: [row(back(groupOf('overview')))] };
 }
 
 // ── Servers ───────────────────────────────────────────────────────────────────
@@ -142,7 +158,7 @@ function viewServers(client, page = 0, note) {
   const components = [];
   if (slice.length) components.push(row(new StringSelectMenuBuilder().setCustomId(`owner:srv_pick:${page}`).setPlaceholder('Open a server…')
     .addOptions(slice.map(g => ({ label: g.name.slice(0, 100), value: g.id, description: `${n(g.memberCount)} members` })))));
-  components.push(row(btn(`owner:srv_pg:${page - 1}`, 'Previous', ButtonStyle.Secondary, page === 0), btn(`owner:srv_pg:${page + 1}`, 'Next', ButtonStyle.Secondary, page >= pages - 1), btn('owner:op_panels', 'Refresh panels everywhere'), back()));
+  components.push(row(btn(`owner:srv_pg:${page - 1}`, 'Previous', ButtonStyle.Secondary, page === 0), btn(`owner:srv_pg:${page + 1}`, 'Next', ButtonStyle.Secondary, page >= pages - 1), btn('owner:op_panels', 'Refresh panels everywhere'), back(groupOf('servers'))));
   return { embeds: [embed], components };
 }
 
@@ -174,8 +190,8 @@ async function serverEmbed(guild) {
 
 async function viewServer(guild, page, userId) {
   const buttons = [];
-  if (isOwner(userId)) buttons.push(btn(`owner:srv_act:leave:${guild.id}`, 'Leave server', ButtonStyle.Secondary), btn(`owner:srv_act:ban:${guild.id}`, 'Block and leave', ButtonStyle.Danger));
-  if (isOwner(userId)) buttons.push(btn(`owner:x_srv:${guild.id}`, 'Server tools', ButtonStyle.Primary));
+  if (access.can(userId, 'server_actions')) buttons.push(btn(`owner:srv_act:leave:${guild.id}`, 'Leave server', ButtonStyle.Secondary), btn(`owner:srv_act:ban:${guild.id}`, 'Block and leave', ButtonStyle.Danger));
+  if (access.can(userId, 'server_actions')) buttons.push(btn(`owner:x_srv:${guild.id}`, 'Server tools', ButtonStyle.Primary));
   buttons.push(btn(`owner:srv_pg:${page}`, 'Back to servers'));
   return { embeds: [await serverEmbed(guild)], components: [row(...buttons)] };
 }
@@ -183,7 +199,7 @@ async function viewServer(guild, page, userId) {
 function confirmServerAction(interaction, kind, guildId) {
   const guild = interaction.client.guilds.cache.get(guildId);
   if (!guild) return say(interaction, 'I\'m not in that server any more.');
-  const nonce = remember({ kind, userId: interaction.user.id, guildId: guild.id, reason: null });
+  const nonce = remember({ kind, cap: 'server_actions', userId: interaction.user.id, guildId: guild.id, reason: null });
   return interaction.reply({
     embeds: [new EmbedBuilder().setColor(RED).setTitle(kind === 'ban' ? `Block ${guild.name}?` : `Leave ${guild.name}?`)
       .setDescription(kind === 'ban' ? 'The bot leaves immediately and will leave again if it is ever re-added. Unblock it from Blocked users and servers.' : 'The bot leaves this server. It can be re-added later.')
@@ -210,7 +226,7 @@ function viewAlerts(userId, note) {
   const d = alerts.describeDestinations(), st = monitor.getSettings();
   const lvlKey = [...d.levels].sort().join(',');
   const preset = LEVEL_PRESETS.find(p => [...p.levels].sort().join(',') === lvlKey);
-  const owner = isOwner(userId);
+  const owner = access.can(userId, 'alerts_edit');
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Alerts').setDescription([note,
     `**Webhook**: ${d.webhook ? `connected${d.from?.webhook === 'Discloud variable' ? ' (set by a Discloud variable, which overrides this screen)' : ''}` : 'not set. Pick a private channel below and I\'ll create it.'}`,
     `**DMs to you**: ${d.dm ? 'on (with Restart, Logs and Mute buttons)' : 'off'}`,
@@ -221,7 +237,7 @@ function viewAlerts(userId, note) {
     owner ? '\nPick a channel only you can see. Everything here is private to you.' : '\nOnly the bot owner can change where alerts go.'].filter(Boolean).join('\n'));
 
   const muteButton = d.muted ? btn('owner:al_mute', 'Unmute') : btn('owner:al_mute', 'Mute 1 hour');
-  if (!owner) return { embeds: [embed], components: [row(btn('owner:al_test', 'Send test', ButtonStyle.Primary), muteButton, back())] };
+  if (!owner) return { embeds: [embed], components: [row(btn('owner:al_test', 'Send test', ButtonStyle.Primary), muteButton, back(groupOf('alerts')))] };
 
   const pick = (id, ph, opts, cur) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(opts.map(([value, label]) => ({ label, value, default: String(cur) === value }))));
   return {
@@ -231,7 +247,7 @@ function viewAlerts(userId, note) {
       pick('owner:al_lvl', 'What to send…', LEVEL_PRESETS.map(p => [p.value, p.label]), preset?.value),
       row(btn('owner:al_dm', `DMs: ${d.dm ? 'ON' : 'OFF'}`, d.dm ? ButtonStyle.Success : ButtonStyle.Secondary), btn('owner:al_test', 'Send test', ButtonStyle.Primary), muteButton,
         btn('owner:al_rm', 'Remove webhook', ButtonStyle.Danger, !globalConfig.get().alerts.webhookUrl), btn('owner:al_more', 'Digest and memory…')),
-      row(btn('owner:al_rules', 'Alert rules…', ButtonStyle.Primary), btn('owner:al_quiet', 'Quiet hours…'), back()),
+      row(btn('owner:al_rules', 'Alert rules…', ButtonStyle.Primary), btn('owner:al_quiet', 'Quiet hours…'), back(groupOf('alerts'))),
     ],
   };
 }
@@ -466,7 +482,7 @@ function viewStatus(client, note) {
         .addOptions(list.map((e, i) => ({ label: `${i + 1}. ${entryText(e)}`.slice(0, 100), value: e.id })))),
       pickOne('owner:st_online', 'Presence', [['online', 'Online (green)'], ['idle', 'Idle (yellow)'], ['dnd', 'Do not disturb (red)']], st.status),
       pickOne('owner:st_rot', 'Rotation speed', [['15', 'Change every 15 seconds'], ['30', 'Change every 30 seconds'], ['60', 'Change every minute'], ['120', 'Change every 2 minutes'], ['300', 'Change every 5 minutes']], st.rotateSeconds),
-      row(btn('owner:st_new', 'Add status', ButtonStyle.Primary, presence.isCustomised() && list.length >= presence.MAX_ENTRIES), btn('owner:st_packs', 'Ready-made sets'), btn('owner:st_shuffle', `Shuffle: ${st.shuffle ? 'on' : 'off'}`), btn('owner:st_reset', 'Reset', ButtonStyle.Danger, !presence.isCustomised()), back()),
+      row(btn('owner:st_new', 'Add status', ButtonStyle.Primary, presence.isCustomised() && list.length >= presence.MAX_ENTRIES), btn('owner:st_packs', 'Ready-made sets'), btn('owner:st_shuffle', `Shuffle: ${st.shuffle ? 'on' : 'off'}`), btn('owner:st_reset', 'Reset', ButtonStyle.Danger, !presence.isCustomised()), back(groupOf('status'))),
     ],
   };
 }
@@ -539,7 +555,7 @@ function viewControl(note) {
       btn('owner:ft:streamerAlerts', `Streamer alerts: ${f.streamerAlerts !== false ? 'ON' : 'OFF'}`, f.streamerAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
       btn('owner:ft:gameAlerts', `Game alerts: ${f.gameAlerts !== false ? 'ON' : 'OFF'}`, f.gameAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary)),
     row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Card panels' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
-    row(btn('owner:op_cmds', 'Re-register commands'), btn('owner:op_backup', 'Back up now'), back()),
+    row(btn('owner:op_cmds', 'Re-register commands'), btn('owner:op_backup', 'Back up now'), back(groupOf('control'))),
   ] };
 }
 
@@ -554,7 +570,7 @@ function viewBlocks(note) {
   const g = Object.entries(b.guilds).map(([id, v]) => `\`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)})`);
   const embed = new EmbedBuilder().setColor(RED).setTitle('Blocked users and servers').setDescription(note || null)
     .addFields({ name: `Users (${u.length})`, value: u.join('\n').slice(0, 1000) || 'none' }, { name: `Servers (${g.length})`, value: g.join('\n').slice(0, 1000) || 'none' });
-  return { embeds: [embed], components: [row(btn('owner:blk_add', 'Block a user', ButtonStyle.Danger), btn('owner:blk_rmview', 'Unblock…', ButtonStyle.Secondary, !u.length && !g.length), back())] };
+  return { embeds: [embed], components: [row(btn('owner:blk_add', 'Block a user', ButtonStyle.Danger), btn('owner:blk_rmview', 'Unblock…', ButtonStyle.Secondary, !u.length && !g.length), back(groupOf('blocks')))] };
 }
 
 function viewUnblock() {
@@ -578,7 +594,7 @@ const blockModal = () => new ModalBuilder().setCustomId('owner:blk_modal').setTi
 function viewAudit() {
   const rows = globalConfig.get().audit.slice(-15).reverse();
   const lines = rows.map(r => `${ts(r.at)} **${r.action}**${r.actor ? ` · ${r.actor}` : ''}${r.guild ? ` · ${r.guild}` : ''}${r.details ? `\n└ ${r.details}` : ''}`);
-  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Recent changes').setDescription(lines.join('\n').slice(0, 3900) || 'Nothing recorded yet.')], components: [row(back())] };
+  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Recent changes').setDescription(lines.join('\n').slice(0, 3900) || 'Nothing recorded yet.')], components: [row(back(groupOf('audit')))] };
 }
 
 // ── Operations ────────────────────────────────────────────────────────────────
@@ -619,10 +635,24 @@ async function refreshPanels(interaction, client) {
 
 // ── Section router ────────────────────────────────────────────────────────────
 
+function viewGroup(userId, key) {
+  const g = GROUPS.find(x => x.key === key), list = visibleSections(key, userId);
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(`${g.emoji} ${g.label}`)
+    .setDescription([g.desc, '', ...list.map(x => `${x.emoji} **${x.label}**\n${x.desc}`)].join('\n'));
+  const menu = new StringSelectMenuBuilder().setCustomId('owner:go').setPlaceholder('Open…')
+    .addOptions(list.map(x => ({ label: x.label, value: x.key, description: x.desc, emoji: x.emoji })));
+  return { embeds: [embed], components: [row(menu), row(back())] };
+}
+
 async function openSection(interaction, client, key) {
   const uid = interaction.user.id;
+  if (key.startsWith('grp_')) {
+    const gk = key.slice(4), list = visibleSections(gk, uid);
+    if (!GROUPS.some(x => x.key === gk) || !list.length) return show(interaction, viewHome(client, uid));
+    return list.length === 1 ? openSection(interaction, client, list[0].key) : show(interaction, viewGroup(uid, gk));
+  }
   const def = SECTIONS.find(s => s.key === key);
-  if (def?.ownerOnly && !isOwner(uid)) return say(interaction, 'That section is for the bot owner only.');
+  if (def && !access.can(uid, def.key === 'access' ? '__owner' : def.key)) return say(interaction, 'You do not have access to that section. The bot owner can change this in /owner > Access.');
   switch (key) {
     case 'overview': await interaction.deferUpdate(); return show(interaction, await viewOverview(client));
     case 'servers':  return show(interaction, viewServers(client, 0));
@@ -634,6 +664,9 @@ async function openSection(interaction, client, key) {
     case 'blocks':   return show(interaction, viewBlocks());
     case 'database': await interaction.deferUpdate(); return show(interaction, await require('./ownerDatabase').view());
     case 'audit':    return show(interaction, viewAudit());
+    case 'access':   return show(interaction, require('./ownerAccess').view());
+    case 'messages': return show(interaction, require('./ownerMessages').viewList());
+    case 'gamehub':  await interaction.deferUpdate(); return show(interaction, await require('./ownerGameHub').viewList(client));
     default:         return show(interaction, viewHome(client, uid));
   }
 }
@@ -659,13 +692,16 @@ async function handleComponent(interaction, client) {
   const uid = interaction.user.id;
 
   if (!isBotAdmin(uid)) { await say(interaction, 'Only the bot owner can do this.'); return true; }
-  if (OWNER_ONLY.test(id) && !isOwner(uid)) { await say(interaction, 'That one is for the bot owner only (not bot admins).'); return true; }
+  if (!access.allows(uid, id) || (/^owner:(yes|no):/.test(id) && !access.can(uid, pending.get(id.split(':')[2])?.cap || '__none'))) { await say(interaction, 'The bot owner has not given you access to this. They can change it in /owner > Access.'); return true; }
 
   const parts = id.split(':'), action = parts[1];
 
   if (action.startsWith('ann_')) return ownerAnnounce.handle(interaction, client);
   if (action.startsWith('x_')) return require('./ownerExtra').handle(interaction, client);
   if (action.startsWith('db_')) return require('./ownerDatabase').handle(interaction, client);
+  if (action.startsWith('acc_')) return require('./ownerAccess').handle(interaction);
+  if (action.startsWith('msg_')) return require('./ownerMessages').handle(interaction, client);
+  if (action.startsWith('gh_')) return require('./ownerGameHub').handle(interaction, client);
 
   // ── Modals ──
   if (interaction.isModalSubmit()) {
@@ -763,7 +799,7 @@ async function handleComponent(interaction, client) {
     case 'op_digest':  await sendDigest(interaction); return true;
     case 'op_panels':  await refreshPanels(interaction, client); return true;
     case 'op_cmds': {
-      const nonce = remember({ kind: 'commands', userId: uid });
+      const nonce = remember({ kind: 'commands', cap: 'commands', userId: uid });
       await interaction.reply({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Re-register slash commands?').setDescription('Wipes every global and per-server command, then registers the current set again. Commands can be missing for a short moment.')], components: [confirmRow(nonce, 'Re-register')], flags: ephemeral });
       return true;
     }
@@ -859,4 +895,4 @@ async function confirmed(interaction, client, nonce) {
   return false;
 }
 
-module.exports = { open, handleComponent, SECTIONS, _pending: pending, _views: { viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };
+module.exports = { open, handleComponent, SECTIONS, GROUPS, _pending: pending, _views: { viewGroup, viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };

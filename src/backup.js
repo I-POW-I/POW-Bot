@@ -69,9 +69,11 @@ const collect = (dir) => walk(dir).map(f => ({ name: f.rel, data: fs.readFileSyn
 async function build() {
   try { await flush(); } catch { /* the database is saved again below if needed */ }
   // On PostgreSQL the files in data/ are out of date: leave them out and add a full export of the database and the live settings instead
-  const pg = await require('./dbMigrate').backupFiles().catch(() => null);
+  let exportError = null;
+  const pg = await require('./dbMigrate').backupFiles().catch(err => { exportError = err; log('WARN', 'Backup: the PostgreSQL export failed', { err }); return null; });
   const prep = (list) => pg ? [...list.filter(f => !pg.skip.has(f.name)), ...pg.files] : list;
   let files = prep(collect(ROOT)), scope = pg ? 'the whole application and a full export of the PostgreSQL database' : 'the whole application';
+  if (exportError) scope += ` (WARNING: the PostgreSQL export failed: ${String(exportError.message || exportError).slice(0, 120)})`;
   let zip = makeZip(files);
   if (zip.length > LIMIT) {
     files = prep(collect(path.join(ROOT, 'data'))); scope = pg ? 'the data folder and the PostgreSQL export only (the full backup was over Discord\'s upload limit)' : 'the data folder only (the full backup was over Discord\'s upload limit)';

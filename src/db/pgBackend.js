@@ -15,7 +15,7 @@ function create({ url, client = null, max = 5 } = {}) {
     const pg = require('pg');
     // bigint and numeric come back as numbers (milliseconds and sums fit easily), not as text
     const types = { getTypeParser: (oid, format) => (oid === 20 || oid === 1700) ? Number : pg.types.getTypeParser(oid, format) };
-    pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 10_000, statement_timeout: 20_000, keepAlive: true, types });
+    pool = new pg.Pool({ connectionString: url, max, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 30_000, statement_timeout: 20_000, keepAlive: true, types });
     pool.on('error', (err) => { lastError = err; });      // an idle connection dropped: the next query opens a new one
     await pool.query('select 1');                          // fail now, not on the first real query
   }

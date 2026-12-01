@@ -1,0 +1,115 @@
+/**
+ * /owner > Messages: the wording of what the bot says.
+ * Pick a ready-made preset, change its text, or write your own. Open a message to servers, or lock it.
+ */
+
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const messages = require('./messages');
+const { audit } = require('./diagnostics');
+
+const BLUE = 0x5865F2;
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+const clip = (t, n) => String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t);
+
+function stateText(key) {
+  const s = messages.setting(key), m = messages.get(key), t = messages.ownerText(key);
+  const base = s.preset === 'custom' ? 'your own text' : `${messages.preset(m, s.preset).label} preset${t.source === 'edited' ? ' (edited)' : ''}`;
+  return `${base}${s.serversMayChange ? '' : ', locked'}`;
+}
+
+function viewList(note) {
+  const areas = new Map();
+  for (const m of messages.REGISTRY) { if (!areas.has(m.area)) areas.set(m.area, []); areas.get(m.area).push(m); }
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Messages').setDescription([note,
+    'The wording of what the bot says. Open one to pick a preset, change its text or write your own. Messages not listed here yet are still fixed in the code and move over in later updates.'].filter(Boolean).join('\n\n'));
+  for (const [area, list] of areas) embed.addFields({ name: area, value: list.map(m => `${messages.isChanged(m.key) ? '✏️' : '▫️'} ${clip(m.label, 60)}: ${stateText(m.key)}`).join('\n').slice(0, 1020) });
+  const menu = new StringSelectMenuBuilder().setCustomId('owner:msg_open').setPlaceholder('Open a message…')
+    .addOptions(messages.REGISTRY.slice(0, 25).map(m => ({ label: clip(m.label, 100), value: m.key, description: clip(`${m.area}: ${stateText(m.key)}`, 100) })));
+  return { embeds: [embed], components: [row(menu), row(btn('owner:to:grp_bot', 'Back'))] };
+}
+
+function viewMessage(key, note) {
+  const m = messages.get(key);
+  if (!m) return viewList('That message does not exist.');
+  const s = messages.setting(key), view = messages.render(key, null, messages.sampleVars(key));
+  const info = new EmbedBuilder().setColor(BLUE).setTitle(m.label).setDescription([note, m.desc, '',
+    `**In use:** ${stateText(key)}`, `**Servers can change it:** ${s.serversMayChange ? 'yes' : 'no, locked'}`,
+    `**Placeholders:** ${m.vars.map(v => `\`{${v}}\` ${messages.VARS[v]?.label || ''}`).join(' · ')}`, '', '**Preview** (with sample values)'].filter(x => x !== undefined && x !== null && x !== false).join('\n'));
+  const preview = new EmbedBuilder().setColor(view.colour ?? BLUE).setTitle(view.title).setDescription(view.description);
+  const presetMenu = new StringSelectMenuBuilder().setCustomId(`owner:msg_preset:${key}`).setPlaceholder('Pick a preset…')
+    .addOptions([...m.presets.map(p => ({ label: p.label, value: p.id, description: clip(p.title, 100), default: s.preset === p.id })), { label: 'My own text', value: 'custom', description: 'Write it yourself', default: s.preset === 'custom' }]);
+  const buttons = [btn(`owner:msg_edit:${key}`, 'Edit text…', ButtonStyle.Primary), btn(`owner:msg_new:${key}`, 'Write from scratch…'), btn(`owner:msg_lock:${key}`, s.serversMayChange ? 'Lock for servers' : 'Let servers change it'), btn(`owner:msg_reset:${key}`, 'Reset', ButtonStyle.Danger, !messages.isChanged(key))];
+  const rows = [row(presetMenu), row(...buttons)];
+  const extra = [];
+  if (key === 'checkpoint.warning') extra.push(btn('owner:msg_push', 'Update posted warnings'));
+  extra.push(btn('owner:msg_list', 'Back to messages'));
+  rows.push(row(...extra));
+  return { embeds: [info, preview], components: rows };
+}
+
+function textModal(kind, key) {
+  const m = messages.get(key), cur = kind === 'edit' ? messages.ownerText(key) : { title: '', body: '' };
+  const title = new TextInputBuilder().setCustomId('title').setLabel('Title').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(messages.TITLE_MAX);
+  const body = new TextInputBuilder().setCustomId('body').setLabel(`Text (placeholders: ${m.vars.map(v => `{${v}}`).join(' ')})`.slice(0, 45)).setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(4000);
+  if (cur.title) title.setValue(cur.title.slice(0, messages.TITLE_MAX)); if (cur.body) body.setValue(cur.body.slice(0, 4000));
+  return new ModalBuilder().setCustomId(`owner:msg_${kind}save:${key}`).setTitle(kind === 'edit' ? 'Edit the text' : 'Write your own').addComponents(row(title), row(body));
+}
+
+/** Re-post or refresh the warning in every server that has the Check Point on. */
+async function pushWarnings(client) {
+  const cp = require('./checkpoint'), { listGuildIds } = require('./guildConfig'); let done = 0, failed = 0;
+  for (const id of listGuildIds()) {
+    const guild = client.guilds.cache.get(id), s = guild && cp.settings(id);
+    if (!s?.enabled || !s.channelId || !s.messageId) continue;
+    try { const ch = await client.channels.fetch(s.channelId).catch(() => null); if (ch) { await cp.postWarning(guild, ch, s); done++; } else failed++; } catch { failed++; }
+  }
+  return { done, failed };
+}
+
+async function handle(interaction, client) {
+  const id = interaction.customId, parts = id.split(':'), action = parts[1], key = parts[2], by = interaction.user;
+  const go = async (view) => { if (interaction.deferred || interaction.replied) await interaction.editReply(view); else await interaction.update(view); return true; };
+
+  if (interaction.isModalSubmit()) {
+    const title = interaction.fields.getTextInputValue('title'), body = interaction.fields.getTextInputValue('body');
+    if (!messages.get(key)) return go(viewList('That message does not exist.'));
+    if (action === 'msg_editsave') messages.setText(key, title, body); else messages.setCustom(key, title, body);
+    const bad = messages.unknownVars(key, title, body);
+    audit({ action: 'Message wording changed', actor: by, details: messages.get(key).label });
+    return go(viewMessage(key, `Saved.${bad.length ? ` These placeholders are not available in this message and will show as blank: ${bad.map(v => `\`{${v}}\``).join(', ')}.` : ''}`));
+  }
+  if (interaction.isStringSelectMenu()) {
+    const v = interaction.values[0];
+    if (action === 'msg_open') return go(viewMessage(v));
+    if (action === 'msg_preset') {
+      if (!messages.get(key) || (v !== 'custom' && !messages.get(key).presets.some(p => p.id === v))) return go(viewMessage(key, 'That preset does not exist.'));
+      if (v === 'custom' && !messages.setting(key).custom) return interaction.showModal(textModal('new', key)).then(() => true);
+      messages.pickPreset(key, v);
+      audit({ action: 'Message preset changed', actor: by, details: `${messages.get(key).label}: ${v}` });
+      return go(viewMessage(key, 'Saved.'));
+    }
+    return false;
+  }
+  switch (action) {
+    case 'msg_list': return go(viewList());
+    case 'msg_edit': return interaction.showModal(textModal('edit', key)).then(() => true);
+    case 'msg_new':  return interaction.showModal(textModal('new', key)).then(() => true);
+    case 'msg_lock': {
+      const on = !messages.setting(key).serversMayChange;
+      messages.setServersMayChange(key, on);
+      audit({ action: 'Message lock changed', actor: by, details: `${messages.get(key).label}: servers ${on ? 'can' : 'cannot'} change it` });
+      return go(viewMessage(key, on ? 'Servers can change this message again.' : 'Locked. Servers use your wording.'));
+    }
+    case 'msg_reset': messages.reset(key); audit({ action: 'Message reset', actor: by, details: messages.get(key).label }); return go(viewMessage(key, 'Back to the first preset.'));
+    case 'msg_push': {
+      await interaction.deferUpdate();
+      const r = await pushWarnings(client);
+      audit({ action: 'Check Point warnings updated', actor: by, details: `${r.done} updated, ${r.failed} failed` });
+      return go(viewMessage('checkpoint.warning', `Updated the posted warning in ${r.done} server${r.done === 1 ? '' : 's'}${r.failed ? `, ${r.failed} could not be reached` : ''}.`));
+    }
+  }
+  return false;
+}
+
+module.exports = { viewList, viewMessage, handle, textModal, pushWarnings };
