@@ -1,6 +1,6 @@
 const { Events, EmbedBuilder, AuditLogEvent } = require('discord.js');
 const { log }                    = require('../src/logger');
-const { getLogChannel } = require('../src/guildConfig');
+const { getEventLogChannel } = require('../src/guildConfig');
 const { duration } = require('../src/duration');
 
 async function getKicker(guild, userId, windowMs = 5000) {
@@ -33,7 +33,7 @@ module.exports = {
     await require('../src/welcome').onLeave(member);
 
     // ── 2. Admin log embed ────────────────────────────────────────────────────
-    const logChannelId = getLogChannel(guild.id, 'members');
+    const logChannelId = getEventLogChannel(guild.id, 'members');
     if (!logChannelId) return;
 
     try {

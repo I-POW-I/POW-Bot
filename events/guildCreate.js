@@ -12,16 +12,20 @@ function findPostableChannel(guild) {
 }
 
 module.exports = {
+  findPostableChannel,
   name: Events.GuildCreate,
   once: false,
 
-  async execute(guild) {
+  async execute(guild, client) {
     // Servers blocked by the bot owner (/owner server ban) are left immediately
     if (globalConfig.isGuildBanned(guild.id)) {
       audit({ action: 'Left a blocked server', guild, details: 'It tried to add the bot again' });
       try { await guild.leave(); } catch (err) { log('ERROR', 'Could not leave a blocked server', { guild: guild.name, err }); }
       return;
     }
+
+    // With approval switched on, a new server waits until the owner says yes (see src/approval.js)
+    try { await require('../src/approval').onJoin(guild, client || guild.client); } catch (err) { log('WARN', 'Approval check failed', { guild: guild.name, err }); }
 
     audit({ action: 'Joined a server', guild, details: `${guild.memberCount} members · owner ${guild.ownerId}` });
 

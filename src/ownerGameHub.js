@@ -35,7 +35,7 @@ const PACKS = {
 
 function hubLine(client) {
   const st = hub.status(), guild = st.guildId && client.guilds.cache.get(st.guildId);
-  if (!st.enabled) return { colour: BLUE, text: 'Not set up. Add `GAME_UPDATES_HUB_GUILD_ID` (the ID of your own server) to the bot variables, give the bot Manage Channels and Manage Roles there, then restart.' };
+  if (!st.enabled) return { colour: BLUE, text: 'Not set up. Add `GAME_UPDATES_HUB_GUILD_ID` (the ID of your own server) to the bot variables, give the bot Manage Channels, Manage Roles and Manage Webhooks there (Administrator covers all three), then restart.' };
   if (!guild) return { colour: RED, text: 'The ID is set, but the bot is not in that server.' };
   return { colour: GREEN, text: `Connected to **${guild.name}**. One channel per game, created the first time a game is seen.` };
 }
@@ -68,10 +68,11 @@ async function viewGame(client, ref, note) {
     `**Followed by:** ${g.servers ? `${g.servers} server${g.servers === 1 ? '' : 's'}` : 'no servers'}${g.own ? ' · on your list' : ''}`,
     `**State:** ${g.paused ? 'paused, so nothing is posted' : 'on'}`,
     `**Old updates:** ${g.includeOld ? 'posted too' : 'skipped (only a new update, less than a week old, is posted)'}`,
+    `**Following:** ${g.follows.length ? g.follows.map(f => `\`${f.sourceId}\``).join(', ') : 'no other Discord server\'s channel. Press **Follow a channel** to add one.'}`,
     `**Last post:** ${g.last ? `${clip(g.last.title, 100)} ${ts(g.last.at)}${g.last.url ? ` · [open](${g.last.url})` : ''}` : 'nothing yet'}`].filter(Boolean).join('\n'));
   return { embeds: [embed], components: [
     row(btn(`owner:gh_now:${ref}`, 'Post latest now', ButtonStyle.Primary), btn(`owner:gh_pause:${ref}`, g.paused ? 'Resume' : 'Pause'), btn(`owner:gh_fix:${ref}`, 'Fix channel'), btn(`owner:gh_old:${ref}`, `Old updates: ${g.includeOld ? 'on' : 'off'}`)),
-    row(btn(`owner:gh_rm:${ref}`, 'Remove from my list', ButtonStyle.Danger, !g.own), btn('owner:gh_pg:0', 'Back to the list')),
+    row(btn(`owner:gh_fol:${ref}`, 'Follow a channel…', ButtonStyle.Primary), btn(`owner:gh_unfv:${ref}`, 'Stop following…', ButtonStyle.Secondary, !g.follows.length), btn('owner:gh_help', 'How following works'), btn(`owner:gh_rm:${ref}`, 'Remove from my list', ButtonStyle.Danger, !g.own), btn('owner:gh_pg:0', 'Back to the list')),
   ] };
 }
 
@@ -106,6 +107,24 @@ const rssModal = () => new ModalBuilder().setCustomId('owner:gh_rssmodal').setTi
 
 // ── Handling ──────────────────────────────────────────────────────────────────
 
+function viewFollowHelp() {
+  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Following another Discord server\'s updates').setDescription([
+    'Some games post hotfixes in their own Discord server that never reach Steam\'s news. If that server has an **Announcement channel** (megaphone icon) that anyone may follow, the hub can follow it into the game\'s channel here, and Discord then delivers every new post by itself.', '',
+    '**Setting it up**',
+    '1. In Discord, go to User Settings, Advanced, and switch on **Developer Mode**.',
+    '2. Join the game\'s server and find its updates or announcements channel. A megaphone icon means it can be followed.',
+    '3. Right-click that channel and choose **Copy Channel ID**.',
+    '4. Here, open the game, press **Follow a channel…** and paste the ID.',
+    '5. Press **Post latest now** to see the game\'s channel; new posts from the other server will appear there on their own.', '',
+    '**Needs:** the bot must have **Manage Webhooks** in your hub server (Administrator covers it).',
+    '**If Discord says no:** the other server has not made that channel followable, or it is not an Announcement channel. Nothing is broken; that game just can\'t be followed. Only you can do this, from /owner.',
+    '**Stopping:** open the game and press **Stop following…**. The posts already delivered stay.'].join('\n'))],
+  components: [row(btn('owner:gh_pg:0', 'Back to the list'))] };
+}
+
+const followModal = (ref) => new ModalBuilder().setCustomId(`owner:gh_folmodal:${ref}`).setTitle('Follow a channel').addComponents(
+  row(new TextInputBuilder().setCustomId('id').setLabel('Channel ID of the announcement channel').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(25).setPlaceholder('Right-click the channel, Copy Channel ID')));
+
 async function handle(interaction, client) {
   const id = interaction.customId, parts = id.split(':'), action = parts[1], arg = parts[2], by = interaction.user;
   const go = async (view) => { if (interaction.deferred || interaction.replied) await interaction.editReply(view); else await interaction.update(view); return true; };
@@ -117,6 +136,12 @@ async function handle(interaction, client) {
       const q = interaction.fields.getTextInputValue('q').trim();
       const found = await require('./platforms/steam').searchGames(q);
       return go(found.length ? viewFound(found, q) : viewAdd(`Steam has no game matching "${q}".`));
+    }
+    if (action === 'gh_folmodal') {
+      const g = await hub.byRef(arg); if (!g) return go(await viewList(client, 0, 'That game is no longer on the list.'));
+      const res = await hub.follow(client, g, interaction.fields.getTextInputValue('id'));
+      if (res.ok) audit({ action: 'Game Hub: channel followed', actor: by, details: g.name });
+      return go(await viewGame(client, arg, res.ok ? `Now following that channel. New posts will appear in <#${res.channel.id}>.` : `Could not follow it. ${res.error}`));
     }
     if (action === 'gh_rssmodal') {
       const name = interaction.fields.getTextInputValue('name').trim(), url = interaction.fields.getTextInputValue('url').trim();
@@ -133,6 +158,12 @@ async function handle(interaction, client) {
   if (interaction.isStringSelectMenu()) {
     const v = interaction.values[0];
     if (action === 'gh_pick') return go(await viewGame(client, v));
+    if (action === 'gh_unf') {
+      const g = await hub.byRef(arg); if (!g) return go(await viewList(client, 0, 'That game is no longer on the list.'));
+      const res = await hub.unfollow(client, g, v);
+      if (res.ok) audit({ action: 'Game Hub: channel unfollowed', actor: by, details: g.name });
+      return go(await viewGame(client, arg, res.ok ? 'Stopped following it.' : res.error));
+    }
     if (action === 'gh_found') {
       await interaction.deferUpdate();
       const details = await require('./platforms/steam').getAppDetails(v), name = details?.name || `Steam ${v}`;
@@ -150,6 +181,14 @@ async function handle(interaction, client) {
 
   switch (action) {
     case 'gh_pg': return go(await viewList(client, Number(arg) || 0));
+    case 'gh_help': return go(viewFollowHelp());
+    case 'gh_fol': return modal(followModal(arg));
+    case 'gh_unfv': {
+      const g = await hub.byRef(arg); if (!g) return go(await viewList(client, 0, 'That game is no longer on the list.'));
+      const menu = new StringSelectMenuBuilder().setCustomId(`owner:gh_unf:${arg}`).setPlaceholder('Which channel to stop following…').addOptions(g.follows.slice(0, 25).map(f => ({ label: `Channel ${f.sourceId}`, value: f.sourceId, description: `Followed ${new Date(f.at).toLocaleDateString('en-GB')}` })));
+      return go({ embeds: [new EmbedBuilder().setColor(BLUE).setTitle(`Stop following for ${clip(g.name, 150)}`).setDescription('Pick the channel to stop following.')], components: [row(menu), row(btn(`owner:gh_pick2:${arg}`, 'Back'))] });
+    }
+    case 'gh_pick2': return go(await viewGame(client, arg));
     case 'gh_add': return go(viewAdd());
     case 'gh_search': return modal(searchModal());
     case 'gh_rss': return modal(rssModal());

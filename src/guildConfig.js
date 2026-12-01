@@ -65,6 +65,12 @@ function getLogChannel(guildId, type) {
   return getGuildConfig(guildId).logChannels?.[type] || null;
 }
 
+/** The channel for an event log (voice, messages, members, server, commands), or null when the bot owner has switched server logs off. */
+function getEventLogChannel(guildId, type) {
+  if (!require('./features').on('serverLogs', guildId)) return null;
+  return getLogChannel(guildId, type);
+}
+
 function setLogChannel(guildId, type, channelId) {
   const all = readAll();
   if (!all[guildId]) all[guildId] = {};
@@ -124,7 +130,7 @@ const _snapshot = () => readAll();
 module.exports = {
   _reset, _snapshot,
   getGuildConfig,  setGuildConfig,  deleteGuildConfig,  listGuildIds,
-  getLogChannel,   setLogChannel,
+  getLogChannel, getEventLogChannel,   setLogChannel,
   setLastChannel,  clearLastChannel,
   setStats,        getStats,
   getBotControlRoleId,

@@ -58,6 +58,7 @@ async function postTo(guild, channelId, payload, label) {
 
 async function onJoin(member) {
   const { guild } = member;
+  if (!require('./features').on('welcome', guild.id)) return;   // switched off by the bot owner (/owner > Features)
   const c = getGuildConfig(guild.id);
 
   if (c.welcomeChannelId && c.welcomeEnabled !== false) {
@@ -92,6 +93,7 @@ async function giveJoinRoles(member) {
 
 async function onLeave(member) {
   const { guild } = member;
+  if (!require('./features').on('welcome', guild.id)) return;
   const c = getGuildConfig(guild.id);
   const channelId = c.leaveChannelId || c.welcomeChannelId;
   if (!channelId || c.leaveEnabled === false) return;

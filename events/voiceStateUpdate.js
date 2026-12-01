@@ -5,7 +5,7 @@
 
 const { Events, EmbedBuilder, AuditLogEvent } = require('discord.js');
 const { log }                      = require('../src/logger');
-const { getLogChannel }            = require('../src/guildConfig');
+const { getEventLogChannel }            = require('../src/guildConfig');
 const { joinTimes, streamTimes }   = require('../src/memberTracker');
 const { startSession, endSession, startStreamSession, endStreamSession } = require('../src/database');
 const { duration } = require('../src/duration');
@@ -69,7 +69,7 @@ async function getDisconnectMod(guild, windowMs = 5000) {
 }
 
 async function sendLog(guild, embed) {
-  const channelId = getLogChannel(guild.id, 'voice');
+  const channelId = getEventLogChannel(guild.id, 'voice');
   if (!channelId) return;
   const kind = kinds.get(embed);
   if (kind && !require('../src/logs').enabled(guild.id, kind)) return;

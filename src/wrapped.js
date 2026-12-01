@@ -325,6 +325,7 @@ async function postDue(client, now = new Date()) {
   const year = now.getUTCFullYear();
   let posted = 0;
   for (const guild of client.guilds.cache.values()) {
+    if (!require('./features').on('wrapped', guild.id)) continue;
     const s = activity.settings(guild.id);
     if (!s.autoPost || !s.channelId || s.postedYear === year || now.getUTCDate() < (s.day || 1)) continue;
     try {

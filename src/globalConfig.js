@@ -35,6 +35,8 @@ const DEFAULTS = () => ({
   disabledCommands: [],
   access:      { caps: {} },
   messages:    {},
+  logging:     { level: null, tags: {} },
+  approval:    { on: false, approved: {}, pending: {} },
   pendingRestart: null,
 });
 
@@ -62,6 +64,8 @@ function load() {
     disabledCommands: Array.isArray(raw.disabledCommands) ? raw.disabledCommands : [],
     access:      { caps: { ...(raw.access?.caps || {}) } },
     messages:    { ...(raw.messages || {}) },
+    logging:     { level: raw.logging?.level || null, tags: { ...(raw.logging?.tags || {}) } },
+    approval:    { on: !!raw.approval?.on, approved: { ...(raw.approval?.approved || {}) }, pending: { ...(raw.approval?.pending || {}) } },
   };
   return state;
 }

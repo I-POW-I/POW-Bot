@@ -52,13 +52,18 @@ const FEATURES = {
 const SECTIONS = [
   { key: 'overview',  group: 'monitor', emoji: '📊', label: 'Overview',                 desc: 'System, usage, services and safety settings' },
   { key: 'alerts',    group: 'monitor', emoji: '🔔', label: 'Alerts',                   desc: 'Where alerts go, mute, console digest, memory restart' },
+  { key: 'health',    group: 'monitor', emoji: '🩺', label: 'Health',                   desc: 'Delays, memory, database, backup and restarts' },
+  { key: 'logs',      group: 'monitor', emoji: '📜', label: 'Logs',                     desc: 'How much the console prints, overall and per category', ownerOnly: true },
   { key: 'audit',     group: 'monitor', emoji: '🧾', label: 'Recent changes',           desc: 'What was changed through the bot, and by whom' },
   { key: 'servers',   group: 'servers', emoji: '🌐', label: 'Servers',                  desc: 'Every server the bot is in' },
+  { key: 'approval',  group: 'servers', emoji: '✅', label: 'Server approval',          desc: 'Approve new servers, block servers by ID', ownerOnly: true },
+  { key: 'support',   group: 'servers', emoji: '🛟', label: 'Support',                  desc: 'Look at one server and message its owner' },
   { key: 'blocks',    group: 'servers', emoji: '⛔', label: 'Blocked users and servers', desc: 'Stop someone using the bot', ownerOnly: true },
   { key: 'status',    group: 'bot',     emoji: '💬', label: 'Bot status',               desc: 'The rotating status line under the bot\'s name', ownerOnly: true },
   { key: 'messages',  group: 'bot',     emoji: '✉️', label: 'Messages',                 desc: 'The wording of what the bot says: presets, your own text, locks', ownerOnly: true },
   { key: 'announce',  group: 'bot',     emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
   { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
+  { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
   { key: 'gamehub',   group: 'control', emoji: '🎮', label: 'Game Hub',                 desc: 'Every game the hub covers: test, add, pause, repair', ownerOnly: true },
   { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
   { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
@@ -549,7 +554,7 @@ function viewControl(note) {
     ...Object.entries(FEATURES).map(([k, label]) => `**${label}**: ${f[k] !== false ? 'on' : 'off'}`),
     `**Backup**: ${backupLine(cfg.backup)}`,
     '',
-    'Maintenance mode pauses the bot for everyone except you. The switches turn a feature off in every server at once. Re-registering commands wipes and re-creates the slash commands (use it if one looks out of date).'].filter(Boolean).join('\n'));
+    'More switches (welcome, verification, logs, polls, moderation commands and others) are under **Features**. Maintenance mode pauses the bot for everyone except you. The switches turn a feature off in every server at once. Re-registering commands wipes and re-creates the slash commands (use it if one looks out of date).'].filter(Boolean).join('\n'));
   return { embeds: [embed], components: [
     row(btn('owner:mt_toggle', m.enabled ? 'Turn maintenance OFF' : 'Turn maintenance ON', m.enabled ? ButtonStyle.Success : ButtonStyle.Danger),
       btn('owner:ft:streamerAlerts', `Streamer alerts: ${f.streamerAlerts !== false ? 'ON' : 'OFF'}`, f.streamerAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
@@ -570,7 +575,7 @@ function viewBlocks(note) {
   const g = Object.entries(b.guilds).map(([id, v]) => `\`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)})`);
   const embed = new EmbedBuilder().setColor(RED).setTitle('Blocked users and servers').setDescription(note || null)
     .addFields({ name: `Users (${u.length})`, value: u.join('\n').slice(0, 1000) || 'none' }, { name: `Servers (${g.length})`, value: g.join('\n').slice(0, 1000) || 'none' });
-  return { embeds: [embed], components: [row(btn('owner:blk_add', 'Block a user', ButtonStyle.Danger), btn('owner:blk_rmview', 'Unblock…', ButtonStyle.Secondary, !u.length && !g.length), back(groupOf('blocks')))] };
+  return { embeds: [embed], components: [row(btn('owner:blk_add', 'Block a user', ButtonStyle.Danger), btn('owner:blk_rmview', 'Unblock…', ButtonStyle.Secondary, !u.length && !g.length), btn('owner:to:approval', 'Server approval…'), back(groupOf('blocks')))] };
 }
 
 function viewUnblock() {
@@ -652,7 +657,7 @@ async function openSection(interaction, client, key) {
     return list.length === 1 ? openSection(interaction, client, list[0].key) : show(interaction, viewGroup(uid, gk));
   }
   const def = SECTIONS.find(s => s.key === key);
-  if (def && !access.can(uid, def.key === 'access' ? '__owner' : def.key)) return say(interaction, 'You do not have access to that section. The bot owner can change this in /owner > Access.');
+  if (def && !access.can(uid, { access: '__owner', logs: 'logsettings', features: 'control', approval: 'blocks' }[def.key] || def.key)) return say(interaction, 'You do not have access to that section. The bot owner can change this in /owner > Access.');
   switch (key) {
     case 'overview': await interaction.deferUpdate(); return show(interaction, await viewOverview(client));
     case 'servers':  return show(interaction, viewServers(client, 0));
@@ -665,6 +670,11 @@ async function openSection(interaction, client, key) {
     case 'database': await interaction.deferUpdate(); return show(interaction, await require('./ownerDatabase').view());
     case 'audit':    return show(interaction, viewAudit());
     case 'access':   return show(interaction, require('./ownerAccess').view());
+    case 'approval': return show(interaction, require('./ownerFeatures').viewApproval(client));
+    case 'features': return show(interaction, require('./ownerFeatures').viewList());
+    case 'health':   await interaction.deferUpdate(); return show(interaction, await require('./ownerExtra').healthView(client));
+    case 'support':  return show(interaction, require('./ownerSupport').viewList(client));
+    case 'logs':     return show(interaction, require('./ownerLogs').view());
     case 'messages': return show(interaction, require('./ownerMessages').viewList());
     case 'gamehub':  await interaction.deferUpdate(); return show(interaction, await require('./ownerGameHub').viewList(client));
     default:         return show(interaction, viewHome(client, uid));
@@ -700,6 +710,9 @@ async function handleComponent(interaction, client) {
   if (action.startsWith('x_')) return require('./ownerExtra').handle(interaction, client);
   if (action.startsWith('db_')) return require('./ownerDatabase').handle(interaction, client);
   if (action.startsWith('acc_')) return require('./ownerAccess').handle(interaction);
+  if (action.startsWith('sp_')) return require('./ownerSupport').handle(interaction, client);
+  if (action.startsWith('fx_') || action.startsWith('ap_')) return require('./ownerFeatures').handle(interaction, client);
+  if (action.startsWith('lg_')) return require('./ownerLogs').handle(interaction);
   if (action.startsWith('msg_')) return require('./ownerMessages').handle(interaction, client);
   if (action.startsWith('gh_')) return require('./ownerGameHub').handle(interaction, client);
 

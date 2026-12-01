@@ -8,7 +8,7 @@
  */
 
 const { AuditLogEvent: A } = require('discord.js');
-const { getGuildConfig, getLogChannel } = require('./guildConfig');
+const { getGuildConfig, getEventLogChannel } = require('./guildConfig');
 
 const LOG_TYPES = [
   { key: 'voice',    label: 'Voice activity',        desc: 'Joins, leaves and moves in voice channels' },
@@ -78,7 +78,7 @@ function authorIgnored(guild, userId, member = null) {
 }
 
 /** Where server changes go: the Server changes log, and nowhere else. */
-const serverLogChannel = (guildId) => getLogChannel(guildId, 'server');
+const serverLogChannel = (guildId) => getEventLogChannel(guildId, 'server');
 
 /**
  * Once per server: server changes used to go to the Moderation log when no Server log was chosen, which was easy to miss.

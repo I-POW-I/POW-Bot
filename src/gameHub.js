@@ -7,7 +7,7 @@
  * their own server with Discord's Follow button. Other servers are not affected at all: they keep their own updates channel.
  */
 
-const { ChannelType, PermissionFlagsBits } = require('discord.js');
+const { ChannelType, PermissionFlagsBits, Routes } = require('discord.js');
 const { log }          = require('./logger');
 const { selectAll }    = require('./database');
 const globalConfig     = require('./globalConfig');
@@ -22,10 +22,10 @@ const enabled = () => /^\d{15,25}$/.test(guildId());
 const slug = (name) => String(name || 'game').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 90) || 'game';
 const data = () => {
   const c = globalConfig.get(); c.gameHub = c.gameHub || {};
-  for (const k of ['channels', 'seen', 'games', 'paused', 'opts', 'last']) c.gameHub[k] = c.gameHub[k] || {};
+  for (const k of ['channels', 'seen', 'games', 'paused', 'opts', 'last', 'follows']) c.gameHub[k] = c.gameHub[k] || {};
   return c.gameHub;
 };
-const change = (fn) => globalConfig.update(c => { c.gameHub = c.gameHub || {}; for (const k of ['channels', 'seen', 'games', 'paused', 'opts', 'last']) c.gameHub[k] = c.gameHub[k] || {}; fn(c.gameHub); });
+const change = (fn) => globalConfig.update(c => { c.gameHub = c.gameHub || {}; for (const k of ['channels', 'seen', 'games', 'paused', 'opts', 'last', 'follows']) c.gameHub[k] = c.gameHub[k] || {}; fn(c.gameHub); });
 /** A short, safe reference for a game (its id can contain colons and web addresses, which do not fit in a button id). */
 const refOf = (appId) => require('crypto').createHash('md5').update(String(appId)).digest('hex').slice(0, 8);
 
@@ -117,7 +117,7 @@ async function overview() {
   const store = data(), out = new Map();
   for (const r of rows) if (isUpdateKey(r.app_id)) out.set(String(r.app_id), { appId: String(r.app_id), name: r.game_name || String(r.app_id), servers: Number(r.servers) || 0, own: false });
   for (const [appId, g] of Object.entries(store.games)) { const e = out.get(appId); if (e) e.own = true; else out.set(appId, { appId, name: g.name || appId, servers: 0, own: true }); }
-  return [...out.values()].map(g => ({ ...g, ref: refOf(g.appId), source: parseKey(g.appId).source, paused: !!store.paused[g.appId], includeOld: !!store.opts[g.appId]?.includeOld, channelId: store.channels[g.appId] || null, last: store.last[g.appId] || null }))
+  return [...out.values()].map(g => ({ ...g, ref: refOf(g.appId), source: parseKey(g.appId).source, paused: !!store.paused[g.appId], includeOld: !!store.opts[g.appId]?.includeOld, channelId: store.channels[g.appId] || null, last: store.last[g.appId] || null, follows: store.follows[g.appId] || [] }))
     .sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }
 
@@ -166,6 +166,49 @@ async function fixChannel(client, game) {
   }
 }
 
+
+// ── Following another server's announcement channel ───────────────────────────
+// Many game servers post hotfixes in an Announcement channel that never reach Steam's news. Discord lets a channel "follow" one:
+// the bot makes the follow into the game's hub channel, and Discord then delivers each new post there by itself.
+
+const followsOf = (appId) => data().follows[appId] || [];
+
+const FOLLOW_ERRORS = {
+  10003: 'Discord does not know a channel with that ID. Check you copied the channel ID (not the server ID).',
+  50001: 'Discord will not let the bot follow that channel. It has to be a public Announcement channel that its server allows others to follow.',
+  50013: 'The bot needs the Manage Webhooks permission in the hub server (or Administrator).',
+  50024: 'That is not an Announcement channel, so it can\'t be followed. Only channels with the megaphone icon can.',
+  40005: 'Discord refused the follow because the request was too large.',
+  30007: 'The hub channel already has the maximum number of webhooks.',
+};
+
+async function follow(client, game, sourceId) {
+  if (!enabled()) return { ok: false, error: 'The hub is not set up. Add GAME_UPDATES_HUB_GUILD_ID to the bot variables.' };
+  sourceId = String(sourceId || '').trim();
+  if (!/^\d{15,25}$/.test(sourceId)) return { ok: false, error: 'A channel ID is just numbers, 17 to 20 of them.' };
+  if (followsOf(game.appId).some(f => f.sourceId === sourceId)) return { ok: false, error: 'The hub already follows that channel for this game.' };
+  const fixed = await fixChannel(client, game);
+  if (!fixed.ok) return fixed;
+  try {
+    const res = await client.rest.post(Routes.channelFollowers(sourceId), { body: { webhook_channel_id: fixed.channel.id } });
+    change(h => { h.follows[game.appId] = [...(h.follows[game.appId] || []), { sourceId, webhookId: res?.webhook_id || null, at: Date.now() }]; });
+    log('INFO', `Following a channel for ${game.name}`, { tag: 'GAMES', source: sourceId });
+    return { ok: true, channel: fixed.channel };
+  } catch (err) {
+    return { ok: false, error: FOLLOW_ERRORS[err?.code] || `Discord refused: ${err?.message || 'unknown reason'}` };
+  }
+}
+
+/** Stop following. Removing the follow's webhook is what ends it; if it is already gone that is fine. */
+async function unfollow(client, game, sourceId) {
+  const f = followsOf(game.appId).find(x => x.sourceId === sourceId);
+  if (!f) return { ok: false, error: 'That follow is not on the list.' };
+  try { if (f.webhookId) await client.rest.delete(Routes.webhook(f.webhookId)); }
+  catch (err) { if (err?.code !== 10015 && err?.status !== 404) return { ok: false, error: FOLLOW_ERRORS[err?.code] || `Discord refused: ${err?.message}` }; }
+  change(h => { h.follows[game.appId] = (h.follows[game.appId] || []).filter(x => x.sourceId !== sourceId); if (!h.follows[game.appId].length) delete h.follows[game.appId]; });
+  return { ok: true };
+}
+
 /** Games you added yourself that no server follows are checked here, so they are covered whoever is watching. */
 async function pollOwned(client, alreadyDone = new Set()) {
   if (!enabled()) return;
@@ -188,4 +231,4 @@ function status() {
   return { enabled: enabled(), guildId: guildId() || null, channels: Object.keys(data().channels).length };
 }
 
-module.exports = { mirror, status, enabled, slug, overview, byRef, refOf, addGame, removeGame, setPaused, setIncludeOld, postLatestNow, fixChannel, pollOwned };
+module.exports = { mirror, status, enabled, slug, overview, byRef, refOf, addGame, removeGame, setPaused, setIncludeOld, postLatestNow, fixChannel, pollOwned, follow, unfollow, followsOf };

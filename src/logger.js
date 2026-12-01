@@ -40,6 +40,24 @@ const TAGS = [                                   // last resort: worked out from
 ];
 const TAG_COLOUR = { HEART: '92', BOT: '37', LOAD: '90', VOICE: '36', COMMAND: '96', UI: '94', GAMES: '93', STREAM: '35', PANEL: '32', STATUS: '95', DATA: '34', LOGS: '1;37', SETUP: '1;36', ALERT: '33', AUDIT: '1;33', MOD: '91', MEMBER: '1;34', STATS: '1;32', OWNER: '1;35' };
 
+// ── How much is printed ───────────────────────────────────────────────────────
+// Trace and debug lines are hidden unless asked for. The level is chosen in /owner > Logs, overall and per category, or with the
+// LOG_LEVEL variable as the starting point. Warnings, errors and fatal lines are never hidden.
+const RANK = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5 };
+const SHOWN_LEVELS = ['TRACE', 'DEBUG', 'INFO', 'WARN'];
+let levelCache = { at: 0, level: null, tags: {} };
+function minLevel(tag) {
+  const now = Date.now();
+  if (now - levelCache.at > 3000) {
+    let cfg = {};
+    try { cfg = require('./globalConfig').get().logging || {}; } catch { /* the settings are not ready yet: use the default */ }
+    levelCache = { at: now, level: cfg.level || null, tags: cfg.tags || {} };
+  }
+  const pick = (v) => RANK[String(v || '').toUpperCase()] != null ? String(v).toUpperCase() : null;
+  return pick(levelCache.tags[tag]) || pick(levelCache.level) || pick(process.env.LOG_LEVEL) || 'INFO';
+}
+const resetLevelCache = () => { levelCache.at = 0; };
+
 /** The file that called log(), found from the stack, so a line is filed by where it came from. */
 function callerFile() {
   const lines = String(new Error().stack || '').split('\n').slice(2);
@@ -73,6 +91,7 @@ function log(level, message, context = {}) {
   const original = level;
   const [word, legacyTag] = LEGACY[level] || [COLOUR[level] ? level : 'INFO', null];
   const tag = context.tag || legacyTag || tagFor(message, callerFile());
+  if (word === 'TRACE' || word === 'DEBUG') { if (RANK[word] < RANK[minLevel(tag)]) return; }   // switched off in /owner > Logs: not printed, and not kept in the crash timeline
   const d = diag();
   const err = context.err instanceof Error ? context.err : null;
 
@@ -124,4 +143,4 @@ function log(level, message, context = {}) {
   }
 }
 
-module.exports = { log, tagFor };
+module.exports = { log, tagFor, minLevel, resetLevelCache, TAGS: Object.keys(TAG_COLOUR), LEVELS: SHOWN_LEVELS };

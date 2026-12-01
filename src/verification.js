@@ -348,6 +348,7 @@ async function checkRaid(guild, s) {
 }
 
 async function onMemberJoin(member) {
+  if (!require('./features').on('verification', member.guild.id)) return;   // switched off by the bot owner
   const { guild, user } = member;
   const s = settings(guild.id);
   const prior = await memberLog.priorCounts(guild.id, user.id);

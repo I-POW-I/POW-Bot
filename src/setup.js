@@ -35,8 +35,9 @@ const displayKit = require('./setupDisplay');
 const wrappedKit = require('./setupWrapped');
 const rolesKit = require('./setupRoles');
 const tempVoiceKit = require('./setupTempVoice');
+const wordingKit = require('./setupWording');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, wordingKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -62,6 +63,7 @@ const PAGES = [
   { value: 'roles',     label: 'Role menus',                 emoji: '🏷️', desc: 'Let members pick their own roles from a menu',},
   { value: 'tempvoice', label: 'Join to create',             emoji: '➕', desc: 'Members get their own voice room when they join a hub',},
   { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post',},
+  { value: 'wording',   label: 'Message wording',            emoji: '✏️', desc: 'Word some of the bot\'s messages your own way',},
   { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Cards or classic embeds, for everything or one area',},
   { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted',},
 ];
@@ -185,11 +187,13 @@ async function viewHome(guild, note) {
   const core = items.filter(i => i.core), optional = items.filter(i => !i.core);
   const line = (i) => `${i.done ? '✅ Done' : i.core ? '⚠️ Needs setup' : '▫️ Optional'} · **${PAGES.find(p => p.value === i.key).label}** — ${i.text}`;
   const coreDone = core.filter(i => i.done).length;
+  const features = require('./features'), switchedOff = features.offFor(guild.id).map(features.label);
 
   const embed = new EmbedBuilder()
     .setColor(coreDone === core.length ? GREEN : AMBER)
     .setTitle(`Setup — ${guild.name}`)
     .setDescription([note, `**Core setup: ${coreDone} of ${core.length}**${coreDone === core.length ? ' — all done' : ''}`,
+      switchedOff.length ? `🔒 **Switched off by the bot owner for this server:** ${switchedOff.join(', ')}. Settings stay saved, but these do nothing until they are switched back on.` : null,
       coreDone === 0 ? ['**Start here** — four quick steps, pick each from the menu below:',
         '1. **Voice panel** — choose where the control panel lives',
         '2. **Logs** — choose where logs are posted',
@@ -430,4 +434,4 @@ async function handleInteraction(interaction, client) {
   return false;
 }
 
-module.exports = { handleInteraction, viewHome, summary, checkPermissions, LOG_TYPES };
+module.exports = { PAGES, handleInteraction, viewHome, summary, checkPermissions, LOG_TYPES };

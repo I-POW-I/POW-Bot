@@ -1,6 +1,6 @@
 const { Events, EmbedBuilder, AuditLogEvent, AttachmentBuilder } = require('discord.js');
 const { log }           = require('../src/logger');
-const { getLogChannel } = require('../src/guildConfig');
+const { getEventLogChannel } = require('../src/guildConfig');
 const store             = require('../src/messageStore');
 const { duration } = require('../src/duration');
 
@@ -71,7 +71,7 @@ module.exports = {
     const ownMessage = (message.author?.id || stored?.author_id) === message.client?.user?.id;
     if (fromBot && !(ownMessage ? store.isLogChannel(guild.id, message.channelId) : store.botLoggingOn(guild.id))) { if (stored) await store.remove(message.id); return; }
 
-    const channelId = getLogChannel(guild.id, 'messages');
+    const channelId = getEventLogChannel(guild.id, 'messages');
     if (!channelId) return;
     const L = require('../src/logs');
     if (!L.enabled(guild.id, 'msgDelete') || L.isIgnored(guild.id, message.channelId)) { await store.remove(message.id); return; }

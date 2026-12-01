@@ -1,0 +1,73 @@
+/**
+ * Every feature the bot owner can switch off: for the whole bot, or for one server.
+ * One list, so the owner screens, the command gate and the feature code all agree.
+ *
+ *   on(key, guildId)      true when the feature may run (not off everywhere, not locked for that server)
+ *   forCommand(name)      which feature a slash command belongs to, or null
+ *   offReply(...)         the "switched off" message, worded by the owner (Messages > System)
+ */
+
+const globalConfig = require('./globalConfig');
+
+const MOD = ['ban', 'kick', 'softban', 'timeout', 'untimeout', 'unban', 'warn', 'case', 'history', 'purge', 'slowmode', 'lock', 'unlock'];
+
+/** lockable: false = a bot-wide switch only (it is not about one server's content). */
+const LIST = [
+  { key: 'streamerAlerts',  label: 'Streamer alerts',        desc: 'Twitch, Kick and YouTube live posts',                  commands: ['streamers'] },
+  { key: 'gameAlerts',      label: 'Game alerts',            desc: 'Free games and patch notes',                           commands: ['game-updates', 'free-games'] },
+  { key: 'autoMod',         label: 'AutoMod',                desc: 'The message filters',                                  commands: [] },
+  { key: 'raidProtection',  label: 'Raid protection',        desc: 'Join floods, raid mode, account age gate',             commands: ['raidmode'] },
+  { key: 'checkpoint',      label: 'Security Check Point',   desc: 'The trap channel',                                     commands: [] },
+  { key: 'cardPanels',      label: 'Card panels',            desc: 'Pictures instead of embeds for the panel, cards and posts', commands: [], lockable: false },
+  { key: 'welcome',         label: 'Welcome and leave',      desc: 'Welcome and leave posts, welcome DMs, join roles',     commands: [] },
+  { key: 'verification',    label: 'Verification',           desc: 'Joining checks, the verified role, auto-kick',         commands: [] },
+  { key: 'serverLogs',      label: 'Server logs',            desc: 'Voice, message, member and server logs',               commands: [] },
+  { key: 'leaderboard',     label: 'Voice leaderboard',      desc: 'The leaderboard command and scheduled posts',          commands: ['leaderboard'] },
+  { key: 'wrapped',         label: 'Wrapped',                desc: 'The December Server Wrapped post',                     commands: [] },
+  { key: 'tempVoice',       label: 'Join to create',         desc: 'Members get their own voice room',                     commands: [] },
+  { key: 'polls',           label: 'Polls',                  desc: 'The poll command',                                     commands: ['poll'] },
+  { key: 'moderationTools', label: 'Moderation commands',    desc: 'Ban, kick, timeout, warn, purge, slowmode and the rest', commands: MOD },
+];
+
+const BY_KEY = new Map(LIST.map(f => [f.key, f]));
+const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
+const LOCKABLE = LIST.filter(f => f.lockable !== false);
+
+const AREAS = { welcome: 'welcome', verify: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
+/** Which feature a /setup page belongs to, or null. */
+const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
+
+const get = (key) => BY_KEY.get(key) || null;
+const forCommand = (name) => BY_COMMAND.get(name) || null;
+const label = (key) => BY_KEY.get(key)?.label || key;
+
+/** May this feature run here? Unknown names are allowed, so a typo can never switch something off. */
+function on(key, guildId = null) {
+  try { return globalConfig.featureEnabled(key, guildId); } catch { return true; }
+}
+const offEverywhere = (key) => globalConfig.get().features[key] === false;
+const lockedGuilds = (key) => Object.entries(globalConfig.get().serverLocks || {}).filter(([, list]) => list.includes(key)).map(([id]) => id);
+const lockedFor = (guildId) => (globalConfig.get().serverLocks?.[String(guildId)] || []).filter(k => BY_KEY.has(k));
+/** Features switched off for this server by the owner, everywhere or just here. */
+const offFor = (guildId) => LIST.filter(f => !on(f.key, guildId)).map(f => f.key);
+
+function setGlobal(key, value) { globalConfig.update(s => { s.features[key] = !!value; }); }
+function setLock(guildId, key, locked) {
+  globalConfig.update(s => {
+    s.serverLocks = s.serverLocks || {}; const cur = new Set(s.serverLocks[guildId] || []);
+    if (locked) cur.add(key); else cur.delete(key);
+    if (cur.size) s.serverLocks[guildId] = [...cur]; else delete s.serverLocks[guildId];
+  });
+}
+function clearLocks(key) {
+  globalConfig.update(s => { for (const id of Object.keys(s.serverLocks || {})) { s.serverLocks[id] = s.serverLocks[id].filter(k => k !== key); if (!s.serverLocks[id].length) delete s.serverLocks[id]; } });
+}
+
+/** The reply for a command that belongs to a switched-off feature: { embeds: [...] } */
+function offReply(key, guildId, guildName) {
+  const { EmbedBuilder } = require('discord.js'), messages = require('./messages');
+  const v = messages.render('system.featureOff', guildId, { server: guildName || 'this server', feature: label(key) });
+  return { embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] };
+}
+
+module.exports = { LIST, LOCKABLE, get, forCommand, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, offReply };

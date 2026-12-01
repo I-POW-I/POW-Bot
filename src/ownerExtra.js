@@ -14,9 +14,7 @@ const { log } = require('./logger');
 const { audit } = require('./diagnostics');
 
 const BLUE = 0x5865F2, RED = 0xED4245, GREEN = 0x57F287;
-const FEATURES = [
-  ['streamerAlerts', 'Streamer alerts'], ['gameAlerts', 'Game alerts'], ['autoMod', 'AutoMod'], ['raidProtection', 'Raid protection'], ['checkpoint', 'Security Check Point'],
-];
+const FEATURES = require('./features').LOCKABLE.map(f => [f.key, f.label]);
 const LOOKS = [null, 'auto', 'card', 'embed'];
 const LOOK_TEXT = { auto: 'Smart (cards, embeds when too long)', card: 'Always cards', embed: 'Always classic embeds' };
 const ephemeral = 64;
@@ -124,24 +122,41 @@ async function statCheckView(guildId, userId) {
   return { embeds: [embed], components: [row(btn('owner:x_stat', 'Check someone else'), btn('owner:x_tools', 'Back'))] };
 }
 
-async function healthView() {
+async function healthView(client) {
+  const db = require('./database'), c = require('./diagnostics').getCounters(), cfg = globalConfig.get();
   const mean = lag.mean / 1e6, p99 = lag.percentile(99) / 1e6, max = lag.max / 1e6;
   lag.reset();
-  const bad = max > 1000 ? 'Long freezes detected, which cause "Unknown interaction" errors' : p99 > 200 ? 'Some slow moments' : 'Responsive';
-  const dbSize = `${await require('./database').sizeText()}${require('./database').name() === 'postgres' ? ' (PostgreSQL)' : ''}`;
-  const c = require('./diagnostics').getCounters();
-  const embed = new EmbedBuilder().setColor(max > 1000 ? RED : p99 > 200 ? 0xFEE75C : GREEN).setTitle('Health')
-    .setDescription(`${bad}\n-# Measured since the last time this was opened (or the last restart).`)
+  const t0 = Date.now(); let dbMs = null, dbOk = true;
+  try { await db.selectOne('SELECT 1 AS ok', []); dbMs = Date.now() - t0; } catch { dbOk = false; }
+  const dbSize = `${await db.sizeText().catch(() => 'unknown')}${db.name() === 'postgres' ? ' (PostgreSQL)' : ''}`;
+  const restarts = (cfg.restarts || []).filter(t => Date.now() - t < 86_400_000).length;
+  const today = require('./usageStats').summary(1);
+  const backup = cfg.backup?.lastAt ? `${ts(cfg.backup.lastAt)}${cfg.backup.error ? ', last attempt failed' : ''}` : 'none sent yet';
+  const problems = [];
+  if (!dbOk) problems.push('The database did not answer');
+  if (max > 1000) problems.push('Long freezes, which cause "Unknown interaction" errors');
+  else if (p99 > 200) problems.push('Some slow moments');
+  if (cfg.backup?.error) problems.push('The last backup failed');
+  if (restarts >= 3) problems.push(`${restarts} restarts in the last day`);
+  const approval = require('./approval').pendingList().length;
+  if (approval) problems.push(`${approval} server${approval === 1 ? ' is' : 's are'} waiting for approval`);
+  const embed = new EmbedBuilder().setColor(!dbOk || max > 1000 ? RED : problems.length ? 0xFEE75C : GREEN).setTitle('Health')
+    .setDescription(`${problems.length ? problems.map(p => `⚠️ ${p}`).join('\n') : '✅ Everything looks fine'}\n-# Delays are measured since the last time this was opened (or the last restart).`)
     .addFields(
       { name: 'Typical delay', value: `${mean.toFixed(0)} ms`, inline: true },
       { name: 'Worst 1%', value: `${p99.toFixed(0)} ms`, inline: true },
       { name: 'Longest freeze', value: `${max.toFixed(0)} ms`, inline: true },
+      { name: 'Database', value: `${dbSize}${dbMs === null ? ', not answering' : `, answers in ${dbMs} ms`}`, inline: true },
       { name: 'Memory', value: require('./system').formatMemory(), inline: true },
-      { name: 'Database', value: dbSize, inline: true },
-      { name: 'Discord ping', value: `${require('./client').ws?.ping ?? '?'} ms`, inline: true },
-      { name: 'Since restart', value: `${c.commands} commands · ${c.errors} errors · ${c.warnings} warnings`, inline: false },
+      { name: 'Discord ping', value: `${(client || require('./client')).ws?.ping ?? '?'} ms`, inline: true },
+      { name: 'Servers', value: String((client || require('./client')).guilds?.cache?.size ?? '?'), inline: true },
+      { name: 'Up for', value: `${Math.floor(process.uptime() / 3600)}h ${Math.floor(process.uptime() % 3600 / 60)}m`, inline: true },
+      { name: 'Restarts in 24h', value: String(restarts), inline: true },
+      { name: 'Last backup', value: backup, inline: true },
+      { name: 'Today', value: `${today.total.commands} commands · ${today.total.errors} errors${today.avgMs === null ? '' : ` · ${today.avgMs} ms average answer`}`, inline: true },
+      { name: 'Since restart', value: `${c.commands} commands · ${c.errors} errors · ${c.warnings} warnings`, inline: true },
     );
-  return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_tools', 'Back'))] };
+  return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), btn('owner:x_tools', 'Back'))] };
 }
 
 function hubView(client) {
@@ -156,22 +171,39 @@ function hubView(client) {
 
 // ── Usage and errors ───────────────────────────────────────────────────────────
 
-function usageView() {
-  const u = require('./usageStats').summary(30), d = require('./diagnostics');
-  const bars = '▁▂▃▄▅▆▇█', max = Math.max(1, ...u.perDay.map(x => x.uses));
-  const spark = u.perDay.map(x => bars[Math.min(7, Math.round(x.uses / max * 7))]).join('');
-  const week = u.perDay.slice(-7).reduce((a, x) => ({ uses: a.uses + x.uses, errors: a.errors + x.errors }), { uses: 0, errors: 0 });
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Usage, last 30 days')
-    .setDescription(`\`${spark}\`\n-# Oldest on the left, today on the right`)
+const PERIODS = [7, 30, 90, 365];
+const periodText = (d) => d === 365 ? 'year' : `${d} days`;
+const pct = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
+
+function usageView(days = 30, client = null, note) {
+  days = PERIODS.includes(Number(days)) ? Number(days) : 30;
+  const usage = require('./usageStats'), u = usage.summary(days), d = require('./diagnostics');
+  const bars = '▁▂▃▄▅▆▇█';
+  let points = u.perDay.map(x => x.uses);
+  if (points.length > 60) { const step = Math.ceil(points.length / 60); points = Array.from({ length: Math.ceil(points.length / step) }, (_, i) => points.slice(i * step, (i + 1) * step).reduce((a, v) => a + v, 0)); }
+  const max = Math.max(1, ...points), spark = points.map(x => bars[Math.min(7, Math.round(x / max * 7))]).join('');
+  const uses = u.total.commands + u.total.buttons;
+  const names = client ? [...client.commands.keys()] : [];
+  const never = client ? usage.neverUsed(names, days) : [];
+  const nameOf = (id) => client?.guilds?.cache?.get(id)?.name || `Server ${id}`;
+  const f = (name, value, inline = false) => ({ name, value: String(value).slice(0, 1020) || '-', inline });
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(`Usage, last ${periodText(days)}`)
+    .setDescription([note, `\`${spark}\`\n-# Oldest on the left, today on the right. Counts only: never who, never what was said.`].filter(Boolean).join('\n'))
     .addFields(
-      { name: 'Commands', value: String(u.total.commands), inline: true },
-      { name: 'Button and menu uses', value: String(u.total.buttons), inline: true },
-      { name: 'Errors', value: String(u.total.errors), inline: true },
-      { name: 'Last 7 days', value: `${week.uses} uses · ${week.errors} errors`, inline: false },
-      { name: 'Most used commands', value: u.top.length ? u.top.map(([n, v], i) => `${i + 1}. \`/${n}\` · ${v}`).join('\n') : 'None yet', inline: false },
-      { name: 'Since the last restart', value: (() => { const c = d.getCounters(); return `${c.commands} commands · ${c.buttons} buttons · ${c.errors} errors · ${c.warnings} warnings`; })(), inline: false },
+      f('Commands', u.total.commands, true), f('Button and menu uses', u.total.buttons, true), f('Compared with before', u.trend === null ? 'nothing to compare yet' : `${pct(u.trend)} on the ${periodText(days)} before`, true),
+      f('Errors', `${u.total.errors} (${uses ? (u.errorRate * 100).toFixed(2) : '0'}% of uses)`, true),
+      f('Answer time', u.avgMs === null ? 'no commands yet' : `${u.avgMs} ms on average, slowest ${u.maxMs} ms`, true),
+      f('Kept for', `${usage.retentionDays()} days${u.first ? `, since ${u.first}` : ''}`, true),
+      f('Most used commands', u.top.length ? u.top.map(([n, v], i) => `${i + 1}. \`/${n}\` · ${v}`).join('\n') : 'None yet'),
+      f('Features in use', u.features.length ? u.features.map(([k, v]) => `${require('./features').label(k)} · ${v}`).join('\n') : 'None yet', true),
+      f('Busiest servers', u.guilds.length ? u.guilds.slice(0, 6).map(([id, v]) => `${nameOf(id)} · ${v}`).join('\n') : 'None yet', true),
+      ...(client ? [f('Commands nobody used', never.length ? never.map(n => `/${n}`).join(' ') : 'Every command was used')] : []),
+      f('Since the last restart', (() => { const c = d.getCounters(); return `${c.commands} commands · ${c.buttons} buttons · ${c.errors} errors · ${c.warnings} warnings`; })()),
     );
-  return { embeds: [embed], components: [row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn('owner:x_stats', 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
+  const periods = row(...PERIODS.map(p => btn(`owner:x_stats:${p}`, p === 365 ? 'Year' : `${p} days`, p === days ? ButtonStyle.Primary : ButtonStyle.Secondary)));
+  const keep = new StringSelectMenuBuilder().setCustomId(`owner:x_ret:${days}`).setPlaceholder(`How long to keep usage numbers: ${usage.retentionDays()} days`)
+    .addOptions(usage.RETENTION_CHOICES.map(n => ({ label: n === 365 ? '12 months' : n === 730 ? '2 years' : `${n} days`, value: String(n), default: n === usage.retentionDays() })));
+  return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
 function errorsView() {
@@ -179,7 +211,7 @@ function errorsView() {
   const embed = new EmbedBuilder().setColor(list.length ? RED : GREEN).setTitle('Recent errors')
     .setDescription(list.length ? list.slice(0, 12).map(e => `${ts(e.at)} ${String(e.text).replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') : 'No errors since the last restart.')
     .setFooter({ text: 'The last 25 are kept in memory and cleared on restart. The full detail is in the console logs.' });
-  return { embeds: [embed], components: [row(btn('owner:x_stats', 'Back to usage'), btn('owner:op_logs', 'Console logs'), btn('owner:home', 'Home'))] };
+  return { embeds: [embed], components: [row(btn('owner:x_stats:30', 'Back to usage'), btn('owner:op_logs', 'Console logs'), btn('owner:home', 'Home'))] };
 }
 
 // ── Routing ────────────────────────────────────────────────────────────────────
@@ -212,9 +244,14 @@ async function handle(interaction, client) {
       audit({ action: 'Owner: data saved now', actor: by });
       await interaction.update(toolsView('Everything is written to disk.')); return true;
     }
-    case 'x_health': await interaction.update(await healthView()); return true;
+    case 'x_health': await interaction.deferUpdate(); await interaction.editReply(await healthView(client || interaction.client)); return true;
     case 'x_hub': await interaction.deferUpdate(); await interaction.editReply(await require('./ownerGameHub').viewList(client || interaction.client)); return true;
-    case 'x_stats': await interaction.update(usageView()); return true;
+    case 'x_stats': await interaction.update(usageView(parts[2], client || interaction.client)); return true;
+    case 'x_ret': {
+      const n = Number(interaction.values?.[0]);
+      if (require('./usageStats').setRetention(n)) audit({ action: 'Usage numbers kept', actor: by, details: `${n} days` });
+      await interaction.update(usageView(parts[2], client || interaction.client, require('./usageStats').retentionDays() === n ? `Usage numbers are now kept for ${n} days.` : null)); return true;
+    }
     case 'x_errors': await interaction.update(errorsView()); return true;
     case 'x_look': {
       const cur = globalConfig.get().uiOverrides?.[guild.id] || null, next = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length];

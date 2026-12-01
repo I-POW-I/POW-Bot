@@ -22,6 +22,9 @@ const VARS = {
   case:     { label: 'The case number',                     sample: '14' },
   duration: { label: 'How long, like 1 day',                sample: '1 day' },
   action:   { label: 'What happens, like softbanned',       sample: 'softbanned' },
+  feature:  { label: 'The feature name, like Polls',        sample: 'Polls' },
+  message:  { label: 'What the bot owner wrote',           sample: 'Please pick a welcome channel in /setup.' },
+  command:  { label: 'The command, like /poll',             sample: '/poll' },
 };
 
 // ── The messages ──────────────────────────────────────────────────────────────
@@ -40,6 +43,54 @@ const mod = (action, label, vars, standard, short) => ({
 const MOD_VARS = ['server', 'reason', 'case', 'duration'];
 
 const REGISTRY = [
+  {
+    key: 'support.ask', serverEditable: false, area: 'Support', label: 'Message from the bot owner to a server owner', desc: 'The wrapper around what you type when you message a server owner from Support.',
+    vars: ['server', 'message'], colour: 0x5865F2,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'A message about POW-Bot in {server}', body: '{message}' },
+      { id: 'friendly', label: 'Friendly', title: 'A quick note about {server}',          body: 'Hi, this is from the person who runs POW-Bot.\n\n{message}' },
+    ],
+  },
+  {
+    key: 'system.featureOff', serverEditable: false, area: 'Switched off and blocked', label: 'A feature is switched off', desc: 'Shown when someone uses a feature the bot owner has switched off, for everyone or for this server.',
+    vars: ['server', 'feature'], colour: 0xED4245,
+    presets: [
+      { id: 'standard', label: 'Standard', title: '{feature} is switched off', body: 'The bot owner has switched {feature} off for {server} for now. Please try again later.' },
+      { id: 'short',    label: 'Short',    title: 'Not available',            body: '{feature} is switched off right now.' },
+    ],
+  },
+  {
+    key: 'system.commandOff', serverEditable: false, area: 'Switched off and blocked', label: 'A command is switched off', desc: 'Shown when someone uses a command the bot owner has switched off.',
+    vars: ['server', 'command'], colour: 0xED4245,
+    presets: [
+      { id: 'standard', label: 'Standard', title: '{command} is switched off', body: 'That command is switched off for now. Please try again later.' },
+      { id: 'short',    label: 'Short',    title: 'Not available',            body: '{command} is off right now.' },
+    ],
+  },
+  {
+    key: 'system.serverBlocked', serverEditable: false, area: 'Switched off and blocked', label: 'This server is blocked', desc: 'Shown when someone uses the bot in a server the owner has blocked.',
+    vars: ['server'], colour: 0xED4245,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'This server is blocked', body: '{server} has been blocked from using this bot.' },
+      { id: 'short',    label: 'Short',    title: 'Blocked',                body: 'This server cannot use the bot.' },
+    ],
+  },
+  {
+    key: 'system.userBlocked', serverEditable: false, area: 'Switched off and blocked', label: 'This person is blocked', desc: 'Shown to someone the owner has blocked when they use the bot.',
+    vars: ['server'], colour: 0xED4245,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'You are blocked', body: 'You have been blocked from using this bot.' },
+      { id: 'short',    label: 'Short',    title: 'Blocked',        body: 'You cannot use the bot.' },
+    ],
+  },
+  {
+    key: 'system.pending', serverEditable: false, area: 'Switched off and blocked', label: 'A new server is waiting for approval', desc: 'Shown in a new server while the owner has approval switched on and has not approved it yet.',
+    vars: ['server'], colour: 0xFAA61A,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'Waiting for approval', body: '{server} is waiting for the bot owner to approve it. The bot will start working here as soon as it is approved.' },
+      { id: 'short',    label: 'Short',    title: 'Not approved yet',      body: 'This server has not been approved yet.' },
+    ],
+  },
   {
     key: 'checkpoint.warning', area: 'Security Check Point', label: 'The warning in the trap channel', desc: 'The message pinned in the do-not-post channel.',
     vars: ['server', 'action'], colour: 0xED4245,
@@ -92,7 +143,7 @@ const store = () => globalConfig.get().messages || {};
 /** { preset, custom, edited, serversMayChange } with defaults filled in. */
 function setting(key) {
   const m = get(key), s = store()[key] || {};
-  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: s.serversMayChange !== false };
+  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: s.serversMayChange === undefined ? m?.serverEditable !== false : s.serversMayChange !== false };
 }
 function save(key, fn) {
   globalConfig.update(c => { c.messages = c.messages || {}; const cur = c.messages[key] || {}; c.messages[key] = { ...cur, edited: { ...(cur.edited || {}) } }; fn(c.messages[key]); });
@@ -117,7 +168,7 @@ function setCustom(key, title, body) { save(key, s => { s.preset = 'custom'; s.c
 /** Back to the first preset, with every edit forgotten. */
 function reset(key) { globalConfig.update(c => { if (c.messages) delete c.messages[key]; }); }
 function setServersMayChange(key, on) { save(key, s => { s.serversMayChange = !!on; }); }
-const isChanged = (key) => !!store()[key] && (store()[key].preset && store()[key].preset !== get(key)?.presets[0].id || Object.keys(store()[key].edited || {}).length > 0 || !!store()[key].custom || store()[key].serversMayChange === false);
+const isChanged = (key) => !!store()[key] && (store()[key].preset && store()[key].preset !== get(key)?.presets[0].id || Object.keys(store()[key].edited || {}).length > 0 || !!store()[key].custom || (store()[key].serversMayChange !== undefined && store()[key].serversMayChange !== (get(key)?.serverEditable !== false)));
 
 // ── What a server chose ───────────────────────────────────────────────────────
 

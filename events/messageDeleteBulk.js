@@ -1,5 +1,5 @@
 const { Events, EmbedBuilder, AttachmentBuilder } = require('discord.js');
-const { getLogChannel } = require('../src/guildConfig');
+const { getEventLogChannel } = require('../src/guildConfig');
 const { log }           = require('../src/logger');
 const store             = require('../src/messageStore');
 
@@ -10,7 +10,7 @@ module.exports = {
     const guild = firstMessage?.guild;
     if (!guild) return;
 
-    const logChannelId = getLogChannel(guild.id, 'messages');
+    const logChannelId = getEventLogChannel(guild.id, 'messages');
     if (!logChannelId) return;
     const L = require('../src/logs');
     if (!L.enabled(guild.id, 'msgBulk') || L.isIgnored(guild.id, firstMessage.channelId)) { for (const msg of messages.values()) await store.remove(msg.id); return; }

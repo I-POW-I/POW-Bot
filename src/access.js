@@ -18,6 +18,7 @@ const CAPS = [
   { key: 'alerts_edit',   label: 'Alerts: change settings',   desc: 'Destinations, levels, digest, rules and quiet hours',              admin: false },
   { key: 'audit',         label: 'Recent changes',            desc: 'The list of changes made through the bot',                        admin: true },
   { key: 'restart',       label: 'Restart the bot',           desc: 'The restart button, and restarting from an alert',                 admin: true },
+  { key: 'logsettings',   label: 'Log levels',                desc: 'Choose how much the console prints',                               admin: false },
   { key: 'logs',          label: 'Console logs',              desc: 'Read the console logs',                                            admin: true },
   { key: 'digest',        label: 'Send the log digest',       desc: 'Send the console digest now',                                      admin: true },
   { key: 'usage',         label: 'Usage and errors',          desc: 'Usage numbers and the recent errors list',                         admin: false },
@@ -29,6 +30,8 @@ const CAPS = [
   { key: 'commands',      label: 'Re-register commands',      desc: 'Wipe and register the slash commands again',                       admin: false },
   { key: 'backup',        label: 'Back up now',               desc: 'Send a backup to the owner',                                       admin: false },
   { key: 'gamehub',       label: 'Game Hub',                  desc: 'Test, add, pause and repair games in the Game Updates Hub', admin: false },
+  { key: 'health',        label: 'Health screen',             desc: 'Delays, memory, database and backup at a glance',                  admin: true },
+  { key: 'support',       label: 'Support tools',             desc: 'Look at one server and message its owner',                         admin: true },
   { key: 'tools',         label: 'Owner tools',               desc: 'Stat check, health and the Game Updates Hub',                      admin: false },
   { key: 'database',      label: 'Database',                  desc: 'Check, test, switch and export the database',                      admin: false },
 ];
@@ -60,10 +63,10 @@ function reset() { globalConfig.update(s => { s.access = { caps: {} }; }); }
 /** Which ability does a /owner button or menu need? null = nothing special (only being an admin). The first match wins. */
 const NEEDS = [
   [/^owner:srv_act/, 'server_actions'], [/^owner:x_(srv|export|erase)/, 'server_actions'],
-  [/^owner:msg_/, 'messages'], [/^owner:gh_/, 'gamehub'], [/^owner:x_hub/, 'gamehub'],
-  [/^owner:x_(stats|errors)/, 'usage'], [/^owner:x_/, 'tools'],
+  [/^owner:lg_/, 'logsettings'], [/^owner:msg_/, 'messages'], [/^owner:gh_/, 'gamehub'], [/^owner:x_hub/, 'gamehub'],
+  [/^owner:sp_/, 'support'], [/^owner:x_health/, 'health'], [/^owner:x_(stats|errors|ret)/, 'usage'], [/^owner:x_/, 'tools'],
   [/^owner:al_(test|mute|unmute)/, 'alerts'], [/^owner:al_/, 'alerts_edit'],
-  [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_/, 'blocks'], [/^owner:mt_|^owner:ft/, 'control'],
+  [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_|^owner:ap_/, 'blocks'], [/^owner:fx_/, 'control'], [/^owner:mt_|^owner:ft/, 'control'],
   [/^owner:st_/, 'status'], [/^owner:op_cmds/, 'commands'], [/^owner:op_backup/, 'backup'], [/^owner:db_/, 'database'],
   [/^owner:op_restart/, 'restart'], [/^owner:op_logs/, 'logs'], [/^owner:op_digest/, 'digest'],
   [/^owner:acc_/, '__owner'],

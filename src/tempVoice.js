@@ -55,6 +55,7 @@ async function remove(guild, channelId) {
 /** Called for every voice state change. */
 async function onVoice(oldState, newState) {
   const guild = newState.guild || oldState.guild, s = settings(guild.id);
+  if (!require('./features').on('tempVoice', guild.id)) return;   // switched off by the bot owner
   if (!s.hubId && !Object.keys(s.rooms).length) return;
   try {
     if (oldState.channelId && s.rooms[oldState.channelId] && oldState.channelId !== newState.channelId) {

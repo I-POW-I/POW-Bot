@@ -200,6 +200,7 @@ async function postDue(client, now = new Date()) {
   if (now.getUTCHours() < POST_HOUR_UTC) return 0;
   let sent = 0;
   for (const guild of client.guilds.cache.values()) {
+    if (!require('./features').on('leaderboard', guild.id)) continue;
     const s = settings(guild.id), { frequency, channelId, lastKey } = s.post;
     if (frequency === 'off' || !channelId) continue;
     const key = periodKey(frequency, now);

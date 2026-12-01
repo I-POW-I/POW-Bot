@@ -1,4 +1,4 @@
-const { Events, MessageFlags } = require('discord.js');
+const { Events, MessageFlags, EmbedBuilder } = require('discord.js');
 const { log }                     = require('../src/logger');
 const diagnostics                = require('../src/diagnostics');
 const globalConfig               = require('../src/globalConfig');
@@ -49,12 +49,11 @@ async function handle(interaction, client) {
       });
 
       // Post to command log channel if configured
-      const { getLogChannel } = require('../src/guildConfig');
+      const { getEventLogChannel } = require('../src/guildConfig');
       // the bot owner's own /owner screens are never written to a server's log
-      const cmdLogId = interaction.guild && interaction.commandName !== 'owner' ? getLogChannel(interaction.guild.id, 'commands') : null;
+      const cmdLogId = interaction.guild && interaction.commandName !== 'owner' ? getEventLogChannel(interaction.guild.id, 'commands') : null;
       if (cmdLogId) {
         try {
-          const { EmbedBuilder } = require('discord.js');
           const cmdCh = await client.channels.fetch(cmdLogId).catch(() => null);
           if (cmdCh?.isTextBased()) {
             await cmdCh.send({
@@ -180,20 +179,32 @@ function describeInteraction(i) {
 }
 
 /** Blocked users/servers and maintenance mode. The bot owner and bot admins always pass. */
+/** A button's area for the usage numbers: its first two parts, without any IDs. */
+const areaOf = (id) => String(id || '').split(':').slice(0, 2).filter(p => !/\d{8,}/.test(p)).join(':') || 'other';
+
 async function passesGlobalGates(interaction) {
   const uid = interaction.user?.id;
   if (!uid || isBotAdmin(uid)) return true;
 
-  let message = null;
-  if (interaction.guildId && globalConfig.isGuildBanned(interaction.guildId)) message = 'This server has been blocked from using this bot.';
-  else if (globalConfig.isUserBanned(uid)) message = 'You have been blocked from using this bot.';
-  else if (interaction.isChatInputCommand?.() && (globalConfig.get().disabledCommands || []).includes(interaction.commandName)) message = 'That command is switched off for now. Please try again later.';
-  else if (globalConfig.isMaintenance()) message = globalConfig.get().maintenance.message || 'The bot is in maintenance mode. Please try again shortly.';
-  if (!message) return true;
+  const features = require('../src/features'), messages = require('../src/messages'), approval = require('../src/approval');
+  const gid = interaction.guildId, server = interaction.guild?.name || 'this server';
+  const wording = (key, vars = {}) => { const v = messages.render(key, gid, { server, ...vars }); return { embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] }; };
+
+  let reply = null;
+  if (gid && globalConfig.isGuildBanned(gid)) reply = wording('system.serverBlocked');
+  else if (gid && approval.isPending(gid)) reply = wording('system.pending');
+  else if (globalConfig.isUserBanned(uid)) reply = wording('system.userBlocked');
+  else if (interaction.isChatInputCommand?.() && (globalConfig.get().disabledCommands || []).includes(interaction.commandName)) reply = wording('system.commandOff', { command: `/${interaction.commandName}` });
+  else if (globalConfig.isMaintenance()) reply = { content: globalConfig.get().maintenance.message || 'The bot is in maintenance mode. Please try again shortly.' };
+  else if (interaction.isChatInputCommand?.() || interaction.isAutocomplete?.()) {
+    const feature = features.forCommand(interaction.commandName);
+    if (feature && !features.on(feature, gid)) reply = features.offReply(feature, gid, server);
+  }
+  if (!reply) return true;
 
   try {
     if (interaction.isAutocomplete()) await interaction.respond([]);
-    else await interaction.reply({ content: `${message}`, flags: [MessageFlags.Ephemeral] });
+    else await interaction.reply({ ...reply, flags: [MessageFlags.Ephemeral] });
   } catch { /* already answered / expired */ }
   return false;
 }
@@ -206,13 +217,15 @@ module.exports = {
     if (!(await passesGlobalGates(interaction))) return;
 
     const label = describeInteraction(interaction);
-    if (interaction.isChatInputCommand()) { diagnostics.bump('commands'); require('../src/usageStats').record('commands', interaction.commandName); diagnostics.addBreadcrumb('command', `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
-    else if (interaction.isButton())      { diagnostics.bump('buttons'); require('../src/usageStats').record('buttons');  diagnostics.addBreadcrumb('button',  `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
+    if (interaction.isChatInputCommand()) { diagnostics.bump('commands'); require('../src/usageStats').record('commands', interaction.commandName, { guild: interaction.guildId, feature: require('../src/features').forCommand(interaction.commandName) }); diagnostics.addBreadcrumb('command', `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
+    else if (interaction.isButton())      { diagnostics.bump('buttons'); require('../src/usageStats').record('buttons', areaOf(interaction.customId), { guild: interaction.guildId, feature: require('../src/features').forArea(interaction.customId) });  diagnostics.addBreadcrumb('button',  `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
 
     // Everything below runs "inside" this label, so any log line or crash says what triggered it.
     await diagnostics.runWithContext(diagnostics.interactionContext(interaction, label), async () => {
+      const started = Date.now();
       try {
         await handle(interaction, client);
+        if (interaction.isChatInputCommand()) require('../src/usageStats').record('timing', null, { ms: Date.now() - started });
       } catch (err) {
         // Discord drops an interaction that isn't answered within 3 seconds (10062), and refuses a second answer (40060).
         // Both are normal when the bot is briefly slow or a button is clicked twice, so they are logged quietly.

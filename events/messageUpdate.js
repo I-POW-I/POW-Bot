@@ -1,6 +1,6 @@
 const { Events, EmbedBuilder } = require('discord.js');
 const { log }           = require('../src/logger');
-const { getLogChannel } = require('../src/guildConfig');
+const { getEventLogChannel } = require('../src/guildConfig');
 const store             = require('../src/messageStore');
 
 module.exports = {
@@ -17,7 +17,7 @@ module.exports = {
     require('../src/automod').handleMessage(newMessage, { edited: true }).catch(err => log('WARN', 'AutoMod error', { err }));
 
     const guild     = newMessage.guild;
-    const channelId = getLogChannel(guild.id, 'messages');
+    const channelId = getEventLogChannel(guild.id, 'messages');
     if (!channelId) return;
     const L = require('../src/logs');
     if (!L.enabled(guild.id, 'msgEdit') || L.isIgnored(guild.id, newMessage.channelId)) { await store.updateContent(newMessage, newMessage.content || ''); return; }

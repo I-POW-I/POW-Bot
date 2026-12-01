@@ -29,6 +29,15 @@ const RECONCILE_MS    = 5 * 60_000;   // Safety-net poll interval for streamers 
 const ERROR_THROTTLE  = 30 * 60_000;  // Only log same error once per 30 min
 
 const COLOURS = { kick: 0x53FC18, twitch: 0x9146FF, youtube: 0xFF0000 };
+// One line an hour instead of one per refresh: how many live posts were kept up to date.
+let refreshes = 0, refreshSince = Date.now();
+function noteRefresh() {
+  refreshes++;
+  if (Date.now() - refreshSince < 3_600_000) return;
+  log('INFO', `Live posts kept up to date in the last hour: ${refreshes}`, { tag: 'STREAM' });
+  refreshes = 0; refreshSince = Date.now();
+}
+
 const NAMES   = { kick: 'Kick',   twitch: 'Twitch', youtube: 'YouTube' };
 const ICONS   = {
   kick:    'https://kick.com/favicon.ico',
@@ -63,6 +72,18 @@ function throttleLog(key, message, extra = {}) {
 
 // ── Embed builder ──────────────────────────────────────────────────────────────
 
+// Kick posts show no picture for some people. Say once per streamer what Kick sent, so the cause can be read from the console.
+const kickNoted = new Set();
+function noteKickPicture(status) {
+  const key = status.url;
+  if (kickNoted.has(key)) return;
+  if (kickNoted.size > 500) kickNoted.clear();
+  kickNoted.add(key);
+  let what = 'Kick sent no picture address';
+  try { if (status.thumbnail) { const u = new URL(status.thumbnail); what = `picture address ${u.host}${u.pathname.slice(0, 60)}${u.search ? ' (with a query part)' : ''}`; } } catch { what = 'Kick sent an address that is not a web address'; }
+  log('INFO', `Kick: ${status.displayName || status.url}: ${what}`, { tag: 'STREAM' });
+}
+
 function buildLiveEmbed(platform, sub, status) {
   const name  = sub.display_name || status.displayName || sub.username;
   const embed = new EmbedBuilder()
@@ -83,6 +104,7 @@ function buildLiveEmbed(platform, sub, status) {
   }
 
   if (status.thumbnail) embed.setImage(freshPicture(status.thumbnail));
+  if (platform === 'kick') noteKickPicture(status);
 
   return embed;
 }
@@ -213,6 +235,7 @@ async function checkSubscriptionLocked(client, sub) {
         [status.title, Date.now(), sub.id]
       );
       log('DEBUG', `${NAMES[sub.platform]}: refreshed the live post for ${sub.display_name || sub.username}`, { guild: guild.name, viewers: status.viewers ?? 'unknown' });
+      noteRefresh();
     } catch (err) {
       throttleLog(`edit:${sub.id}`, `Could not update the live post for ${sub.display_name || sub.username}`, { guild: guild?.name || sub.guild_id, err });
     }
