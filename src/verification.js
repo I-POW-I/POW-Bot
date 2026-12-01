@@ -149,7 +149,7 @@ async function postStaffLog(guild, payload) {
 /** Mirror to the bot owner's private alerts when VERIFY_OWNER_FEED=true. */
 function ownerFeed(title, fields, level = 'AUDIT') {
   if (String(process.env.VERIFY_OWNER_FEED || '').toLowerCase() !== 'true') return;
-  alerts.notify({ level, title, fields });
+  alerts.notify({ level, title, fields, category: 'verify' });
 }
 
 function buildJoinLog(member, a, prior, s) {

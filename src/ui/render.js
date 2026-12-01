@@ -28,23 +28,32 @@ const rgba = (n, a) => { const v = Number(n) & 0xFFFFFF; return `rgba(${v >> 16}
 const roundRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 
 // ── images ─────────────────────────────────────────────────────────────────────
-const cache = new Map();
-const remember = (key, val) => { cache.set(key, val); if (cache.size > 40) cache.delete(cache.keys().next().value); return val; };
+// Pictures are remembered for a limited time: a stream's picture keeps one address while it changes every few minutes, so it
+// is looked at again after a minute, and a picture that could not be fetched is tried again after 15 seconds. Avatars, emoji
+// and icons never change under the same address, so they are kept for an hour.
+const cache = new Map();   // key → { val, until }
+const KEEP_MS = 60 * 60_000, FRESH_MS = 60_000, MISS_MS = 15_000;
+const STATIC_HOSTS = /^(cdn\.discordapp\.com|media\.discordapp\.net|static\.twitchcdn\.net|www\.youtube\.com|kick\.com)$/;
+const remember = (key, val, ttl = KEEP_MS) => { cache.set(key, { val, until: Date.now() + ttl }); if (cache.size > 40) cache.delete(cache.keys().next().value); return val; };
+const recall = (key) => { const e = cache.get(key); if (!e) return undefined; if (e.until < Date.now()) { cache.delete(key); return undefined; } return e.val; };
 
 async function fetchImage(url) {
-  if (cache.has(url)) return cache.get(url);
+  const hit = recall(url);
+  if (hit !== undefined) return hit;
+  let ttl = FRESH_MS; try { if (STATIC_HOSTS.test(new URL(url).hostname)) ttl = KEEP_MS; } catch { /* keep the short time */ }
   try {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 6000);
     const res = await fetch(url, { signal: ctl.signal }); clearTimeout(timer);
-    if (!res.ok) return remember(url, null);
-    return remember(url, await loadImage(Buffer.from(await res.arrayBuffer())));
+    if (!res.ok) return remember(url, null, MISS_MS);
+    return remember(url, await loadImage(Buffer.from(await res.arrayBuffer())), ttl);
   } catch { return null; }                       // not cached: it may work next time
 }
 
 const emojiDir = (() => { try { return path.dirname(require.resolve('@twemoji/svg/package.json')); } catch { return null; } })();
 async function emojiImage(name) {
   const key = `tw:${name}`;
-  if (cache.has(key)) return cache.get(key);
+  const hit = recall(key);
+  if (hit !== undefined) return hit;
   if (!emojiDir) return null;
   for (const n of [name, name.replace(/-200d.*$/, '')]) {
     try { return remember(key, await loadImage(fs.readFileSync(path.join(emojiDir, `${n}.svg`)))); } catch { /* try the next name */ }

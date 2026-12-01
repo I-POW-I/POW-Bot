@@ -99,6 +99,8 @@ async function handle(interaction, { guild, by, action }) {
     if (!channel) return show(noteBad('Choose a channel first.'));
     const missing = missingIn(channel, guild, [...kit.POST_PERMS, 'AttachFiles']);
     if (missing.length) return show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    // drawing the card takes a few seconds, so tell Discord the click arrived before starting
+    if (!interaction.deferred && !interaction.replied) await interaction.deferUpdate().catch(() => {});
     try { await wrapped.post(channel, { ...(await wrapped.serverWrapped(guild)), components: wrapped.wrappedButtons() }); }
     catch (err) { log('WARN', 'Could not post Wrapped now', { guild: guild.name, err }); return show(noteBad('Discord refused the message.')); }
     done('Wrapped posted now', `#${channel.name}`);

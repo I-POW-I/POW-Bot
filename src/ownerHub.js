@@ -61,7 +61,7 @@ const SECTIONS = [
 ];
 
 /** Component actions only the owner (not ADMIN_IDS) may use. */
-const OWNER_ONLY = /^owner:(x_|ann_|announce|al_(ch|lvl|dig|dto|mem|dm|rm|more|view|time|trep|tping|tmax)|srv_act|blk_|mt_|ft|st_|op_cmds|op_backup|yes|no)/;
+const OWNER_ONLY = /^owner:(x_|ann_|announce|al_(ch|lvl|dig|dto|mem|dm|rm|more|view|time|trep|tping|tmax|rules|quiet|rcat|rmode|rto|rreset|qon|qerr|qfrom|qto)|srv_act|blk_|mt_|ft|st_|op_cmds|op_backup|yes|no)/;
 
 // ── Pending confirmations ─────────────────────────────────────────────────────
 
@@ -230,7 +230,7 @@ function viewAlerts(userId, note) {
       pick('owner:al_lvl', 'What to send…', LEVEL_PRESETS.map(p => [p.value, p.label]), preset?.value),
       row(btn('owner:al_dm', `DMs: ${d.dm ? 'ON' : 'OFF'}`, d.dm ? ButtonStyle.Success : ButtonStyle.Secondary), btn('owner:al_test', 'Send test', ButtonStyle.Primary), muteButton,
         btn('owner:al_rm', 'Remove webhook', ButtonStyle.Danger, !globalConfig.get().alerts.webhookUrl), btn('owner:al_more', 'Digest and memory…')),
-      row(back()),
+      row(btn('owner:al_rules', 'Alert rules…', ButtonStyle.Primary), btn('owner:al_quiet', 'Quiet hours…'), back()),
     ],
   };
 }
@@ -239,10 +239,12 @@ function viewAlerts(userId, note) {
 function viewAlertsMore(userId, note) {
   const st = monitor.getSettings(), d = alerts.describeDestinations();
   const dmOk = ownerIds().length > 0;
+  const locked = Object.values(st.from || {}).filter(Boolean);
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Owner · Alerts' }).setTitle('Digest and memory').setDescription([note,
-    'The console digest is a short summary of the bot\'s console with the full log attached. Choose how often it is sent and where it goes.'].filter(Boolean).join('\n\n'))
+    'The console digest is a short summary of the bot\'s console with the full log attached. Choose how often it is sent and where it goes. It goes out on the clock, so an hourly digest arrives on the hour, whenever the bot last restarted.',
+    locked.length ? `**Set by Discloud:** ${locked.map(v => `\`${v}\``).join(', ')}. A Discloud variable overrides this screen, so changing that setting here does nothing until the variable is deleted in Discloud and the app is restarted.` : null].filter(Boolean).join('\n\n'))
     .addFields(
-      { name: 'Digest', value: st.digestMinutes ? `every ${st.digestMinutes} minutes` : 'off', inline: true },
+      { name: 'Digest', value: st.digestMinutes ? `every ${st.digestMinutes} minutes, on the clock` : 'off', inline: true },
       { name: 'Sent to', value: DIGEST_TO_LABEL[st.digestTo] || 'webhook or channel, else your DMs', inline: true },
       { name: 'Memory auto-restart', value: st.memoryPercent ? `at ${st.memoryPercent}%` : 'off', inline: true },
       { name: 'Webhook / channel', value: d.webhook || d.channel ? 'connected' : 'not set', inline: true },
@@ -269,6 +271,55 @@ function viewAlertsTiming(note) {
     .addFields({ name: 'Repeats', value: `held back ${rep} min`, inline: true }, { name: 'Pings', value: `every ${ping} min at most`, inline: true }, { name: 'Flood cap', value: `${max} a minute`, inline: true });
   const pick = (id, ph, opts, cur) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(opts.map(([value, label]) => ({ label, value, default: cur === value }))));
   return { embeds: [embed], components: [pick('owner:al_trep', 'Repeats…', REPEAT_OPTIONS, rep), pick('owner:al_tping', 'Pings…', PING_OPTIONS, ping), pick('owner:al_tmax', 'Flood cap…', MAX_OPTIONS, max), row(btn('owner:al_more', 'Back'))] };
+}
+
+// ── Alert rules and quiet hours ───────────────────────────────────────────────
+
+const ruleSel = new Map();   // owner id → the category being edited
+
+/** One line per category: what happens to it now. */
+function ruleLine(c) {
+  const r = alerts.ruleFor(c.key);
+  const what = r.mode === 'instant' ? `sent straight away${r.to === 'auto' ? '' : ` to ${alerts.DESTS[r.to].toLowerCase()}`}` : r.mode === 'digest' ? 'digest only' : 'off';
+  return `**${c.label}**: ${what}${r.custom ? '' : ' (default)'}`;
+}
+
+function viewAlertRules(userId, note) {
+  const cats = alerts.CATEGORIES;
+  const key = ruleSel.get(userId) || cats[0].key;
+  const cat = cats.find(c => c.key === key) || cats[0];
+  const r = alerts.ruleFor(cat.key);
+  const lock = alerts.describeDestinations().from?.levels === 'Discloud variable';
+  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Owner · Alerts' }).setTitle('Alert rules').setDescription([note,
+    'Choose what each kind of alert does. "Digest only" means it is not sent straight away but still shows in the console digest and in Audit. Nothing here changes what is logged.',
+    cats.map(ruleLine).join('\n'),
+    `\n**Editing: ${cat.label}.** ${cat.help}`,
+    lock ? '-# `ERROR_ALERT_LEVELS` is set in Discloud, so levels it leaves out stay off whatever you pick here.' : null].filter(Boolean).join('\n'));
+  const pick = (id, ph, opts, cur) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(opts.map(([value, label]) => ({ label: label.slice(0, 100), value, default: String(cur) === value }))));
+  return { embeds: [embed], components: [
+    pick('owner:al_rcat', 'Which alert…', cats.map(c => [c.key, c.label]), cat.key),
+    pick('owner:al_rmode', 'What should it do…', Object.entries(alerts.MODES), r.mode),
+    pick('owner:al_rto', 'Where should it go…', Object.entries(alerts.DESTS), r.to),
+    row(btn('owner:al_rreset', 'Reset all to default', ButtonStyle.Danger, !Object.keys(globalConfig.get().alerts.rules || {}).length), btn('owner:al_quiet', 'Quiet hours…'), btn('owner:al_view', 'Back to alerts')),
+  ] };
+}
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, h) => [String(h), `${h === 0 ? 12 : h > 12 ? h - 12 : h}:00 ${h < 12 ? 'AM' : 'PM'}`]);
+
+function viewAlertQuiet(note) {
+  const q = globalConfig.get().alerts.quiet || {};
+  const on = q.on === true, from = Number.isInteger(Number(q.from)) && q.from !== undefined && q.from !== null ? String(Number(q.from)) : '23', to = q.to !== undefined && q.to !== null ? String(Number(q.to)) : '7';
+  const hourName = (h) => HOUR_OPTIONS[Number(h)][1];
+  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Owner · Alerts' }).setTitle('Quiet hours').setDescription([note,
+    'During quiet hours nothing pings you, and alerts that are not errors or restarts wait for the digest instead of being sent.',
+    on ? `**On**, from ${hourName(from)} to ${hourName(to)} (${process.env.TZ || 'Europe/London'}).${alerts.quietNow() ? ' Quiet right now.' : ''}` : '**Off.**',
+    `Errors and restarts: ${q.errors === false ? 'held too' : 'still sent (without a ping)'}`].join('\n\n'));
+  const pick = (id, ph, opts, cur) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(opts.map(([value, label]) => ({ label, value, default: String(cur) === value }))));
+  return { embeds: [embed], components: [
+    pick('owner:al_qfrom', 'Quiet from…', HOUR_OPTIONS.map(([v, l]) => [v, `Quiet from ${l}`]), from),
+    pick('owner:al_qto', 'Quiet until…', HOUR_OPTIONS.map(([v, l]) => [v, `Quiet until ${l}`]), to),
+    row(btn('owner:al_qon', `Quiet hours: ${on ? 'ON' : 'OFF'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary), btn('owner:al_qerr', q.errors === false ? 'Errors held too' : 'Errors still sent'), btn('owner:al_view', 'Back to alerts')),
+  ] };
 }
 
 async function handleAlerts(interaction) {
@@ -300,6 +351,10 @@ async function handleAlerts(interaction) {
   if (interaction.isStringSelectMenu() && /^owner:al_(lvl|dig|dto|mem)$/.test(id)) {
     const v = interaction.values[0];
     const more = id !== 'owner:al_lvl';
+    // a Discloud variable wins over this screen: say so, instead of saving something that has no effect
+    const lock = { 'owner:al_dig': monitor.getSettings().from?.digestMinutes, 'owner:al_dto': monitor.getSettings().from?.digestTo, 'owner:al_mem': monitor.getSettings().from?.memoryPercent,
+      'owner:al_lvl': alerts.describeDestinations().from?.levels === 'Discloud variable' ? 'ERROR_ALERT_LEVELS' : null }[id];
+    if (lock) { await again(`That setting is controlled by the Discloud variable \`${lock}\`, which overrides this screen. Delete the variable in Discloud and restart the app to change it here.`, more); return true; }
     if (id === 'owner:al_dto') {
       if ((v === 'dm' || v === 'both') && !ownerIds().length) { await again('Set `OWNER_IDS` in your Discloud variables first, so I know who to DM.', true); return true; }
       globalConfig.update(s => { s.alerts.digestTo = v === 'auto' ? null : v; });
@@ -311,7 +366,49 @@ async function handleAlerts(interaction) {
     await again('Saved.', more);
     return true;
   }
+  if (interaction.isStringSelectMenu() && /^owner:al_(rcat|rmode|rto)$/.test(id)) {
+    const v = interaction.values[0], uid = interaction.user.id;
+    if (id === 'owner:al_rcat') { ruleSel.set(uid, v); await show(interaction, viewAlertRules(uid)); return true; }
+    const key = ruleSel.get(uid) || alerts.CATEGORIES[0].key;
+    const field = id === 'owner:al_rmode' ? 'mode' : 'to';
+    if (!alerts.CATEGORIES.some(c => c.key === key) || !(field === 'mode' ? alerts.MODES[v] : alerts.DESTS[v])) return false;
+    if (field === 'to' && (v === 'dm' || v === 'both') && !ownerIds().length) { await show(interaction, viewAlertRules(uid, 'Set `OWNER_IDS` in your Discloud variables first, so I know who to DM.')); return true; }
+    globalConfig.update(s => { s.alerts.rules = { ...(s.alerts.rules || {}), [key]: { ...((s.alerts.rules || {})[key] || {}), [field]: v } }; });
+    audit({ action: `Alert rule changed (${key})`, actor: interaction.user, details: `${field}: ${v}` });
+    await show(interaction, viewAlertRules(uid, 'Saved.'));
+    return true;
+  }
+  if (interaction.isStringSelectMenu() && /^owner:al_q(from|to)$/.test(id)) {
+    const v = Number(interaction.values[0]);
+    if (!(v >= 0 && v <= 23)) return false;
+    globalConfig.update(s => { s.alerts.quiet = { ...(s.alerts.quiet || {}), [id === 'owner:al_qfrom' ? 'from' : 'to']: v }; });
+    audit({ action: 'Quiet hours changed', actor: interaction.user, details: `${id === 'owner:al_qfrom' ? 'from' : 'until'} ${v}:00` });
+    await show(interaction, viewAlertQuiet('Saved.'));
+    return true;
+  }
   if (!interaction.isButton()) return false;
+  if (id === 'owner:al_rules') { await show(interaction, viewAlertRules(interaction.user.id)); return true; }
+  if (id === 'owner:al_quiet') { await show(interaction, viewAlertQuiet()); return true; }
+  if (id === 'owner:al_rreset') {
+    globalConfig.update(s => { s.alerts.rules = null; });
+    audit({ action: 'Alert rules reset to default', actor: interaction.user });
+    await show(interaction, viewAlertRules(interaction.user.id, 'Every rule is back to its default.'));
+    return true;
+  }
+  if (id === 'owner:al_qon') {
+    const q = globalConfig.get().alerts.quiet || {};
+    globalConfig.update(s => { s.alerts.quiet = { from: 23, to: 7, ...(s.alerts.quiet || {}), on: !q.on }; });
+    audit({ action: `Quiet hours ${!q.on ? 'on' : 'off'}`, actor: interaction.user });
+    await show(interaction, viewAlertQuiet(!q.on ? 'Quiet hours on.' : 'Quiet hours off.'));
+    return true;
+  }
+  if (id === 'owner:al_qerr') {
+    const q = globalConfig.get().alerts.quiet || {};
+    globalConfig.update(s => { s.alerts.quiet = { from: 23, to: 7, ...(s.alerts.quiet || {}), errors: q.errors === false }; });
+    audit({ action: 'Quiet hours errors setting changed', actor: interaction.user, details: q.errors === false ? 'errors still sent' : 'errors held too' });
+    await show(interaction, viewAlertQuiet('Saved.'));
+    return true;
+  }
   if (id === 'owner:al_more') { await again(null, true); return true; }
   if (id === 'owner:al_time') { await show(interaction, viewAlertsTiming()); return true; }
   if (id === 'owner:al_view') { await again(null); return true; }
@@ -757,4 +854,4 @@ async function confirmed(interaction, client, nonce) {
   return false;
 }
 
-module.exports = { open, handleComponent, SECTIONS, _pending: pending, _views: { viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };
+module.exports = { open, handleComponent, SECTIONS, _pending: pending, _views: { viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };

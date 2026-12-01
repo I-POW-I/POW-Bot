@@ -106,5 +106,6 @@ module.exports = {
     require('../src/backup').start(client);                 // weekly backup of the whole application to the owner's DMs
     require('../src/retention').start(client);              // ages out member and voice history, removes data for servers the bot has left
     require('../src/verification').startSweeper(client);   // removes members who never verify (only if enabled in /setup)
+    require('../src/dbCheck').run().catch(() => {});        // logs whether the PostgreSQL database can be reached (only if DATABASE_URL is set)
   },
 };

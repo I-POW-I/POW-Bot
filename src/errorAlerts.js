@@ -28,6 +28,19 @@ const timing = () => { const a = saved(); return { dedupe: (Number(a.repeatMinut
 const SEND_TIMEOUT_MS  = 12_000;
 const SEND_FAIL_LOG_MS = 30 * 60_000;
 
+// What the owner can switch on, off or hold for the digest. Each has a default; /owner > Alerts > Alert rules overrides it.
+const CATEGORIES = [
+  { key: 'errors',       label: 'Errors',                   level: 'ERROR', def: 'instant', help: 'Something broke. Errors can also ping you and DM you with Restart and Logs buttons.' },
+  { key: 'warnings',     label: 'Warnings',                 level: 'WARN',  def: 'off',     help: 'Something went wrong but the bot carried on (a post that could not be sent, a slow platform).' },
+  { key: 'calls',        label: 'Voice calls lost',         level: 'GHOST', def: 'off',     help: 'The bot lost a voice call and is rejoining.' },
+  { key: 'ownerChanges', label: 'Your own changes',         level: 'AUDIT', def: 'digest',  help: 'Anything you change through /owner, or as the bot owner in a server.' },
+  { key: 'setupChanges', label: 'Server setup changes',     level: 'AUDIT', def: 'instant', help: 'Someone changed a setting with /setup in a server.' },
+  { key: 'system',       label: 'Restarts and memory',      level: null,    def: 'instant', help: 'Bot online, shutting down, restarts and memory warnings.' },
+  { key: 'verify',       label: 'Verification feed',        level: null,    def: 'instant', help: 'Verification events copied to you (only if VERIFY_OWNER_FEED is on).' },
+];
+const MODES = { instant: 'Send straight away', digest: 'Digest only (not sent straight away)', off: 'Off' };
+const DESTS = { auto: 'Usual place (webhook or channel, plus DMs for errors)', webhook: 'Webhook or alerts channel only', dm: 'My DMs only', both: 'Webhook or channel, and my DMs' };
+
 const COLOURS = { ERROR: 0xED4245, WARN: 0xFEE75C, GHOST: 0xEB459E, INFO: 0x57F287, MEMORY: 0xFAA61A, AUDIT: 0x5865F2, DIGEST: 0x3498DB };
 
 const LABELS = { ERROR: 'Error', WARN: 'Warning', GHOST: 'Call lost', INFO: 'Notice', MEMORY: 'Memory', AUDIT: 'Change', DIGEST: 'Console digest' };
@@ -64,6 +77,54 @@ function config() {
       levels:  envSet('ERROR_ALERT_LEVELS') ? 'Discloud variable' : 'setup',
     },
   };
+}
+
+/** The rule for one category: what you saved, else the default (which follows the old "what to send" levels). */
+function ruleFor(key) {
+  const cat = CATEGORIES.find(c => c.key === key);
+  const sv = (saved().rules || {})[key] || {};
+  let def = cat?.def || 'instant';
+  if (cat?.level === 'WARN' || cat?.level === 'GHOST') def = config().levels.has(cat.level) ? 'instant' : 'off';
+  if (key === 'setupChanges' && !config().levels.has('AUDIT')) def = 'off';
+  if (key === 'ownerChanges' && !config().levels.has('AUDIT')) def = 'off';
+  if (key === 'errors' && !config().levels.has('ERROR')) def = 'off';
+  const mode = MODES[sv.mode] ? sv.mode : def;
+  const to = DESTS[sv.to] ? sv.to : 'auto';
+  return { mode, to, custom: !!(sv.mode || sv.to) };
+}
+
+/** Quiet hours: while they apply, pings stop and everything except errors and restarts waits for the digest. */
+function quietNow(date = new Date()) {
+  const q = saved().quiet;
+  if (!q || !q.on) return false;
+  const from = Number(q.from), to = Number(q.to);
+  if (!(from >= 0 && from <= 23 && to >= 0 && to <= 23) || from === to) return false;
+  let h; try { h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: process.env.TZ || 'Europe/London' }).format(date)); } catch { h = date.getHours(); }
+  return from < to ? (h >= from && h < to) : (h >= from || h < to);
+}
+
+/** Which category does a log line belong to? */
+function classify(level, message, context = {}) {
+  if (level === 'ERROR') return 'errors';
+  if (level === 'WARN')  return 'warnings';
+  if (level === 'GHOST') return 'calls';
+  if (level === 'AUDIT') {
+    let id = null; try { id = require('./diagnostics').auditActorId(); } catch (_) {}
+    const mine = (id && ownerIds().includes(id)) || /^(Owner:|Alert|Announcement|Restart|Automatic restart)/i.test(String(message));
+    return mine ? 'ownerChanges' : 'setupChanges';
+  }
+  return null;
+}
+
+/** Decide what happens to an alert in a category: null = do not send now, else the delivery options. */
+function route(key) {
+  if (!key) return { send: true, to: undefined, quiet: false };
+  const r = ruleFor(key);
+  if (r.mode !== 'instant') return { send: false };
+  const quiet = quietNow();
+  const q = saved().quiet || {};
+  if (quiet && !((key === 'errors' || key === 'system') && q.errors !== false)) return { send: false };
+  return { send: true, to: r.to === 'auto' ? undefined : r.to, quiet };
 }
 
 function isEnabled() {
@@ -253,7 +314,7 @@ async function deliver(embed, { ping, dm, buttons, files, to } = {}) {
   // 3) DMs to every owner (can carry buttons). dm:'fallback' = only when there is no webhook/channel.
   // `to` ('webhook' | 'dm' | 'both') overrides the usual rules for one message: 'dm' and 'both' always DM the owners
   const forced = to === 'dm' || to === 'both';
-  const wantDm = forced ? true : dm === 'fallback' ? !(c.webhookUrl || c.channelId) : dm;
+  const wantDm = to === 'webhook' ? false : forced ? true : dm === 'fallback' ? !(c.webhookUrl || c.channelId) : dm;
   if (wantDm && (c.dm || forced)) {
     const cl = client || require('./client');
     for (const id of ownerIds()) {
@@ -289,15 +350,19 @@ function enqueue(embed, opts) {
 /** Called by logger.js for every log line. Cheap no-op unless alerts are configured. */
 function capture(level, message, context = {}) {
   try {
-    if (!isEnabled()) return;
     const cfg = config();
-    if (!cfg.levels.has(level)) return;
+    const key = classify(level, message, context);
+    if (cfg.from.levels === 'Discloud variable' && !cfg.levels.has(level)) return;   // a Discloud variable limits the levels
+    if (!key) { if (!isEnabled() || !cfg.levels.has(level)) return; }
+    const way = route(key);
+    if (!way.send) return;
+    if (!(isEnabled() || ((way.to === 'dm' || way.to === 'both') && ownerIds().length))) return;
     if (level !== 'AUDIT' && Date.now() < mutedUntil) return;
 
     const detail = context.err?.message || context.error || context.message || context.details || '';
-    const key    = `${level}|${message}|${String(detail).slice(0, 200)}`;
+    const dkey   = `${level}|${message}|${String(detail).slice(0, 200)}`;
     const now    = Date.now();
-    const prev   = seen.get(key);
+    const prev   = seen.get(dkey);
 
     if (prev && now - prev.at < timing().dedupe) { prev.suppressed++; return; }
     if (!allowedByRateLimit()) { droppedCount++; return; }
@@ -307,14 +372,15 @@ function capture(level, message, context = {}) {
     if (droppedCount)     spec.fields.push({ name: 'Dropped', value: `${droppedCount} other alert${droppedCount === 1 ? ' was' : 's were'} skipped to avoid flooding`, inline: false });
     droppedCount = 0;
 
-    seen.set(key, { at: now, suppressed: 0 });
+    seen.set(dkey, { at: now, suppressed: 0 });
     prune();
 
-    const ping = level === 'ERROR' && now - lastPingAt > timing().ping;
+    const ping = level === 'ERROR' && !way.quiet && now - lastPingAt > timing().ping;
     if (ping) lastPingAt = now;
 
-    // Errors also go to your DMs with action buttons
-    enqueue(buildEmbed(spec), { ping, dm: level === 'ERROR', buttons: level === 'ERROR' });
+    // Errors also go to your DMs with action buttons, unless the rule says where they go
+    const dm = way.to ? false : level === 'ERROR';
+    enqueue(buildEmbed(spec), { ping, dm, buttons: level === 'ERROR', to: way.to });
   } catch (err) {
     console.error('[errorAlerts] capture failed:', err?.message || err);
   }
@@ -325,8 +391,14 @@ function capture(level, message, context = {}) {
  * @param {{ level?: string, title: string, description?: string, fields?: any[], codeBlocks?: any[],
  *           files?: {name:string,data:string}[], dm?: boolean, buttons?: boolean, ping?: boolean }} o
  */
-function notify({ level = 'INFO', title, description, fields, codeBlocks, files, dm = false, buttons = false, ping = false, to }) {
+function notify({ level = 'INFO', title, description, fields, codeBlocks, files, dm = false, buttons = false, ping = false, to, category }) {
   try {
+    if (category) {
+      const way = route(category);
+      if (!way.send) return Promise.resolve();
+      if (way.to && !to) { to = way.to; dm = false; }
+      if (way.quiet) ping = false;
+    }
     if (!isEnabled() && !(to === 'dm' || to === 'both')) return Promise.resolve();
     return enqueue(buildEmbed({ level, title, description, fields, codeBlocks }), { dm, buttons, files, ping, to });
   } catch (err) {
@@ -338,7 +410,7 @@ function notify({ level = 'INFO', title, description, fields, codeBlocks, files,
 function notifyStartup(discordClient) {
   if (!isEnabled() || !config().startup) return Promise.resolve();
   return notify({
-    level: 'INFO',
+    level: 'INFO', category: 'system',
     title: 'Bot online',
     fields: [
       { name: 'Account', value: discordClient?.user?.tag || 'unknown' },
@@ -352,7 +424,7 @@ function notifyStartup(discordClient) {
 function notifyShutdown(reason, timeoutMs = 3000) {
   if (!isEnabled()) return Promise.resolve();
   return Promise.race([
-    notify({ level: 'WARN', title: `Bot shutting down (${reason})` }),
+    notify({ level: 'WARN', category: 'system', title: `Bot shutting down (${reason})` }),
     new Promise(r => setTimeout(r, timeoutMs)),
   ]);
 }
@@ -370,4 +442,4 @@ function describeDestinations() {
 /** Call once after the client exists. */
 function init(discordClient) { client = discordClient; }
 
-module.exports = { buildEmbed, buildFromLog, init, capture, notify, notifyStartup, notifyShutdown, isEnabled, redact, alertButtons, mute, isMuted, describeDestinations };
+module.exports = { CATEGORIES, MODES, DESTS, ruleFor, quietNow, classify, route, buildEmbed, buildFromLog, init, capture, notify, notifyStartup, notifyShutdown, isEnabled, redact, alertButtons, mute, isMuted, describeDestinations };

@@ -193,19 +193,24 @@ function consoleLines(d) {
  * in the breadcrumb timeline, and (if enabled) in your private alert channel.
  * @param {{ action: string, actor?: any, guild?: any, details?: string }} entry
  */
+let lastActorId = null;
+/** Who made the change that is being logged right now (read synchronously by the alert rules). */
+const auditActorId = () => lastActorId;
+
 function audit({ action, actor, guild, details }) {
   try {
     const actorName = actor?.tag || actor?.username || (typeof actor === 'string' ? actor : null);
     const guildName = guild?.name || (typeof guild === 'string' ? guild : null);
     addBreadcrumb('change', `${action}${details ? ' — ' + details : ''}${actorName ? ` (${actorName})` : ''}`);
     try { require('./globalConfig').pushAudit({ action, actor: actorName, actorId: actor?.id || null, guild: guildName, details: details || null }); } catch (_) {}
-    require('./logger').log('AUDIT', action, { by: actorName, guild: guildName, details });
+    lastActorId = actor?.id || null;
+    require('./logger').log('AUDIT', action, { by: actorName, guild: guildName, ...(details ? { details } : {}) });
   } catch (_) { /* auditing must never break the action it records */ }
 }
 
 module.exports = {
   addBreadcrumb, recentBreadcrumbs, formatBreadcrumbs,
   runWithContext, currentContext, interactionContext, describeContext,
-  describeError, projectFrames, consoleLines, audit,
+  describeError, projectFrames, consoleLines, audit, auditActorId,
   bump, getCounters, noteError, getLastError, getRecentErrors,
 };

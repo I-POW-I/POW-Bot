@@ -11,7 +11,7 @@
  * per streamer to keep the console clean.
  *
  * When a stream ends the Discord message is deleted (not edited).
- * While live the embed is refreshed every 5 minutes to update viewer count.
+ * While live the post is refreshed every 5 minutes: viewer count, category, title, a new stream picture and a new "Updated … ago" line.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
@@ -35,6 +35,21 @@ const ICONS   = {
   twitch:  'https://static.twitchcdn.net/assets/favicon-32-e29e246c157142c1.png',
   youtube: 'https://www.youtube.com/favicon.ico',
 };
+
+/**
+ * A stream's picture keeps the same address for the whole stream while the picture itself changes every few minutes.
+ * Discord and the card drawing both remember a picture by its address, so a value that changes every minute is added:
+ * each refresh then fetches the current picture instead of showing the first one again.
+ */
+function freshPicture(url) {
+  if (!url) return url;
+  try {
+    const u = new URL(url);
+    if ([...u.searchParams.keys()].some(k => /sig|token|expires|policy|key-pair/i.test(k))) return url;   // a signed address must not be altered
+    u.searchParams.set('pb', String(Math.floor(Date.now() / 60_000)));
+    return u.toString();
+  } catch { return url; }
+}
 
 // Track last error log time per streamer to avoid spam
 const errorLastLogged = new Map();
@@ -67,7 +82,7 @@ function buildLiveEmbed(platform, sub, status) {
     embed.addFields({ name: 'Viewers', value: status.viewers.toLocaleString(), inline: true });
   }
 
-  if (status.thumbnail) embed.setImage(status.thumbnail);
+  if (status.thumbnail) embed.setImage(freshPicture(status.thumbnail));
 
   return embed;
 }
@@ -175,24 +190,31 @@ async function checkSubscriptionLocked(client, sub) {
     const lastUpdated = sub.last_updated_at || 0;
     if (Date.now() - lastUpdated < UPDATE_COOLDOWN) return;
 
+    let guild = null;
     try {
-      const guild   = await client.guilds.fetch(sub.guild_id);
+      guild = await client.guilds.fetch(sub.guild_id);
       const channel = await guild.channels.fetch(sub.discord_channel_id);
       const message = await channel?.messages.fetch(sub.last_message_id).catch(() => null);
       if (!message) { log('INFO', `${NAMES[sub.platform]}: the post for ${sub.display_name || sub.username} is gone, posting it again`); return post('recover'); }
 
+      // keep whatever the post says above the picture (the role ping), minus the old "Updated" line, which is renewed by liveStamp
+      const kept = String(message.content || '').split('\n').filter(l => !l.startsWith('-# Updated')).join('\n').trim();
       await message.edit({
-        embeds:     [buildLiveEmbed(sub.platform, sub, status)],
-        components: [buildWatchButton(status.url)],
-        showpiece:  'links',
+        content:         kept || undefined,
+        embeds:          [buildLiveEmbed(sub.platform, sub, status)],
+        components:      [buildWatchButton(status.url)],
+        allowedMentions: { parse: [] },          // an edit never pings anyone again
+        liveStamp:       true,
+        showpiece:       'links',
       });
 
       run(
         'UPDATE streamer_subscriptions SET last_stream_title = ?, last_updated_at = ? WHERE id = ?',
         [status.title, Date.now(), sub.id]
       );
+      log('DEBUG', `${NAMES[sub.platform]}: refreshed the live post for ${sub.display_name || sub.username}`, { guild: guild.name, viewers: status.viewers ?? 'unknown' });
     } catch (err) {
-      throttleLog(`edit:${sub.id}`, `Could not update the live post for ${sub.display_name || sub.username}`, { err });
+      throttleLog(`edit:${sub.id}`, `Could not update the live post for ${sub.display_name || sub.username}`, { guild: guild?.name || sub.guild_id, err });
     }
   }
 
@@ -217,8 +239,19 @@ async function checkSubscriptionLocked(client, sub) {
 
 const lastReconciled = new Map();   // subscription id → last time we checked it
 
+const polling = new Map();   // platform → when its current poll started
+
 async function pollPlatform(client, platform) {
   if (!require('./globalConfig').featureEnabled('streamerAlerts')) return;   // global switch (/owner features)
+  // a poll that is still running is left to finish; one stuck for over 5 minutes is not waited for
+  const running = polling.get(platform);
+  if (running && Date.now() - running < 5 * 60_000) return;
+  polling.set(platform, Date.now());
+  try { await pollSubscriptions(client, platform); }
+  finally { polling.delete(platform); }
+}
+
+async function pollSubscriptions(client, platform) {
   const subs = selectAll('SELECT * FROM streamer_subscriptions WHERE platform = ?', [platform]).filter(x => !require('./globalConfig').isLocked(x.guild_id, 'streamerAlerts'));
 
   for (const sub of subs) {
@@ -226,7 +259,9 @@ async function pollPlatform(client, platform) {
     if (platform === 'twitch' && twitchEventSub.covers(sub.username) &&
         Date.now() - (lastReconciled.get(sub.id) || 0) < RECONCILE_MS) continue;
 
-    await checkSubscription(client, sub);
+    // one broken subscription must never stop the ones after it
+    try { await checkSubscription(client, sub); }
+    catch (err) { throttleLog(`check:${sub.id}`, `Could not check ${sub.display_name || sub.username}`, { guild: sub.guild_id, err }); }
     lastReconciled.set(sub.id, Date.now());
     await new Promise(r => setTimeout(r, 500));
   }
@@ -283,9 +318,10 @@ async function startStreamerPoller(client) {
     }).catch(err => log('WARN', `Twitch EventSub failed to start: ${err.message}`));
   }
 
-  setTimeout(() => { pollPlatform(client, 'kick'); setInterval(() => pollPlatform(client, 'kick'), INTERVALS.kick); }, 5000);
-  if (hasTwitch)  setTimeout(() => { pollPlatform(client, 'twitch'); setInterval(() => pollPlatform(client, 'twitch'), INTERVALS.twitch); }, 10000);
-  if (hasYoutube) setTimeout(() => { pollPlatform(client, 'youtube'); setInterval(() => pollPlatform(client, 'youtube'), INTERVALS.youtube); }, 15000);
+  const tick = (platform) => pollPlatform(client, platform).catch(err => log('WARN', `${NAMES[platform]} poll failed`, { err }));
+  setTimeout(() => { tick('kick'); setInterval(() => tick('kick'), INTERVALS.kick); }, 5000);
+  if (hasTwitch)  setTimeout(() => { tick('twitch'); setInterval(() => tick('twitch'), INTERVALS.twitch); }, 10000);
+  if (hasYoutube) setTimeout(() => { tick('youtube'); setInterval(() => tick('youtube'), INTERVALS.youtube); }, 15000);
 }
 
-module.exports = { startStreamerPoller, handleEventSubSignal, pollPlatform, checkSubscription };
+module.exports = { startStreamerPoller, handleEventSubSignal, pollPlatform, checkSubscription, freshPicture };

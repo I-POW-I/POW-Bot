@@ -32,7 +32,7 @@ const minUptimeSec = () => num(process.env.MEMORY_RESTART_MIN_UPTIME_SEC, 10 * 6
 const NEEDS_ATTENTION_MS = 60 * 60_000;
 const CONFIRM_TTL_MS     = 5 * 60_000;
 
-let digestTimer = null, memoryTimer = null, clientRef = null;
+let digestTimer = null, digestStart = null, memoryTimer = null, clientRef = null;
 let overCount = 0, lastAttentionAt = 0;
 let digestState = { tail: null };
 
@@ -48,6 +48,12 @@ function getSettings() {
     digestTo:      ['webhook', 'dm', 'both'].includes(String(process.env.LOG_DIGEST_TO || '').toLowerCase()) ? String(process.env.LOG_DIGEST_TO).toLowerCase() : (['webhook', 'dm', 'both'].includes(sv.digestTo) ? sv.digestTo : null),
     memoryPercent: has('MEMORY_RESTART_PERCENT') ? num(process.env.MEMORY_RESTART_PERCENT, 90) : (sv.memoryPercent ?? 90),
     maxPerDay:     num(process.env.MEMORY_RESTART_MAX_PER_DAY, 3),
+    // where each value comes from: a Discloud variable overrides whatever is picked on the /owner screen
+    from: {
+      digestMinutes: has('LOG_DIGEST_MINUTES') ? 'LOG_DIGEST_MINUTES' : null,
+      digestTo:      ['webhook', 'dm', 'both'].includes(String(process.env.LOG_DIGEST_TO || '').toLowerCase()) ? 'LOG_DIGEST_TO' : null,
+      memoryPercent: has('MEMORY_RESTART_PERCENT') ? 'MEMORY_RESTART_PERCENT' : null,
+    },
   };
 }
 const mb  = (n) => `${Math.round(n)} MB`;
@@ -268,17 +274,17 @@ async function checkMemory(client) {
     const why = !canRestart ? 'Set DISCLOUD_API_TOKEN and DISCLOUD_APP_ID to enable automatic restarts.'
       : used >= max ? `Automatic restarts are capped at ${max} per day to prevent a restart loop. Needs your attention.`
       : 'The bot only just started, so it was not restarted again. Needs your attention.';
-    await alerts.notify({ level: 'MEMORY', title: `Memory limit reached (${Math.round(percent)}%) — not restarting`, description: why, fields, codeBlocks, dm: true, buttons: true });
+    await alerts.notify({ category: 'system', level: 'MEMORY', title: `Memory limit reached (${Math.round(percent)}%) — not restarting`, description: why, fields, codeBlocks, dm: true, buttons: true });
     return;
   }
 
   overCount = 0;
   await Promise.race([
-    alerts.notify({ level: 'MEMORY', title: 'Memory limit reached — restarting', description: `RAM stayed above ${threshold}% of the limit. Saving data, then restarting through the Discloud API.`, fields, codeBlocks, dm: true }),
+    alerts.notify({ category: 'system', level: 'MEMORY', title: 'Memory limit reached — restarting', description: `RAM stayed above ${threshold}% of the limit. Saving data, then restarting through the Discloud API.`, fields, codeBlocks, dm: true }),
     new Promise(r => setTimeout(r, 4000)),
   ]);
   const res = await requestRestart({ reason: `memory ${Math.round(percent)}% of ${mb(limit)}`, by: 'automatic', auto: true, client });
-  if (!res.ok) alerts.notify({ level: 'ERROR', title: 'Automatic restart FAILED', description: res.error, dm: true, buttons: true });
+  if (!res.ok) alerts.notify({ category: 'system', level: 'ERROR', title: 'Automatic restart FAILED', description: res.error, dm: true, buttons: true });
 }
 
 // ── Startup ───────────────────────────────────────────────────────────────────
@@ -294,6 +300,7 @@ async function onReady(client) {
   if (pending && Date.now() - pending.requestedAt < 30 * 60_000) {
     const snap = await system.getSnapshot({ force: true }).catch(() => null);
     await alerts.notify({
+      category: 'system',
       level: 'INFO',
       title: 'Back online after restart',
       fields: [
@@ -315,7 +322,7 @@ async function onReady(client) {
       const snap = await system.getSnapshot({ force: true }).catch(() => null);
       if (snap?.discloud.ramKilled) {
         alerts.notify({
-          level: 'MEMORY', title: 'Discloud reports the app was killed for using too much RAM',
+          category: 'system', level: 'MEMORY', title: 'Discloud reports the app was killed for using too much RAM',
           description: 'Discloud restarted the bot because it exceeded its RAM limit (exit code ' + (snap.discloud.exitCode ?? '?') + ').',
           fields: [{ name: 'RAM now', value: system.formatMemory(snap.memory) }], dm: true,
         });
@@ -333,12 +340,19 @@ async function onReady(client) {
 
 /** (Re)start the digest timer from the current setting — called at startup and after /owner alerts changes it. */
 function reschedule() {
-  clearInterval(digestTimer); digestTimer = null;
+  clearInterval(digestTimer); clearTimeout(digestStart); digestTimer = digestStart = null;
   const mins = getSettings().digestMinutes;
-  if (mins > 0 && clientRef) { digestTimer = setInterval(() => runDigest().catch(() => {}), mins * 60_000); digestTimer.unref?.(); }
+  if (!(mins > 0 && clientRef)) return;
+  const every = mins * 60_000;
+  // the digest goes out on the clock (on the hour for an hourly one), not an hour after the last restart, so a deploy never skips it
+  digestStart = setTimeout(() => {
+    runDigest().catch(() => {});
+    digestTimer = setInterval(() => runDigest().catch(() => {}), every); digestTimer.unref?.();
+  }, every - (Date.now() % every));
+  digestStart.unref?.();
 }
 
-function stop() { clearInterval(digestTimer); clearInterval(memoryTimer); digestTimer = memoryTimer = null; clientRef = null; }
+function stop() { clearInterval(digestTimer); clearTimeout(digestStart); clearInterval(memoryTimer); digestTimer = digestStart = memoryTimer = null; clientRef = null; }
 
 // ── Button handling (alert DMs + /owner restart confirmation) ─────────────────
 

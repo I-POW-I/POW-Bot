@@ -7,14 +7,54 @@
  */
 const COLOUR = { TRACE: '90', DEBUG: '35', INFO: '34', WARN: '33', ERROR: '31', FATAL: '95' };
 const LEGACY = { HEART: ['INFO', 'HEART'], VOICE: ['INFO', 'VOICE'], GHOST: ['WARN', 'HEART'], AUDIT: ['INFO', 'AUDIT'] };
-const TAGS = [                                   // when no tag is given, it is worked out from the message
+// A line's category (TAG) is worked out in this order: the tag the caller gave, a message that clearly belongs somewhere (PRIORITY),
+// the file that logged it (FILES), then the wording of the message (TAGS). Anything left is BOT: start-up, shutdown and the process itself.
+const PRIORITY = [
+  [/anti-drag|automod|check ?point|raid (mode|protection)|purge/i, 'MOD'],
+  [/verification|unverified|welcome|role menu|member (join|leave)|member kicked/i, 'MEMBER'],
+  [/(delete|edit|bulk delete) log\b|audit log/i, 'LOGS'],
+  [/control panel|panel updater|update panel/i, 'PANEL'],
+];
+const FILES = [
+  [/\/(streamerPoller|platforms\/(kick|twitch|twitchEventSub|youtube|parseUrl))\.js$/, 'STREAM'],
+  [/\/(gamePoller|gameHub|freeGames|setupAlerts)\.js$|\/(updates|platforms)\/(sources|epicGames|steam|steamFree|giveaways)\.js$/, 'GAMES'],
+  [/\/(automod|checkpoint|moderation|raid|purge|setupModeration|setupCheckpoint|setupProtect|guildAuditLogEntryCreate)\.js$/, 'MOD'],
+  [/\/(verification|welcome|setupWelcome|guildMemberAdd|guildMemberRemove|memberTracker|roleMenus|setupRoles)\.js$/, 'MEMBER'],
+  [/\/(leaderboard|setupLeaderboard|wrapped|setupWrapped|activity|privacy|panelStats|usageStats)\.js$/, 'STATS'],
+  [/\/(messageDelete|messageDeleteBulk|messageUpdate|memberLog|logs|setupLogs)\.js$/, 'LOGS'],
+  [/\/(ownerHub|ownerExtra|ownerAnnounce)\.js$/, 'OWNER'],
+  [/\/(ownerMonitor|errorAlerts)\.js$/, 'ALERT'],
+  [/\/(database|dbCheck|backup|retention|messageStore)\.js$/, 'DATA'],
+  [/\/(heartbeat|tempVoice|voicePanel|voiceStateUpdate)\.js$/, 'VOICE'],
+  [/\/(presence)\.js$/, 'STATUS'],
+  [/\/(statusUpdater)\.js$/, 'PANEL'],
+  [/\/(setup)\.js$/, 'SETUP'],
+  [/\/(registry)\.js$/, 'LOAD'],
+];
+const TAGS = [                                   // last resort: worked out from the message
   [/^(Loaded command|Registered (event|\d+ global))/i, 'LOAD'], [/^(Error in|Command) \//i, 'COMMAND'], [/^\//, 'COMMAND'], [/^(Button|Modal|Menu)/i, 'UI'],
   [/bot status|status rotation/i, 'STATUS'], [/stream|twitch|kick|youtube|went live/i, 'STREAM'], [/game|patch|giveaway|epic|steam/i, 'GAMES'],
-  [/voice|call|rejoin/i, 'VOICE'], [/panel|status/i, 'PANEL'], [/database|sqlite|backup|retention/i, 'DATA'],
+  [/voice|rejoin/i, 'VOICE'], [/panel|status/i, 'PANEL'], [/database|sqlite|backup|retention/i, 'DATA'],
   [/log(s| channel)|audit/i, 'LOGS'], [/alert|webhook|digest/i, 'ALERT'], [/setup/i, 'SETUP'],
 ];
-const TAG_COLOUR = { HEART: '92', BOT: '37', LOAD: '90', VOICE: '36', COMMAND: '96', UI: '94', GAMES: '93', STREAM: '35', PANEL: '32', STATUS: '95', DATA: '34', LOGS: '1;37', SETUP: '1;36', ALERT: '33', AUDIT: '1;33' };
-const tagFor = (message) => (TAGS.find(([re]) => re.test(String(message))) || [null, 'BOT'])[1];
+const TAG_COLOUR = { HEART: '92', BOT: '37', LOAD: '90', VOICE: '36', COMMAND: '96', UI: '94', GAMES: '93', STREAM: '35', PANEL: '32', STATUS: '95', DATA: '34', LOGS: '1;37', SETUP: '1;36', ALERT: '33', AUDIT: '1;33', MOD: '91', MEMBER: '1;34', STATS: '1;32', OWNER: '1;35' };
+
+/** The file that called log(), found from the stack, so a line is filed by where it came from. */
+function callerFile() {
+  const lines = String(new Error().stack || '').split('\n').slice(2);
+  for (const line of lines) {
+    const m = line.match(/\(?([^()\s]+?):\d+:\d+\)?$/);
+    if (!m) continue;
+    const file = m[1].replace(/\\/g, '/');
+    if (file.startsWith('node:') || /\/src\/(logger|diagnostics)\.js$/.test(file)) continue;
+    return file;
+  }
+  return '';
+}
+function tagFor(message, file = '') {
+  const text = String(message);
+  return (PRIORITY.find(([re]) => re.test(text)) || FILES.find(([re]) => re.test(file)) || TAGS.find(([re]) => re.test(text)) || [null, 'BOT'])[1];
+}
 const paint = (code, text) => `\x1b[${code}m${text}\x1b[0m`;
 
 // diagnostics is required lazily so logger.js never fails to load because of it
@@ -31,7 +71,7 @@ function diag() { try { return require('./diagnostics'); } catch { return null; 
 function log(level, message, context = {}) {
   const original = level;
   const [word, legacyTag] = LEGACY[level] || [COLOUR[level] ? level : 'INFO', null];
-  const tag = context.tag || legacyTag || tagFor(message);
+  const tag = context.tag || legacyTag || tagFor(message, callerFile());
   const d = diag();
   const err = context.err instanceof Error ? context.err : null;
 
@@ -83,4 +123,4 @@ function log(level, message, context = {}) {
   }
 }
 
-module.exports = { log };
+module.exports = { log, tagFor };

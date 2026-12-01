@@ -86,7 +86,7 @@ async function convert(payload, source, isEdit, showpiece = false, clickable = f
     const out = await convert(rest, source, isEdit, showpiece, clickable);
     // the "Updated" line goes under anything already in the message (a role ping, the people and channels in it)
     if (liveStamp && out !== rest && Array.isArray(out.files) && !out.embeds?.length) return { ...out, content: [out.content, `-# Updated <t:${Math.floor(Date.now() / 1000)}:R>`].filter(Boolean).join('\n') };
-    return isEdit && liveStamp ? { ...out, content: '' } : out;
+    return isEdit && liveStamp ? { ...out, content: rest.content ?? '' } : out;
   }
   // `showpiece: true` marks a message made to be looked at; `showpiece: 'links'` also repeats its people and channels as real mentions above the card
   if ('showpiece' in payload) { const { showpiece: mark, ...rest } = payload; return convert(rest, source, isEdit, !!mark, mark === 'links'); }
