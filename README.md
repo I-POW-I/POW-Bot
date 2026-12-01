@@ -45,16 +45,6 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 ---
 
-## Game Updates Hub (optional)
-
-Set `GAME_UPDATES_HUB_GUILD_ID` to the ID of your own server and give the bot **Manage Channels** there. Each game update the bot posts anywhere is also copied to a channel for that game, so you have one place to read them all. See the changelog for details.
-
-## Server setup advice
-
-`/setup` > Permission check shows what is missing. The two things that cause most problems: keep the bot's own role near the top of the role list (it cannot manage roles or members above it), and do not block it in channel or category permissions.
-
----
-
 ## Data
 
 What is stored and for how long:
