@@ -43,8 +43,8 @@ async function overview(interaction) {
     if (s.roleId) { if (m.roles.cache.has(s.roleId)) verified++; else pending++; }
   }
 
-  const f7 = memberLog.funnel(guild.id, now - 7 * DAY);
-  const left24 = memberLog.count(guild.id, 'leave', now - DAY), left7 = f7.left;
+  const f7 = await memberLog.funnel(guild.id, now - 7 * DAY);
+  const left24 = await memberLog.count(guild.id, 'leave', now - DAY), left7 = f7.left;
   const newest = [...members.values()].filter(m => !m.user.bot).sort((a, b) => (b.joinedTimestamp || 0) - (a.joinedTimestamp || 0)).slice(0, 5)
     .map(m => `${m} · joined ${ts(m.joinedTimestamp || now)}`).join('\n') || '—';
 
@@ -65,7 +65,7 @@ async function overview(interaction) {
 
 async function recent(interaction) {
   const count = interaction.options.getInteger('count') ?? 10;
-  const rows = memberLog.recent(interaction.guild.id, count);
+  const rows = await memberLog.recent(interaction.guild.id, count);
   const lines = rows.map(r => {
     const who = r.user_id === '0' ? '' : ` <@${r.user_id}>`;
     const extra = r.data?.method ? ` · ${r.data.method}` : r.data?.risk && r.event === 'join' ? ` · risk ${r.data.risk}` : '';
@@ -85,10 +85,10 @@ async function pending(interaction) {
   const { members } = await loadMembers(guild);
   const list = [...members.values()].filter(m => !m.user.bot && !m.roles.cache.has(s.roleId))
     .sort((a, b) => (a.joinedTimestamp || 0) - (b.joinedTimestamp || 0));
-  const lines = list.slice(0, 20).map(m => {
-    const a = verification.assessAccount(m.user, memberLog.priorCounts(guild.id, m.id));
+  const lines = await Promise.all(list.slice(0, 20).map(async m => {
+    const a = verification.assessAccount(m.user, await memberLog.priorCounts(guild.id, m.id));
     return `${m} · joined ${ts(m.joinedTimestamp || Date.now())} · account ${verification.ageText(a.ageDays)} · risk **${a.level}**`;
-  });
+  }));
   return interaction.editReply({
     embeds: [new EmbedBuilder().setColor(list.length ? 0xFAA61A : 0x57F287).setTitle(`Not verified (${list.length})`)
       .setDescription(lines.join('\n') + (list.length > 20 ? `\n…and ${list.length - 20} more` : '') || 'Everyone is verified.')],
@@ -99,11 +99,11 @@ async function lookup(interaction) {
   const { guild } = interaction;
   const user = interaction.options.getUser('user');
   const member = await guild.members.fetch(user.id).catch(() => null);
-  const prior = memberLog.priorCounts(guild.id, user.id);
+  const prior = await memberLog.priorCounts(guild.id, user.id);
   const a = verification.assessAccount(user, prior);
   const s = verification.settings(guild.id);
-  const stats = getUserStats(user.id, guild.id);
-  const hist = memberLog.history(guild.id, user.id, 8).map(r => `${ts(r.at)} ${EVENT_LABELS[r.event] || r.event}${r.data?.method ? ` · ${r.data.method}` : ''}`).join('\n') || 'No history recorded';
+  const stats = await getUserStats(user.id, guild.id);
+  const hist = (await memberLog.history(guild.id, user.id, 8)).map(r => `${ts(r.at)} ${EVENT_LABELS[r.event] || r.event}${r.data?.method ? ` · ${r.data.method}` : ''}`).join('\n') || 'No history recorded';
 
   const embed = new EmbedBuilder().setColor(member ? 0x5865F2 : 0x99AAB5).setTitle(`${user.tag}`)
     .setThumbnail(user.displayAvatarURL({ size: 256 }))

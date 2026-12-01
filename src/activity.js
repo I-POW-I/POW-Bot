@@ -23,33 +23,33 @@ function setCounting(guildId, on) {
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-function bump(guildId, userId, channelId, column, at = Date.now()) {
-  run(`INSERT INTO activity (guild_id, user_id, day, hour, channel_id, messages, reactions) VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(guild_id, user_id, day, hour, channel_id) DO UPDATE SET ${column} = ${column} + 1`,
+async function bump(guildId, userId, channelId, column, at = Date.now()) {
+  await run(`INSERT INTO activity (guild_id, user_id, day, hour, channel_id, messages, reactions) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(guild_id, user_id, day, hour, channel_id) DO UPDATE SET ${column} = activity.${column} + 1`,
   [guildId, userId, dayOf(at), new Date(at).getUTCHours(), channelId, column === 'messages' ? 1 : 0, column === 'reactions' ? 1 : 0]);
 }
 
 /** A message was sent. Bots, direct messages and servers that did not opt in are ignored. */
-function recordMessage(message) {
+async function recordMessage(message) {
   if (!message?.guildId || message.author?.bot || message.webhookId || !counting(message.guildId)) return;
-  bump(message.guildId, message.author.id, message.channelId, 'messages', message.createdTimestamp || Date.now());
+  await bump(message.guildId, message.author.id, message.channelId, 'messages', message.createdTimestamp || Date.now());
 }
 
 /** A reaction was added by a member. */
-function recordReaction(reaction, user) {
+async function recordReaction(reaction, user) {
   const guildId = reaction?.message?.guildId;
   if (!guildId || !user || user.bot || !counting(guildId)) return;
-  bump(guildId, user.id, reaction.message.channelId, 'reactions');
+  await bump(guildId, user.id, reaction.message.channelId, 'reactions');
 }
 
 /** Delete every count stored for a server. */
-function erase(guildId) {
-  const n = Number(selectOne('SELECT COUNT(*) AS n FROM activity WHERE guild_id = ?', [guildId])?.n || 0);
-  run('DELETE FROM activity WHERE guild_id = ?', [guildId]);
+async function erase(guildId) {
+  const n = Number((await selectOne('SELECT COUNT(*) AS n FROM activity WHERE guild_id = ?', [guildId]))?.n || 0);
+  await run('DELETE FROM activity WHERE guild_id = ?', [guildId]);
   setSettings(guildId, { countingSince: null });
   return n;
 }
 
-const rows = (sql, params) => selectAll(sql, params);
+const rows = async (sql, params) => await selectAll(sql, params);
 
 module.exports = { settings, setSettings, counting, setCounting, recordMessage, recordReaction, erase, dayOf, rows };

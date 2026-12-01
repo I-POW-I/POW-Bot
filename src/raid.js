@@ -114,7 +114,7 @@ async function start(guild, by = null, reason = 'Started by staff') {
   save(guild.id, { ...s, active: true, until, startedBy: by?.id || null, startedAt: Date.now(), invitesPausedByUs: paused, raids: s.raids + 1 });
   s = settings(guild.id);
   log('WARN', `Raid mode on in ${guild.name}`, { by: by?.tag || 'automatic', reason });
-  require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'on', reason });
+  await require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'on', reason });
   await alert(guild, s, new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Raid mode is ON')
     .setDescription([`**Why:** ${reason}`, `**What I am doing:** ${describeMode(s)}`, until ? `**Ends:** <t:${Math.floor(until / 1000)}:R>, or sooner with \`/raidmode off\`` : '**Ends:** when staff run `/raidmode off`', paused ? '**Invites:** paused. Nobody new can join with an invite link.' : null, note ? `⚠️ ${note}` : null].filter(Boolean).join('\n')));
   return { ok: true, s, paused, note };
@@ -129,7 +129,7 @@ async function stop(guild, by = null, why = 'Ended by staff') {
   const lasted = Date.now() - (s.startedAt || Date.now());
   save(guild.id, { ...s, active: false, until: 0, invitesPausedByUs: resumed ? false : s.invitesPausedByUs });
   log('INFO', `Raid mode off in ${guild.name}`, { by: by?.tag || 'automatic', why });
-  require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'off', why });
+  await require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'off', why });
   await alert(guild, s, new EmbedBuilder().setColor(0x57F287).setTitle('✅ Raid mode is OFF')
     .setDescription([`**Why:** ${why}`, `It was on for ${duration(lasted)} and dealt with **${s.caught}** member${s.caught === 1 ? '' : 's'} in total so far.`, resumed ? 'Invites are back on.' : s.invitesPausedByUs ? '⚠️ I could not turn invites back on. Do it in Server Settings > Invites.' : null].filter(Boolean).join('\n')));
   return { ok: true, resumed };
@@ -175,7 +175,7 @@ async function onJoin(member) {
         s = settings(guild.id);
         if (s.sweep) await sweepRecent(guild, list, s);
       } else {
-        require('./memberLog').record(guild.id, '0', 'raid', { joins: list.length });
+        await require('./memberLog').record(guild.id, '0', 'raid', { joins: list.length });
         await alert(guild, s, new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Possible raid')
           .setDescription(`**${why}.**\nRaid mode was not started because you chose to be alerted only. Use \`/raidmode on\` to start it.`));
       }

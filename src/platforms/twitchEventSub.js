@@ -143,7 +143,7 @@ async function runSync() {
   syncing = true;
 
   try {
-    const logins = selectAll("SELECT DISTINCT LOWER(username) AS u FROM streamer_subscriptions WHERE platform = 'twitch'").map(r => r.u);
+    const logins = (await selectAll("SELECT DISTINCT LOWER(username) AS u FROM streamer_subscriptions WHERE platform = 'twitch'")).map(r => r.u);
     await resolveIds(logins);
 
     const wantIds = new Map();                                     // id → login

@@ -71,13 +71,13 @@ const PAGES = [
 
 const FREE_IDS = require('./freeGames').SQL_IDS;
 
-function summary(guild) {
+async function summary(guild) {
   const c  = getGuildConfig(guild.id);
   const vs = verification.settings(guild.id);
   const exists = (id) => !!(id && guild.channels.cache.has(id));
-  const streamers = selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id])?.n || 0;
-  const games     = selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS}`, [guild.id])?.n || 0;
-  const free      = selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id])?.n || 0;
+  const streamers = (await selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id]))?.n || 0;
+  const games     = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS}`, [guild.id]))?.n || 0;
+  const free      = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]))?.n || 0;
   const lbs       = require('./leaderboard').settings(guild.id);
   const cps       = require('./checkpoint').settings(guild.id);
   const rds       = require('./raid').settings(guild.id);
@@ -106,7 +106,7 @@ function summary(guild) {
   ];
 }
 
-function checkPermissions(guild) {
+async function checkPermissions(guild) {
   const me = guild.members.me;
   const c  = getGuildConfig(guild.id);
   const vs = verification.settings(guild.id);
@@ -132,8 +132,8 @@ function checkPermissions(guild) {
   if (c.leaveChannelId) channelCheck(c.leaveChannelId, 'Leave channel', POST_FILES);
   channelCheck(c.announceChannelId, 'Announcements', POST);
   channelCheck(vs.channelId, 'Verification message', POST);
-  for (const r of selectAll('SELECT DISTINCT discord_channel_id AS id FROM streamer_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Streamer alerts', POST);
-  for (const r of selectAll('SELECT DISTINCT channel_id AS id FROM game_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Game alerts', POST);
+  for (const r of await selectAll('SELECT DISTINCT discord_channel_id AS id FROM streamer_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Streamer alerts', POST);
+  for (const r of await selectAll('SELECT DISTINCT channel_id AS id FROM game_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Game alerts', POST);
 
   const roleCheck = (id, label) => {
     if (!id) return;
@@ -180,8 +180,8 @@ function chunk(lines, max = 1000) {
   return out;
 }
 
-function viewHome(guild, note) {
-  const items = summary(guild);
+async function viewHome(guild, note) {
+  const items = await summary(guild);
   const core = items.filter(i => i.core), optional = items.filter(i => !i.core);
   const line = (i) => `${i.done ? '✅ Done' : i.core ? '⚠️ Needs setup' : '▫️ Optional'} · **${PAGES.find(p => p.value === i.key).label}** — ${i.text}`;
   const coreDone = core.filter(i => i.done).length;
@@ -217,8 +217,8 @@ function viewHome(guild, note) {
   };
 }
 
-function viewCheck(guild) {
-  const { problems, good, tips } = checkPermissions(guild);
+async function viewCheck(guild) {
+  const { problems, good, tips } = await checkPermissions(guild);
   const embed = new EmbedBuilder()
     .setColor(problems.length ? RED : tips.length ? AMBER : GREEN)
     .setTitle('Permission check')
@@ -314,7 +314,7 @@ async function postPanel(guild, channel, client, by) {
   if (existing.panelChannelId && existing.panelMessageId) {
     try { const old = await guild.channels.fetch(existing.panelChannelId); await (await old?.messages.fetch(existing.panelMessageId))?.delete(); } catch { /* already gone */ }
   }
-  const message = await channel.send({ embeds: [buildPanelEmbed(guild.id, guild)], components: buildPanelButtons(guild.id), liveStamp: true });
+  const message = await channel.send({ embeds: [await buildPanelEmbed(guild.id, guild)], components: buildPanelButtons(guild.id), liveStamp: true });
   setGuildConfig(guild.id, { panelChannelId: channel.id, panelMessageId: message.id });
   log('INFO', 'Control panel deployed', { guild: guild.name, channel: channel.name, by: by.tag });
 }
@@ -347,7 +347,7 @@ async function handleInteraction(interaction, client) {
   const [, page, action, arg] = id.split(':');
   const by = interaction.user;
   const done = (a, details) => audit({ action: `Setup: ${a}`, actor: by, guild, details });
-  const show = (name, ...args) => respond(interaction, kitFor(name) ? kitFor(name).VIEWS[name](guild, by, ...args) : VIEWS[name](guild, ...args));
+  const show = async (name, ...args) => respond(interaction, await (kitFor(name) ? kitFor(name).VIEWS[name](guild, by, ...args) : VIEWS[name](guild, ...args)));
 
   // Navigation
   if (page === 'home' && !action) return await show('home'), true;

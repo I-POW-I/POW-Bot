@@ -10,6 +10,7 @@ const LEGACY = { HEART: ['INFO', 'HEART'], VOICE: ['INFO', 'VOICE'], GHOST: ['WA
 // A line's category (TAG) is worked out in this order: the tag the caller gave, a message that clearly belongs somewhere (PRIORITY),
 // the file that logged it (FILES), then the wording of the message (TAGS). Anything left is BOT: start-up, shutdown and the process itself.
 const PRIORITY = [
+  [/^(loaded command|registered (\d+ )?(global )?(slash )?(command|event))/i, 'LOAD'],
   [/anti-drag|automod|check ?point|raid (mode|protection)|purge/i, 'MOD'],
   [/verification|unverified|welcome|role menu|member (join|leave)|member kicked/i, 'MEMBER'],
   [/(delete|edit|bulk delete) log\b|audit log/i, 'LOGS'],

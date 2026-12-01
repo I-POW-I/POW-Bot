@@ -7,6 +7,6 @@ module.exports = {
   once: false,
 
   async execute(reaction, user) {
-    try { require('../src/activity').recordReaction(reaction, user); } catch { /* counting is best-effort */ }
+    try { await require('../src/activity').recordReaction(reaction, user); } catch { /* counting is best-effort */ }
   },
 };

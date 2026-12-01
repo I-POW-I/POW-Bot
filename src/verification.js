@@ -301,12 +301,12 @@ async function complete({ guild, member, method, attempts = 0, startedAt = Date.
 
   const tookMs = Date.now() - startedAt;
   const staff = method === 'staff approval';
-  memberLog.record(guild.id, member.id, staff ? 'approved' : 'verify_ok', { method, attempts, tookMs, by });
+  await memberLog.record(guild.id, member.id, staff ? 'approved' : 'verify_ok', { method, attempts, tookMs, by });
   sessions.delete(sKey(guild.id, member.id));
 
   await closeLogs(guild, member.id, staff ? `Approved by ${by}` : `Verified themselves (${method})`, exceptMessageId);
 
-  const a = assessAccount(member.user, memberLog.priorCounts(guild.id, member.id));
+  const a = assessAccount(member.user, await memberLog.priorCounts(guild.id, member.id));
   log('INFO', 'Member verified', { guild: guild.name, user: member.user.tag, method, attempts, took: `${Math.round(tookMs / 1000)}s`, risk: a.level });
 
   const embed = new EmbedBuilder()
@@ -341,7 +341,7 @@ async function checkRaid(guild, s) {
   if (recent.length < s.raidThreshold || now - (raidAlerted.get(guild.id) || 0) < 10 * 60_000) return;
 
   raidAlerted.set(guild.id, now);
-  memberLog.record(guild.id, '0', 'raid', { joins: recent.length });
+  await memberLog.record(guild.id, '0', 'raid', { joins: recent.length });
   log('WARN', 'Possible raid: many joins in one minute', { guild: guild.name, joins: recent.length });
   await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Possible raid').setDescription(`**${recent.length}** members joined in the last minute (alert threshold: ${s.raidThreshold}). Consider turning on a higher Discord verification level or pausing invites.`)] });
   ownerFeed(`Possible raid — ${guild.name}`, [{ name: 'Joins in 60s', value: String(recent.length) }], 'WARN');
@@ -350,10 +350,10 @@ async function checkRaid(guild, s) {
 async function onMemberJoin(member) {
   const { guild, user } = member;
   const s = settings(guild.id);
-  const prior = memberLog.priorCounts(guild.id, user.id);
+  const prior = await memberLog.priorCounts(guild.id, user.id);
   const a = assessAccount(user, prior);
 
-  memberLog.record(guild.id, user.id, 'join', { ageDays: a.ageDays, risk: a.level, flags: a.flags, bot: user.bot });
+  await memberLog.record(guild.id, user.id, 'join', { ageDays: a.ageDays, risk: a.level, flags: a.flags, bot: user.bot });
   log('INFO', user.bot ? 'Bot added' : 'Member joined', { guild: guild.name, user: user.tag, age: ageText(a.ageDays), risk: a.level, members: guild.memberCount });
   if (!user.bot) await checkRaid(guild, s);
 
@@ -372,9 +372,9 @@ async function onMemberJoin(member) {
   }
 }
 
-function onMemberLeave(member) {
+async function onMemberLeave(member) {
   const pending = isConfigured(settings(member.guild.id)) && !member.user?.bot && member.roles?.cache && !member.roles.cache.has(settings(member.guild.id).roleId);
-  memberLog.record(member.guild.id, member.id, 'leave', { unverified: !!pending, bot: !!member.user?.bot });
+  await memberLog.record(member.guild.id, member.id, 'leave', { unverified: !!pending, bot: !!member.user?.bot });
   closeLogs(member.guild, member.id, 'Left the server').catch(() => {});
 }
 
@@ -411,10 +411,10 @@ async function handleStart(interaction, client, guildId) {
     const lockedUntil = lockouts.get(key);
     if (lockedUntil && lockedUntil > Date.now()) return reply(`Too many wrong codes. Try again ${ts(lockedUntil)}.`);
 
-    const prior = memberLog.priorCounts(guild.id, member.id);
+    const prior = await memberLog.priorCounts(guild.id, member.id);
     const a = assessAccount(member.user, prior);
     if (s.minAgeDays && a.ageDays < s.minAgeDays) {
-      memberLog.record(guild.id, member.id, 'verify_blocked', { reason: 'account too new', ageDays: a.ageDays });
+      await memberLog.record(guild.id, member.id, 'verify_blocked', { reason: 'account too new', ageDays: a.ageDays });
       log('INFO', 'Verification needs staff approval (new account)', { guild: guild.name, user: member.user.tag, age: ageText(a.ageDays) });
       const sent = await postStaffLog(guild, {
         embeds: [new EmbedBuilder().setColor(0xFAA61A).setTitle('⏳ Staff approval needed').setDescription(`${member} tried to verify but their account is **${ageText(a.ageDays)}** old (the minimum is **${s.minAgeDays}** day(s)).`).setThumbnail(member.user.displayAvatarURL())],
@@ -470,7 +470,7 @@ async function handleModal(interaction, client, guildId, nonce) {
     if (session.attempts >= MAX_ATTEMPTS) {
       sessions.delete(key);
       lockouts.set(key, Date.now() + LOCKOUT_MS);
-      memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
+      await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
       const sent = await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('❌ Verification failed').setDescription(`${member} entered the wrong code **${MAX_ATTEMPTS}** times and is locked out for 10 minutes.`)], components: [staffButtons(guild.id, member.id)] });
       trackLog(guild.id, member.id, sent);
@@ -534,7 +534,7 @@ async function handleStaff(interaction, client, action, guildId, userId) {
     if (!target.kickable) return tell('I can\'t kick that member (their role is above mine or they\'re the owner).');
     try { await target.kick(`Kicked from verification log by ${interaction.user.tag}`); }
     catch (err) { log('ERROR', 'Kick from verification log failed', { guild: guild.name, err }); return tell('Discord refused the kick.'); }
-    memberLog.record(guild.id, userId, 'kicked_staff', { by: interaction.user.tag });
+    await memberLog.record(guild.id, userId, 'kicked_staff', { by: interaction.user.tag });
     log('INFO', 'Member kicked from verification log', { guild: guild.name, user: target.user.tag, by: interaction.user.tag });
     await closeLogs(guild, userId, `Kicked by ${interaction.user.tag}`, interaction.message.id);
     return finish(`Kicked by ${interaction.user.tag}`);
@@ -575,20 +575,22 @@ async function sweep(client) {
     if (!guild.members.me?.permissions.has(PermissionFlagsBits.KickMembers)) continue;
 
     const since = Math.max(s.enabledAt, Date.now() - 7 * 86_400_000);
-    const pending = selectAll(
-      `SELECT user_id,
-              MAX(CASE WHEN event = 'join' THEN at END) AS joined,
-              MAX(CASE WHEN event IN ('verify_ok','approved','leave','kicked_unverified','kicked_staff') THEN at END) AS resolved
-         FROM member_events WHERE guild_id = ? AND at >= ? AND user_id != '0'
-         GROUP BY user_id HAVING joined IS NOT NULL AND (resolved IS NULL OR resolved < joined)`,
+    const pending = (await selectAll(
+      `SELECT user_id, joined, resolved FROM (
+         SELECT user_id,
+                MAX(CASE WHEN event = 'join' THEN at END) AS joined,
+                MAX(CASE WHEN event IN ('verify_ok','approved','leave','kicked_unverified','kicked_staff') THEN at END) AS resolved
+           FROM member_events WHERE guild_id = ? AND at >= ? AND user_id != '0'
+           GROUP BY user_id) t
+         WHERE joined IS NOT NULL AND (resolved IS NULL OR resolved < joined)`,
       [guild.id, since]
-    ).filter(r => Date.now() - r.joined >= s.kickMinutes * 60_000);
+    )).filter(r => Date.now() - r.joined >= s.kickMinutes * 60_000);
 
     let kicked = 0;
     for (const row of pending) {
       if (kicked >= MAX_KICKS_SWEEP) break;
       const member = await guild.members.fetch(row.user_id).catch(() => null);
-      if (!member) { memberLog.record(guild.id, row.user_id, 'leave', { assumed: true }); continue; }
+      if (!member) { await memberLog.record(guild.id, row.user_id, 'leave', { assumed: true }); continue; }
       if (member.user.bot || member.roles.cache.has(s.roleId) || !member.kickable) continue;
 
       try { await member.send(`You were removed from **${guild.name}** because you didn't verify within ${s.kickMinutes} minutes. You're welcome to rejoin and verify.`); } catch { /* DMs closed */ }
@@ -596,7 +598,7 @@ async function sweep(client) {
       catch (err) { log('ERROR', 'Auto-kick of an unverified member failed', { guild: guild.name, user: member.user.tag, err }); continue; }
 
       kicked++;
-      memberLog.record(guild.id, member.id, 'kicked_unverified', { minutes: s.kickMinutes });
+      await memberLog.record(guild.id, member.id, 'kicked_unverified', { minutes: s.kickMinutes });
       log('INFO', 'Unverified member removed', { guild: guild.name, user: member.user.tag, after: `${s.kickMinutes} min` });
       await closeLogs(guild, member.id, 'Removed: did not verify in time');
       await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xFAA61A).setTitle('👢 Unverified member removed').setDescription(`**${member.user.tag}** (\`${member.id}\`) did not verify within **${s.kickMinutes}** minutes.`)] });

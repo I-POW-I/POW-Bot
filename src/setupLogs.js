@@ -164,7 +164,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
   if (action === 'clear' && valid) {
     setLogChannel(guild.id, arg, null);
-    if (arg === 'messages') require('./messageStore').purgeGuild(guild.id);   // stop keeping message text
+    if (arg === 'messages') await require('./messageStore').purgeGuild(guild.id);   // stop keeping message text
     done(`channel cleared (${arg})`);
     return type(arg, noteGood('Cleared.'));
   }
@@ -184,7 +184,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'igu') {
     const ids = [...interaction.users.keys()];
     setGuildConfig(guild.id, { logIgnoreUserIds: ids });
-    require('./messageStore').purgeUsers(guild.id, ids);
+    await require('./messageStore').purgeUsers(guild.id, ids);
     done('ignored people and bots', `${ids.length}`);
     return ignore(noteGood('Saved. Anything already kept from them was deleted.'));
   }
@@ -196,7 +196,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'bots') {
     const on = getGuildConfig(guild.id).logBotMessages !== true;
     setGuildConfig(guild.id, { logBotMessages: on });
-    if (!on) require('./messageStore').purgeBots(guild.id);
+    if (!on) await require('./messageStore').purgeBots(guild.id);
     done('deleted bot messages', on ? 'on' : 'off');
     const needs = on && !getLogChannel(guild.id, 'messages') ? ' Set a Message log channel for it to work.' : '';
     return ignore(noteGood(on ? `Messages deleted by other bots will now be logged. This bot's own messages never are.${needs}` : 'Deleted bot messages are no longer logged, and any stored ones were removed.'));

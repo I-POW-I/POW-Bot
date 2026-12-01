@@ -229,8 +229,8 @@ function viewConfirm(client, nonce, d) {
   };
 }
 
-function viewHistory() {
-  const items = announcements.recent(10);
+async function viewHistory() {
+  const items = await announcements.recent(10);
   return {
     content: null,
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Sent announcements').setDescription(items.length
@@ -252,7 +252,7 @@ async function send(interaction, client, d) {
     await new Promise(r => setTimeout(r, 400));
   }
   globalConfig.update(s => { for (const [gid, ch] of d.overrides) if (sent.some(g => g.id === gid)) s.announce.lastChannels[gid] = ch; });
-  announcements.record({ style: d.style, title: built.title, payload: built.payload, by: interaction.user.tag || interaction.user.id, servers: sent.length });
+  await announcements.record({ style: d.style, title: built.title, payload: built.payload, by: interaction.user.tag || interaction.user.id, servers: sent.length });
   audit({ action: 'Announcement sent', actor: interaction.user, details: `"${built.title}" (${d.style}) to ${sent.length} server(s), ${failed.length + skipped.length} not reached` });
   return { sent: sent.length, failed, skipped };
 }
@@ -291,7 +291,7 @@ async function handle(interaction, client) {
   }
 
   if (action === 'ann_style') { await interaction.showModal(modalFor(interaction.values[0], 'new')); return true; }
-  if (action === 'ann_hist') { await respond(interaction, viewHistory()); return true; }
+  if (action === 'ann_hist') { await respond(interaction, await viewHistory()); return true; }
 
   const d = draftOf(nonce, uid);
   if (!d) {

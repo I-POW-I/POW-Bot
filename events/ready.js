@@ -73,7 +73,7 @@ module.exports = {
         setStats(guild.id, { joinedAt, reconnectCount });
 
         await guild.members.fetch();
-        initGuild(guild);
+        await initGuild(guild);
 
         log('VOICE', 'Auto-rejoined on startup', {
           guild:   guild.name,
@@ -102,7 +102,7 @@ module.exports = {
     try { require('../src/logs').clarify(); } catch (err) { log('WARN', 'Could not tidy the log settings', { err }); }
     require('../src/tempVoice').sweep(client).catch(() => {});
     require('../src/wrapped').start(client);                // posts Server Wrapped in December where a server asked for it
-    require('../src/messageStore').start();                 // deletes stored messages after 7 days
+    await require('../src/messageStore').start();                 // deletes stored messages after 7 days
     require('../src/backup').start(client);                 // weekly backup of the whole application to the owner's DMs
     require('../src/retention').start(client);              // ages out member and voice history, removes data for servers the bot has left
     require('../src/verification').startSweeper(client);   // removes members who never verify (only if enabled in /setup)

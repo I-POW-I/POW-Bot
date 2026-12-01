@@ -64,20 +64,20 @@ module.exports = {
     const guild = message.guild;
 
     // What we know: the live message if it was cached, otherwise the copy kept in the database
-    const stored = store.get(message.id);
+    const stored = await store.get(message.id);
     // Other bots' messages are only logged when the server switched that on. This bot's own are logged only
     // inside the server's log channels, so that deleting a log entry is noticed
     const fromBot = !!(message.author?.bot || stored?.author_bot);
     const ownMessage = (message.author?.id || stored?.author_id) === message.client?.user?.id;
-    if (fromBot && !(ownMessage ? store.isLogChannel(guild.id, message.channelId) : store.botLoggingOn(guild.id))) { if (stored) store.remove(message.id); return; }
+    if (fromBot && !(ownMessage ? store.isLogChannel(guild.id, message.channelId) : store.botLoggingOn(guild.id))) { if (stored) await store.remove(message.id); return; }
 
     const channelId = getLogChannel(guild.id, 'messages');
     if (!channelId) return;
     const L = require('../src/logs');
-    if (!L.enabled(guild.id, 'msgDelete') || L.isIgnored(guild.id, message.channelId)) { store.remove(message.id); return; }
+    if (!L.enabled(guild.id, 'msgDelete') || L.isIgnored(guild.id, message.channelId)) { await store.remove(message.id); return; }
 
     const authorId = message.author?.id || stored?.author_id;
-    if (!ownMessage && L.authorIgnored(guild, authorId, message.member)) { store.remove(message.id); return; }
+    if (!ownMessage && L.authorIgnored(guild, authorId, message.member)) { await store.remove(message.id); return; }
     const content  = message.content || (fromBot ? store.describe(message) : '') || stored?.content || null;
     const attachments = message.attachments?.size
       ? [...message.attachments.values()].map(a => ({ name: a.name, url: a.url, type: a.contentType }))
@@ -144,6 +144,6 @@ module.exports = {
     } catch (err) {
       log('WARN', 'Failed to send message delete log', { err });
     }
-    store.remove(message.id);   // logged — no reason to keep the text any longer
+    await store.remove(message.id);   // logged — no reason to keep the text any longer
   },
 };

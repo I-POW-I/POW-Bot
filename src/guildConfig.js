@@ -24,6 +24,8 @@ let cache = null;
 
 function readAll() {
   if (cache) return cache;
+  const stored = require('./settingsStore').read('guild-config');      // PostgreSQL: the saved document; SQLite: null, so the file is used
+  if (stored) { cache = stored; return cache; }
   try { cache = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); }
   catch { cache = {}; }
   return cache;
@@ -31,6 +33,7 @@ function readAll() {
 
 function writeAll(data) {
   cache = data;
+  if (require('./settingsStore').write('guild-config', data)) return;    // PostgreSQL: saved a moment later, together with any other change
   fs.mkdirSync(path.dirname(CONFIG_PATH), { recursive: true });
   const tmp = `${CONFIG_PATH}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
@@ -112,7 +115,14 @@ function getBotControlRoleId(guildId) {
   return getGuildConfig(guildId).botControlRoleId || null;
 }
 
+/** Test helper and settings reload: forget what is in memory so it is read again. */
+function _reset() { cache = null; }
+
+/** The live settings of every server, for moving them between storages. */
+const _snapshot = () => readAll();
+
 module.exports = {
+  _reset, _snapshot,
   getGuildConfig,  setGuildConfig,  deleteGuildConfig,  listGuildIds,
   getLogChannel,   setLogChannel,
   setLastChannel,  clearLastChannel,

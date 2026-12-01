@@ -91,9 +91,9 @@ const uptimeText = () => duration(process.uptime() * 1000, { short: true });
 
 let hoursCache = { at: 0, value: 0 };
 /** Total hours spent in voice across every server (looked up at most once a minute). */
-function voiceHours() {
+async function voiceHours() {
   if (Date.now() - hoursCache.at > 60_000) {
-    try { hoursCache = { at: Date.now(), value: Math.floor(Number(selectOne('SELECT COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE duration_ms IS NOT NULL')?.ms || 0) / 3_600_000) }; }
+    try { hoursCache = { at: Date.now(), value: Math.floor(Number((await selectOne('SELECT COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE duration_ms IS NOT NULL'))?.ms || 0) / 3_600_000) }; }
     catch { hoursCache.at = Date.now(); }
   }
   return hoursCache.value;
@@ -105,8 +105,8 @@ const inVoiceNow = (client) => (client?.guilds?.cache ? [...client.guilds.cache.
 
 const callCount = (client) => (client?.guilds?.cache ? [...client.guilds.cache.values()].reduce((a, g) => a + (g.voiceStates?.cache ? new Set(g.voiceStates.cache.filter(v => v.channelId && !v.member?.user?.bot).map(v => v.channelId)).size : 0), 0) : 0);
 const streamingNow = (client) => (client?.guilds?.cache ? [...client.guilds.cache.values()].reduce((a, g) => a + (g.voiceStates?.cache ? g.voiceStates.cache.filter(v => v.streaming && !v.member?.user?.bot).size : 0), 0) : 0);
-const hoursToday = () => {
-  try { const start = new Date(); start.setUTCHours(0, 0, 0, 0); return Math.floor(Number(selectOne('SELECT COALESCE(SUM(COALESCE(duration_ms, ? - joined_at)), 0) AS ms FROM vc_sessions WHERE COALESCE(summary, 0) = 0 AND joined_at >= ?', [Date.now(), start.getTime()])?.ms || 0) / 3_600_000); }
+const hoursToday = async () => {
+  try { const start = new Date(); start.setUTCHours(0, 0, 0, 0); return Math.floor(Number((await selectOne('SELECT COALESCE(SUM(COALESCE(duration_ms, ? - joined_at)), 0) AS ms FROM vc_sessions WHERE COALESCE(summary, 0) = 0 AND joined_at >= ?', [Date.now(), start.getTime()]))?.ms || 0) / 3_600_000); }
   catch { return 0; }
 };
 const commandsToday = () => { try { const u = require('./usageStats').summary(1); return u.total.commands; } catch { return 0; } };
@@ -118,11 +118,11 @@ const dayNow = () => new Intl.DateTimeFormat('en-GB', { weekday: 'long', timeZon
 function render(text, client) {
   return String(text)
     .replace(/\{members\}|\{users\}/gi, () => number(totalMembers(client)))
-    .replace(/\{voicehours\}/gi, () => number(voiceHours()))
+    .replace(/\{voicehours\}/gi, async () => number(await voiceHours()))
     .replace(/\{voicenow\}/gi, () => number(inVoiceNow(client)))
     .replace(/\{streaming\}/gi, () => number(streamingNow(client)))
     .replace(/\{calls\}/gi, () => number(callCount(client)))
-    .replace(/\{today\}/gi, () => number(hoursToday()))
+    .replace(/\{today\}/gi, async () => number(await hoursToday()))
     .replace(/\{commands\}/gi, () => number(commandsToday()))
     .replace(/\{day\}/gi, () => dayNow())
     .replace(/\{time\}/gi, () => clockNow())

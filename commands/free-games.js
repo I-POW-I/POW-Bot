@@ -148,7 +148,7 @@ module.exports = {
 
     // Staff also see where this server's alerts go, with a shortcut to the setup page
     if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) return;
-    const row = selectOne(`SELECT channel_id, role_id FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${SQL_IDS}`, [interaction.guildId]);
+    const row = await selectOne(`SELECT channel_id, role_id FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${SQL_IDS}`, [interaction.guildId]);
     return interaction.followUp({
       content: row ? `Free game alerts are posted in <#${row.channel_id}>${row.role_id ? ` and ping <@&${row.role_id}>` : ''}.` : 'Free game alerts are off for this server.',
       components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:free').setLabel('Manage free game alerts').setStyle(ButtonStyle.Primary))],

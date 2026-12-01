@@ -24,7 +24,7 @@ const streamTimes = new Map(); // guildId_userId → stream start timestamp (ms)
  *   - Can't know the real stream start time after a restart without storing it
  *     separately, so we use now as an approximation — at least it won't show Unknown
  */
-function initGuild(guild) {
+async function initGuild(guild) {
   for (const channel of guild.channels.cache.values()) {
     if (!channel.isVoiceBased()) continue;
 
@@ -35,7 +35,7 @@ function initGuild(guild) {
 
       // ── Seed join time ────────────────────────────────────────────────────
       if (!joinTimes.has(key)) {
-        const openSession = getOpenSession(member.user.id, guild.id);
+        const openSession = await getOpenSession(member.user.id, guild.id);
 
         if (openSession) {
           // Restore original join time from DB — accurate across restarts
@@ -43,7 +43,7 @@ function initGuild(guild) {
         } else {
           // No DB record — member joined while bot was offline
           joinTimes.set(key, Date.now());
-          startSession(member.user.id, guild.id, channel.id, channel.name);
+          await startSession(member.user.id, guild.id, channel.id, channel.name);
         }
       }
 

@@ -64,7 +64,7 @@ async function recordManualAction(entry, guild) {
       durationMs = Math.max(0, Date.parse(change.new) - Date.now());
     }
     if (!action) return;
-    const c = mod.createCase({ guildId: guild.id, user: entry.target, moderator: entry.executor, action, reason: entry.reason || null, durationMs });
+    const c = await mod.createCase({ guildId: guild.id, user: entry.target, moderator: entry.executor, action, reason: entry.reason || null, durationMs });
     await mod.sendLog(guild, mod.caseEmbed(c, { user: entry.target }));
   } catch (err) { log('WARN', 'Could not record a manual moderation action', { err }); }
 }

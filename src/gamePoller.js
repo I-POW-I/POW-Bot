@@ -102,7 +102,7 @@ const unlocked = (subs) => subs.filter(s => !require('./globalConfig').isLocked(
 /** Check every game-update subscription (one fetch per game, shared by all servers watching it). */
 async function pollUpdates(client) {
   if (!require('./globalConfig').featureEnabled('gameAlerts')) return;   // global switch (/owner features)
-  const subs = unlocked(selectAll(`SELECT * FROM game_subscriptions WHERE app_id NOT IN ${require('./freeGames').SQL_IDS}`, []));
+  const subs = unlocked(await selectAll(`SELECT * FROM game_subscriptions WHERE app_id NOT IN ${require('./freeGames').SQL_IDS}`, []));
   const fetched = new Map();   // app_id → update | null | Error
   const mirrored = new Set();  // games already copied to the hub this round
 
@@ -124,12 +124,12 @@ async function pollUpdates(client) {
     const keys = postKeys(update);
     const remember = () => [...keys, ...seen.filter(k => !keys.includes(k))].slice(0, 12).join(',');
     if (keys.some(k => seen.includes(k))) continue;
-    if (update.date && Date.now() - update.date > 7 * 86_400_000) { run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]); continue; }   // never announce an old post as new: if numbering ever changes, just remember it
-    if (!seen.length) { run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]); continue; }   // no baseline yet: remember, don't spam
+    if (update.date && Date.now() - update.date > 7 * 86_400_000) { await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]); continue; }   // never announce an old post as new: if numbering ever changes, just remember it
+    if (!seen.length) { await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]); continue; }   // no baseline yet: remember, don't spam
 
     try {
       if (await postUpdate(client, sub, update)) {
-        run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]);
+        await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [remember(), sub.id]);
         log('INFO', `Posted update: ${update.title}`, { tag: 'GAMES', game: sub.game_name, guild: sub.guild_id });
       }
     } catch (err) { log('WARN', 'Failed to post a game update', { game: sub.game_name, err }); }
@@ -144,7 +144,7 @@ function postKeys(update) {
 
 async function checkEpicGames(client) {
   if (!require('./globalConfig').featureEnabled('gameAlerts')) return;   // global switch (/owner features)
-  const subs = unlocked(selectAll('SELECT * FROM game_subscriptions WHERE app_id = ?', ['epic']));
+  const subs = unlocked(await selectAll('SELECT * FROM game_subscriptions WHERE app_id = ?', ['epic']));
   if (!subs.length) return;
 
   const { current, upcoming } = await getFreeGames();
@@ -180,7 +180,7 @@ async function checkEpicGames(client) {
         await channel.send({ embeds: [upEmbed], showpiece: 'links' });
       }
 
-      run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [currentKey, sub.id]);
+      await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [currentKey, sub.id]);
       log('INFO', `Posted ${current.length} Epic free game(s)`, { guild: sub.guild_id });
     } catch (err) {
       log('WARN', 'Failed to post Epic free games', { err });
@@ -192,7 +192,7 @@ async function checkEpicGames(client) {
 /** Post new free-to-keep games for one store ('steam_free' or 'gog_free') to every server that follows it. */
 async function checkGiveaways(client, appId) {
   if (!require('./globalConfig').featureEnabled('gameAlerts')) return;   // global switch (/owner features)
-  const subs = unlocked(selectAll('SELECT * FROM game_subscriptions WHERE app_id = ?', [appId]));
+  const subs = unlocked(await selectAll('SELECT * FROM game_subscriptions WHERE app_id = ?', [appId]));
   if (!subs.length) return;
   const { label, platform } = STORES[appId];
 
@@ -224,7 +224,7 @@ async function checkGiveaways(client, appId) {
       }
 
       const allSeen = [...new Set([...seenIds, ...games.map(g => g.key)])].slice(-200).join(',');
-      run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [allSeen, sub.id]);
+      await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [allSeen, sub.id]);
       log('INFO', `Posted ${newGames.length} ${label} free game(s)`, { guild: sub.guild_id });
     } catch (err) {
       log('WARN', `Failed to post ${label} free games`, { err });

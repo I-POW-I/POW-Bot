@@ -200,7 +200,7 @@ async function button(interaction, client) {
       return refreshPanel(client);
     }
     case 'bot_myinfo':
-      return interaction.reply({ embeds: [require('./statusUpdater').buildMemberEmbed(member, guild, 'My card')], showpiece: true, flags: EPHEMERAL });
+      return interaction.reply({ embeds: [await require('./statusUpdater').buildMemberEmbed(member, guild, 'My card')], showpiece: true, flags: EPHEMERAL });
     case 'bot_lookup':
       return lookupPrompt(interaction);
     case 'bot_leaderboard':
@@ -257,7 +257,7 @@ async function userPick(interaction) {
   const user = interaction.users.first();
   const target = await guild.members.fetch(user.id).catch(() => null);
   if (!target) return say(interaction, 'I could not find that member.');
-  return interaction.reply({ embeds: [require('./statusUpdater').buildMemberEmbed(target, guild, 'Member')], showpiece: true, flags: EPHEMERAL });
+  return interaction.reply({ embeds: [await require('./statusUpdater').buildMemberEmbed(target, guild, 'Member')], showpiece: true, flags: EPHEMERAL });
 }
 
 const IDS = /^bot_(join|join_here|join_pick|join_channel|move|move_pick|move_ok|move_no|leave|leave_ok|leave_no|myinfo|lookup|lookup_user|leaderboard|info|busy|recap|swrapped|mywrapped|more)(:|$)/;

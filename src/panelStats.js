@@ -8,9 +8,9 @@ const { selectAll } = require('./database');
 const startOfDay = (now) => { const d = new Date(now); d.setUTCHours(0, 0, 0, 0); return d.getTime(); };
 
 /** Voice time, the most people in voice at once, and how many calls started, since midnight UTC. */
-function todayStats(guild, now = Date.now()) {
+async function todayStats(guild, now = Date.now()) {
   const from = startOfDay(now);
-  const rows = selectAll(
+  const rows = await selectAll(
     `SELECT channel_id, joined_at, COALESCE(left_at, ?) AS end_at FROM vc_sessions
       WHERE guild_id = ? AND COALESCE(summary, 0) = 0 AND channel_id != ? AND COALESCE(left_at, ?) > ? AND joined_at < ?`,
     [now, guild.id, guild.afkChannelId || '', now, from, now + 1]);
@@ -41,8 +41,8 @@ function todayStats(guild, now = Date.now()) {
 }
 
 /** People in a voice channel, longest in the call first, with when each one joined. */
-function inCall(guild, channelId, now = Date.now()) {
-  const rows = selectAll(
+async function inCall(guild, channelId, now = Date.now()) {
+  const rows = await selectAll(
     'SELECT user_id, MIN(joined_at) AS joined_at FROM vc_sessions WHERE guild_id = ? AND channel_id = ? AND left_at IS NULL GROUP BY user_id ORDER BY joined_at',
     [guild.id, channelId]);
   const since = new Map(rows.map(r => [r.user_id, r.joined_at]));

@@ -6,7 +6,6 @@
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, AttachmentBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
-const fs = require('fs');
 const { monitorEventLoopDelay } = require('perf_hooks');
 const globalConfig = require('./globalConfig');
 const { getGuildConfig, deleteGuildConfig } = require('./guildConfig');
@@ -33,12 +32,12 @@ const ts = (t, f = 'R') => `<t:${Math.floor(t / 1000)}:${f}>`;
 
 // ── One server, closely ────────────────────────────────────────────────────────
 
-function serverTools(guild, note) {
+async function serverTools(guild, note) {
   const g = getGuildConfig(guild.id), cfg = globalConfig.get();
   const look = cfg.uiOverrides?.[guild.id] || null, locks = cfg.serverLocks?.[guild.id] || [];
   const logs = Object.entries(g.logChannels || {}).filter(([, v]) => v).map(([k, v]) => `${k} <#${v}>`);
-  const count = (table) => Number(selectOne(`SELECT COUNT(*) AS n FROM ${table} WHERE guild_id = ?`, [guild.id])?.n || 0);
-  const lastVoice = selectOne('SELECT MAX(joined_at) AS t FROM vc_sessions WHERE guild_id = ?', [guild.id])?.t;
+  const count = async (table) => Number((await selectOne(`SELECT COUNT(*) AS n FROM ${table} WHERE guild_id = ?`, [guild.id]))?.n || 0);
+  const lastVoice = (await selectOne('SELECT MAX(joined_at) AS t FROM vc_sessions WHERE guild_id = ?', [guild.id]))?.t;
   const sizeKb = Math.round(JSON.stringify(g).length / 1024 * 10) / 10;
 
   const embed = new EmbedBuilder().setColor(locks.length || look ? 0xFEE75C : BLUE).setTitle(`${guild.name}: server tools`)
@@ -48,7 +47,7 @@ function serverTools(guild, note) {
       { name: 'Locked off here', value: locks.length ? locks.map(k => FEATURES.find(f => f[0] === k)?.[1] || k).join('\n') : 'Nothing', inline: true },
       { name: 'Settings size', value: `${sizeKb} KB`, inline: true },
       { name: 'Logs', value: logs.join('\n') || 'No log channels set', inline: false },
-      { name: 'Stored here', value: [`${count('vc_sessions')} voice sessions`, `${count('mod_cases')} moderation cases`, `${count('streamer_subscriptions')} streamer alerts`, `${count('game_subscriptions')} game alerts`, `${count('activity')} activity rows`].join('\n'), inline: true },
+      { name: 'Stored here', value: [`${await count('vc_sessions')} voice sessions`, `${await count('mod_cases')} moderation cases`, `${await count('streamer_subscriptions')} streamer alerts`, `${await count('game_subscriptions')} game alerts`, `${await count('activity')} activity rows`].join('\n'), inline: true },
       { name: 'Last voice activity', value: lastVoice ? ts(lastVoice) : 'None yet', inline: true },
       { name: 'Panel', value: g.panelMessageId ? `posted in <#${g.panelChannelId}>` : 'not posted', inline: true },
     );
@@ -62,11 +61,11 @@ function serverTools(guild, note) {
 }
 
 /** Everything saved for one server, as one JSON file (webhook and token fields are blanked). */
-function exportServer(guild) {
+async function exportServer(guild) {
   const { GUILD_TABLES } = require('./retention');
   const redact = (k, v) => (/token|secret|webhook|password/i.test(k) ? '[hidden]' : v);
   const data = { exportedAt: new Date().toISOString(), server: { id: guild.id, name: guild.name }, settings: getGuildConfig(guild.id), tables: {} };
-  for (const t of GUILD_TABLES) data.tables[t] = selectAll(`SELECT * FROM ${t} WHERE guild_id = ? LIMIT 10000`, [guild.id]);
+  for (const t of GUILD_TABLES) data.tables[t] = await selectAll(`SELECT * FROM ${t} WHERE guild_id = ? LIMIT 10000`, [guild.id]);
   return Buffer.from(JSON.stringify(data, redact, 2));
 }
 
@@ -101,14 +100,14 @@ const statModal = (guildId) => new ModalBuilder().setCustomId('owner:x_statgo').
   row(new TextInputBuilder().setCustomId('guild').setLabel('Server ID').setStyle(TextInputStyle.Short).setRequired(true).setValue(String(guildId || '')).setMaxLength(25)),
   row(new TextInputBuilder().setCustomId('user').setLabel('Member ID').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(25)));
 
-function statCheckView(guildId, userId) {
+async function statCheckView(guildId, userId) {
   const db = require('./database');
-  const info = db.streakInfo(userId, guildId);
-  const one = (sql) => db.selectOne(sql, [userId, guildId]) || {};
-  const real = one('SELECT COUNT(*) AS n, MIN(joined_at) AS first, MAX(joined_at) AS last, COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND COALESCE(summary, 0) = 0 AND duration_ms IS NOT NULL');
-  const summaries = one('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND summary = 1');
-  const open = one('SELECT COUNT(*) AS n FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL');
-  const streams = one('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL');
+  const info = await db.streakInfo(userId, guildId);
+  const one = async (sql) => await db.selectOne(sql, [userId, guildId]) || {};
+  const real = await one('SELECT COUNT(*) AS n, MIN(joined_at) AS first, MAX(joined_at) AS last, COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND COALESCE(summary, 0) = 0 AND duration_ms IS NOT NULL');
+  const summaries = await one('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND summary = 1');
+  const open = await one('SELECT COUNT(*) AS n FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL');
+  const streams = await one('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms), 0) AS ms FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL');
   const dur = require('./duration').duration;
   const resets = getGuildConfig(guildId).leaderboard?.yearlyReset;
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Stat check').setDescription(`<@${userId}> in server \`${guildId}\``)
@@ -125,11 +124,11 @@ function statCheckView(guildId, userId) {
   return { embeds: [embed], components: [row(btn('owner:x_stat', 'Check someone else'), btn('owner:x_tools', 'Back'))] };
 }
 
-function healthView() {
+async function healthView() {
   const mean = lag.mean / 1e6, p99 = lag.percentile(99) / 1e6, max = lag.max / 1e6;
   lag.reset();
   const bad = max > 1000 ? 'Long freezes detected, which cause "Unknown interaction" errors' : p99 > 200 ? 'Some slow moments' : 'Responsive';
-  let dbSize = 'n/a'; try { dbSize = `${(fs.statSync(require('./database').DB_PATH).size / 1048576).toFixed(1)} MB`; } catch { /* no file yet */ }
+  const dbSize = `${await require('./database').sizeText()}${require('./database').name() === 'postgres' ? ' (PostgreSQL)' : ''}`;
   const c = require('./diagnostics').getCounters();
   const embed = new EmbedBuilder().setColor(max > 1000 ? RED : p99 > 200 ? 0xFEE75C : GREEN).setTitle('Health')
     .setDescription(`${bad}\n-# Measured since the last time this was opened (or the last restart).`)
@@ -193,13 +192,13 @@ async function handle(interaction, client) {
   if (needsGuild && !guild) { await interaction.reply({ content: 'I am not in that server any more.', flags: ephemeral }); return true; }
 
   switch (action) {
-    case 'x_srv': await interaction.update(serverTools(guild)); return true;
+    case 'x_srv': await interaction.update(await serverTools(guild)); return true;
     case 'x_tools': await interaction.update(toolsView()); return true;
     case 'x_stat': await interaction.showModal(statModal(interaction.guildId)); return true;
     case 'x_statgo': {
       const g = interaction.fields.getTextInputValue('guild').trim(), u = interaction.fields.getTextInputValue('user').trim();
       if (!/^\d{15,25}$/.test(g) || !/^\d{15,25}$/.test(u)) { await interaction.update(toolsView('Those need to be the numeric IDs.')); return true; }
-      await interaction.update(statCheckView(g, u)); return true;
+      await interaction.update(await statCheckView(g, u)); return true;
     }
     case 'x_cmds': await interaction.update(commandsView(client || interaction.client)); return true;
     case 'x_cmdset': {
@@ -209,11 +208,11 @@ async function handle(interaction, client) {
       await interaction.update(commandsView(c, chosen.length ? 'Saved.' : 'Everything is switched on again.')); return true;
     }
     case 'x_save': {
-      require('./database').flush();
+      await require('./database').flush();
       audit({ action: 'Owner: data saved now', actor: by });
       await interaction.update(toolsView('Everything is written to disk.')); return true;
     }
-    case 'x_health': await interaction.update(healthView()); return true;
+    case 'x_health': await interaction.update(await healthView()); return true;
     case 'x_hub': await interaction.update(hubView(client || interaction.client)); return true;
     case 'x_stats': await interaction.update(usageView()); return true;
     case 'x_errors': await interaction.update(errorsView()); return true;
@@ -221,17 +220,17 @@ async function handle(interaction, client) {
       const cur = globalConfig.get().uiOverrides?.[guild.id] || null, next = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length];
       globalConfig.update(s => { s.uiOverrides = s.uiOverrides || {}; if (next) s.uiOverrides[guild.id] = next; else delete s.uiOverrides[guild.id]; });
       audit({ action: 'Owner: server look', actor: by, details: `${guild.name}: ${next || 'server choice'}` });
-      await interaction.update(serverTools(guild, next ? `Look forced to **${LOOK_TEXT[next]}** for this server.` : 'This server chooses its own look again.')); return true;
+      await interaction.update(await serverTools(guild, next ? `Look forced to **${LOOK_TEXT[next]}** for this server.` : 'This server chooses its own look again.')); return true;
     }
     case 'x_lock': {
       const chosen = interaction.values.filter(v => FEATURES.some(f => f[0] === v));
       globalConfig.update(s => { s.serverLocks = s.serverLocks || {}; if (chosen.length) s.serverLocks[guild.id] = chosen; else delete s.serverLocks[guild.id]; });
       audit({ action: 'Owner: server locks', actor: by, details: `${guild.name}: ${chosen.join(', ') || 'none'}` });
-      await interaction.update(serverTools(guild, chosen.length ? 'Saved. Those features are off for this server only.' : 'Nothing is locked for this server.')); return true;
+      await interaction.update(await serverTools(guild, chosen.length ? 'Saved. Those features are off for this server only.' : 'Nothing is locked for this server.')); return true;
     }
     case 'x_export': {
       await interaction.deferReply({ flags: ephemeral });
-      await interaction.editReply({ content: `Everything saved for **${guild.name}**.`, files: [new AttachmentBuilder(exportServer(guild), { name: `${guild.name.replace(/[^\w-]+/g, '_')}-data.json` })] });
+      await interaction.editReply({ content: `Everything saved for **${guild.name}**.`, files: [new AttachmentBuilder(await exportServer(guild), { name: `${guild.name.replace(/[^\w-]+/g, '_')}-data.json` })] });
       audit({ action: 'Owner: exported server data', actor: by, details: guild.name }); return true;
     }
     case 'x_erase': {
@@ -240,7 +239,7 @@ async function handle(interaction, client) {
       components: [row(btn(`owner:x_erase_yes:${guild.id}`, 'Erase it all', ButtonStyle.Danger), btn(`owner:x_srv:${guild.id}`, 'Cancel'))] }); return true;
     }
     case 'x_erase_yes': {
-      require('./retention').purgeGuild(guild.id); deleteGuildConfig(guild.id);
+      await require('./retention').purgeGuild(guild.id); deleteGuildConfig(guild.id);
       globalConfig.update(s => { delete s.serverLocks?.[guild.id]; delete s.uiOverrides?.[guild.id]; });
       audit({ action: 'Owner: erased server data', actor: by, details: guild.name }); log('AUDIT', 'Server data erased by the owner', { guild: guild.name });
       await interaction.update({ embeds: [new EmbedBuilder().setColor(GREEN).setTitle('Erased').setDescription(`Everything saved for **${guild.name}** is gone.`)], components: [] }); return true;

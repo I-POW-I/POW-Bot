@@ -20,19 +20,19 @@ module.exports = {
     const channelId = getLogChannel(guild.id, 'messages');
     if (!channelId) return;
     const L = require('../src/logs');
-    if (!L.enabled(guild.id, 'msgEdit') || L.isIgnored(guild.id, newMessage.channelId)) { store.updateContent(newMessage, newMessage.content || ''); return; }
+    if (!L.enabled(guild.id, 'msgEdit') || L.isIgnored(guild.id, newMessage.channelId)) { await store.updateContent(newMessage, newMessage.content || ''); return; }
 
-    if (L.authorIgnored(guild, newMessage.author?.id, newMessage.member)) { store.remove(newMessage.id); return; }
+    if (L.authorIgnored(guild, newMessage.author?.id, newMessage.member)) { await store.remove(newMessage.id); return; }
 
     // "Before" = the cached old message, or else the copy kept in the database
-    const stored     = store.get(newMessage.id);
+    const stored     = await store.get(newMessage.id);
     const before     = oldMessage.partial ? (stored?.content ?? null) : (oldMessage.content ?? stored?.content ?? null);
     const newContent = newMessage.content || '';
     if (before !== null && before === newContent) { return; }             // link previews etc. — not a real edit
     // Unknown "before": only log if Discord says this really was an edit a moment ago (not a link preview)
-    if (before === null && !(newMessage.editedTimestamp && Date.now() - newMessage.editedTimestamp < 15_000)) { store.updateContent(newMessage, newContent); return; }
+    if (before === null && !(newMessage.editedTimestamp && Date.now() - newMessage.editedTimestamp < 15_000)) { await store.updateContent(newMessage, newContent); return; }
 
-    store.updateContent(newMessage, newContent);
+    await store.updateContent(newMessage, newContent);
 
     let logChannel;
     try {

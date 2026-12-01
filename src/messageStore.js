@@ -56,54 +56,56 @@ function describe(message) {
 const attachmentsOf = (message) => [...(message.attachments?.values?.() || [])].map(a => ({ name: a.name, url: a.url, type: a.contentType || null, size: a.size || 0 }));
 
 /** Remember a new message (no-op unless this server logs messages). */
-function record(message) {
+async function record(message) {
   if (!shouldStore(message)) return false;
   const attachments = attachmentsOf(message);
   const content = String(message.content || (message.author.bot ? describe(message) : '')).slice(0, MAX_CONTENT);
   if (!content && !attachments.length) return false;
-  run('INSERT OR REPLACE INTO message_store (id, guild_id, channel_id, author_id, author_tag, content, attachments, created_at, edited_at, author_bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)',
+  await run(`INSERT INTO message_store (id, guild_id, channel_id, author_id, author_tag, content, attachments, created_at, edited_at, author_bot) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+       ON CONFLICT(id) DO UPDATE SET guild_id = excluded.guild_id, channel_id = excluded.channel_id, author_id = excluded.author_id, author_tag = excluded.author_tag,
+         content = excluded.content, attachments = excluded.attachments, created_at = excluded.created_at, edited_at = NULL, author_bot = excluded.author_bot`,
     [message.id, message.guild.id, message.channelId, message.author.id, message.author.tag, content, attachments.length ? JSON.stringify(attachments) : null, message.createdTimestamp || Date.now(), message.author.bot ? 1 : 0]);
   return true;
 }
 
-function get(id) {
-  const row = selectOne('SELECT * FROM message_store WHERE id = ?', [String(id)]);
+async function get(id) {
+  const row = await selectOne('SELECT * FROM message_store WHERE id = ?', [String(id)]);
   if (!row) return null;
   let attachments = []; try { attachments = JSON.parse(row.attachments || '[]'); } catch { /* ignore */ }
   return { ...row, attachments };
 }
 
 /** Save an edit; returns the text it replaced (or null if the message wasn't stored). */
-function updateContent(message, newContent) {
-  const row = get(message.id);
-  if (!row) { record(message); return null; }
-  run('UPDATE message_store SET content = ?, edited_at = ? WHERE id = ?', [String(newContent || '').slice(0, MAX_CONTENT), Date.now(), String(message.id)]);
+async function updateContent(message, newContent) {
+  const row = await get(message.id);
+  if (!row) { await record(message); return null; }
+  await run('UPDATE message_store SET content = ?, edited_at = ? WHERE id = ?', [String(newContent || '').slice(0, MAX_CONTENT), Date.now(), String(message.id)]);
   return row.content;
 }
 
-function remove(id) { run('DELETE FROM message_store WHERE id = ?', [String(id)]); }
+async function remove(id) { await run('DELETE FROM message_store WHERE id = ?', [String(id)]); }
 /** Forget stored bot messages (when the server switches bot logging off). */
-function purgeBots(guildId) { run('DELETE FROM message_store WHERE guild_id = ? AND author_bot = 1 AND author_id != ?', [String(guildId), String(require('./client').user?.id || '')]); }
+async function purgeBots(guildId) { await run('DELETE FROM message_store WHERE guild_id = ? AND author_bot = 1 AND author_id != ?', [String(guildId), String(require('./client').user?.id || '')]); }
 /** Forget stored messages from chosen people (when they are added to the ignore list). */
-function purgeUsers(guildId, userIds) { for (const id of userIds) run('DELETE FROM message_store WHERE guild_id = ? AND author_id = ?', [String(guildId), String(id)]); }
-function purgeGuild(guildId) { run('DELETE FROM message_store WHERE guild_id = ?', [String(guildId)]); }
+async function purgeUsers(guildId, userIds) { for (const id of userIds) await run('DELETE FROM message_store WHERE guild_id = ? AND author_id = ?', [String(guildId), String(id)]); }
+async function purgeGuild(guildId) { await run('DELETE FROM message_store WHERE guild_id = ?', [String(guildId)]); }
 
 /** Delete anything past retention, and trim to the row cap. */
-function purgeOld() {
-  run('DELETE FROM message_store WHERE created_at < ?', [Date.now() - RETENTION_MS]);
-  const over = (selectOne('SELECT COUNT(*) AS n FROM message_store')?.n || 0) - MAX_ROWS;
-  if (over > 0) run('DELETE FROM message_store WHERE id IN (SELECT id FROM message_store ORDER BY created_at ASC LIMIT ?)', [over]);
+async function purgeOld() {
+  await run('DELETE FROM message_store WHERE created_at < ?', [Date.now() - RETENTION_MS]);
+  const over = ((await selectOne('SELECT COUNT(*) AS n FROM message_store'))?.n || 0) - MAX_ROWS;
+  if (over > 0) await run('DELETE FROM message_store WHERE id IN (SELECT id FROM message_store ORDER BY created_at ASC LIMIT ?)', [over]);
 }
 
 let timer = null;
-function start() {
+async function start() {
   if (timer) return;
-  purgeOld();
+  await purgeOld();
   timer = setInterval(purgeOld, 3600_000);
   timer.unref?.();
 }
 function stop() { clearInterval(timer); timer = null; }
 
-const count = (guildId) => selectOne('SELECT COUNT(*) AS n FROM message_store' + (guildId ? ' WHERE guild_id = ?' : ''), guildId ? [guildId] : [])?.n || 0;
+const count = async (guildId) => (await selectOne('SELECT COUNT(*) AS n FROM message_store' + (guildId ? ' WHERE guild_id = ?' : ''), guildId ? [guildId] : []))?.n || 0;
 
 module.exports = { botLoggingOn, wantsBot, isLogChannel, describe, purgeBots, purgeUsers, record, get, updateContent, remove, purgeGuild, purgeOld, start, stop, count, shouldStore, RETENTION_MS };

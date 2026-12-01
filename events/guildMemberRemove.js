@@ -26,7 +26,7 @@ module.exports = {
     const kick      = await getKicker(guild, member.id);
 
     // Keep the member history up to date (feeds /members and the verification log)
-    try { require('../src/verification').onMemberLeave(member); }
+    try { await require('../src/verification').onMemberLeave(member); }
     catch (err) { log('WARN', 'Could not record member leave', { guild: guild.name, err }); }
 
     // ── 1. Leave post (see src/welcome.js) ────────────────────────────────────

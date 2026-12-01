@@ -99,7 +99,7 @@ async function requestRestart({ reason, by, auto = false, client = null }) {
 
   audit({ action: auto ? 'Automatic restart' : 'Restart requested', actor: by, details: reason });
 
-  try { require('./database').flush(); } catch (_) {}
+  try { await require('./database').flush(); } catch (_) {}
 
   try {
     await discloud.restart();

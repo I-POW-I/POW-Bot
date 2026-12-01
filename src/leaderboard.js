@@ -88,8 +88,8 @@ const afkOf = (guild) => guild.afkChannelId || '';
  * Time each member spent in a call completely alone, in the sessions that started since `since`: the stretches where nobody
  * else was in the channel. Worked out from the session start and end times, channel by channel.
  */
-function aloneByUser(guild, since, now = Date.now()) {
-  const rows = selectAll(
+async function aloneByUser(guild, since, now = Date.now()) {
+  const rows = await selectAll(
     'SELECT user_id, channel_id, joined_at, COALESCE(left_at, ?) AS end_at FROM vc_sessions WHERE guild_id = ? AND channel_id != ? AND joined_at >= ?',
     [now, guild.id, afkOf(guild), since]);
   const byChannel = new Map();
@@ -111,30 +111,30 @@ function aloneByUser(guild, since, now = Date.now()) {
 }
 
 /** Voice time per member, highest first. Sessions still running count up to now. With "ignore time alone" on, time spent alone in a call is not counted. */
-function totals(guild, period = 'all', limit = SCAN) {
+async function totals(guild, period = 'all', limit = SCAN) {
   const now = Date.now(), since = PERIODS[period]?.ms ? now - PERIODS[period].ms : 0;
   const ignoreAlone = settings(guild.id).ignoreAlone;
-  const rows = selectAll(
+  const rows = await selectAll(
     `SELECT user_id, SUM(COALESCE(duration_ms, ? - joined_at)) AS ms FROM vc_sessions WHERE guild_id = ? AND channel_id != ? AND joined_at >= ? GROUP BY user_id ORDER BY ms DESC${ignoreAlone ? '' : ' LIMIT ?'}`,
     ignoreAlone ? [now, guild.id, afkOf(guild), since] : [now, guild.id, afkOf(guild), since, limit]);
   if (!ignoreAlone) return rows;
-  const alone = aloneByUser(guild, since, now);
+  const alone = await aloneByUser(guild, since, now);
   return rows.map(r => ({ ...r, ms: Math.max(0, Number(r.ms) - (alone.get(r.user_id) || 0)) })).filter(r => r.ms > 0).sort((a, b) => b.ms - a.ms).slice(0, limit);
 }
 
-function totalFor(guild, userId, period = 'all') {
+async function totalFor(guild, userId, period = 'all') {
   const now = Date.now(), since = PERIODS[period]?.ms ? now - PERIODS[period].ms : 0;
-  const row = selectOne(
+  const row = await selectOne(
     'SELECT SUM(COALESCE(duration_ms, ? - joined_at)) AS ms FROM vc_sessions WHERE guild_id = ? AND user_id = ? AND channel_id != ? AND joined_at >= ?',
     [now, guild.id, userId, afkOf(guild), since]);
   const ms = Number(row?.ms || 0);
-  return settings(guild.id).ignoreAlone ? Math.max(0, ms - (aloneByUser(guild, since, now).get(userId) || 0)) : ms;
+  return settings(guild.id).ignoreAlone ? Math.max(0, ms - ((await aloneByUser(guild, since, now)).get(userId) || 0)) : ms;
 }
 
 
 /** The ranking, limited to people still in the server (and not bots). */
 async function board(guild, period) {
-  const rows = totals(guild, period);
+  const rows = await totals(guild, period);
   if (!rows.length) return [];
   let present;
   try { present = await guild.members.fetch({ user: rows.map(r => r.user_id), limit: SCAN }); }
@@ -153,7 +153,7 @@ async function view(guild, period = 'all', viewerId = null) {
     .setFooter({ text: `${PERIODS[period].label} · the AFK channel is not counted` });
   if (viewerId) {
     const at = ranking.findIndex(r => r.id === viewerId);
-    embed.addFields({ name: 'Your position', value: at >= 0 ? `#${at + 1} · ${duration(ranking[at].ms)}` : totalFor(guild, viewerId, period) > 0 ? `Outside the top ${SCAN} · ${duration(totalFor(guild, viewerId, period))}` : 'No voice time in this period', inline: false });
+    embed.addFields({ name: 'Your position', value: at >= 0 ? `#${at + 1} · ${duration(ranking[at].ms)}` : await totalFor(guild, viewerId, period) > 0 ? `Outside the top ${SCAN} · ${duration(await totalFor(guild, viewerId, period))}` : 'No voice time in this period', inline: false });
   }
   const select = new StringSelectMenuBuilder().setCustomId('lb:period').setPlaceholder('Time period')
     .addOptions(Object.entries(PERIODS).map(([value, p]) => ({ label: p.label, value, default: value === period })));
@@ -250,7 +250,7 @@ function roleProblems(guild, s = settings(guild.id)) {
 /** Give a member the role for the highest tier they have reached (and take away lower ones). */
 async function syncMember(guild, member, s = settings(guild.id)) {
   if (!s.rewards || !s.tiers.length || !member || member.user.bot || !canManageRoles(guild)) return false;
-  const hours = totalFor(guild, member.id) / HOUR;
+  const hours = await totalFor(guild, member.id) / HOUR;
   const target = sortTiers(s.tiers).filter(t => t.roleId && hours >= t.hours).pop() || null;
   const usable = (id) => { const r = guild.roles.cache.get(id); return r && r.editable; };
   const add = target && !member.roles.cache.has(target.roleId) && usable(target.roleId) ? [target.roleId] : [];
@@ -270,7 +270,7 @@ async function syncAll(guild) {
   const s = settings(guild.id);
   if (!s.rewards || !s.tiers.length) return { checked: 0, changed: 0 };
   const min = Math.min(...s.tiers.map(t => t.hours)) * HOUR;
-  const rows = totals(guild, 'all', 500).filter(r => Number(r.ms) >= min);
+  const rows = (await totals(guild, 'all', 500)).filter(r => Number(r.ms) >= min);
   let changed = 0;
   for (const r of rows) {
     const member = await guild.members.fetch(r.user_id).catch(() => null);

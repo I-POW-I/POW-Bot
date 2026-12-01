@@ -66,12 +66,15 @@ function makeZip(files, when = new Date()) {
 const collect = (dir) => walk(dir).map(f => ({ name: f.rel, data: fs.readFileSync(f.full) }));
 
 /** The backup as a buffer. Falls back to the data folder alone when the whole thing is too big. */
-function build() {
-  try { flush(); } catch { /* the database is saved again below if needed */ }
-  let files = collect(ROOT), scope = 'the whole application';
+async function build() {
+  try { await flush(); } catch { /* the database is saved again below if needed */ }
+  // On PostgreSQL the files in data/ are out of date: leave them out and add a full export of the database and the live settings instead
+  const pg = await require('./dbMigrate').backupFiles().catch(() => null);
+  const prep = (list) => pg ? [...list.filter(f => !pg.skip.has(f.name)), ...pg.files] : list;
+  let files = prep(collect(ROOT)), scope = pg ? 'the whole application and a full export of the PostgreSQL database' : 'the whole application';
   let zip = makeZip(files);
   if (zip.length > LIMIT) {
-    files = collect(path.join(ROOT, 'data')); scope = 'the data folder only (the full backup was over Discord\'s upload limit)';
+    files = prep(collect(path.join(ROOT, 'data'))); scope = pg ? 'the data folder and the PostgreSQL export only (the full backup was over Discord\'s upload limit)' : 'the data folder only (the full backup was over Discord\'s upload limit)';
     zip = makeZip(files);
   }
   return { zip, scope, count: files.length };
@@ -84,7 +87,7 @@ async function run(client) {
   const owners = ownerIds();
   if (!owners.length) return { ok: false, error: 'No owner is set (OWNER_IDS).' };
   try {
-    const { zip, scope, count } = build();
+    const { zip, scope, count } = await build();
     if (zip.length > LIMIT) throw new Error(`Even the data folder is ${(zip.length / 1048576).toFixed(1)} MB, over Discord's upload limit.`);
     let delivered = 0;
     for (const id of owners) {

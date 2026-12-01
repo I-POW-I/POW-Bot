@@ -33,20 +33,20 @@ const chartCard = (colour, name) => new EmbedBuilder().setColor(colour).setImage
 
 // ── Wrapped: the numbers ──────────────────────────────────────────────────────
 
-function voiceRows(guildId, userId, from, to, afk) {
-  return selectAll(
+async function voiceRows(guildId, userId, from, to, afk) {
+  return await selectAll(
     `SELECT user_id, channel_id, channel_name, joined_at, duration_ms FROM vc_sessions
      WHERE guild_id = ? ${userId ? 'AND user_id = ?' : ''} AND COALESCE(summary, 0) = 0 AND duration_ms IS NOT NULL
        AND joined_at >= ? AND joined_at < ? AND channel_id != ?`,
     [guildId, ...(userId ? [userId] : []), from, to, afk]);
 }
-function streamRows(guildId, userId, from, to) {
-  return selectAll(
+async function streamRows(guildId, userId, from, to) {
+  return await selectAll(
     `SELECT user_id, duration_ms FROM stream_sessions WHERE guild_id = ? ${userId ? 'AND user_id = ?' : ''} AND duration_ms IS NOT NULL AND joined_at >= ? AND joined_at < ?`,
     [guildId, ...(userId ? [userId] : []), from, to]);
 }
-function activityRows(guildId, userId, year) {
-  return selectAll(
+async function activityRows(guildId, userId, year) {
+  return await selectAll(
     `SELECT user_id, day, hour, channel_id, messages, reactions FROM activity
      WHERE guild_id = ? ${userId ? 'AND user_id = ?' : ''} AND day >= ? AND day < ?`,
     [guildId, ...(userId ? [userId] : []), `${year}-01-01`, `${year + 1}-01-01`]);
@@ -116,14 +116,14 @@ function persona(s) {
 }
 
 /** The person you spent the most time in the same voice channel as, this year. */
-function mostTimeWith(guild, userId, from, to) {
+async function mostTimeWith(guild, userId, from, to) {
   const now = Date.now();
-  const rows = selectAll(
+  const rows = await selectAll(
     `WITH a AS (SELECT channel_id, joined_at AS s, joined_at + COALESCE(duration_ms, ? - joined_at) AS e FROM vc_sessions
                 WHERE guild_id = ? AND user_id = ? AND COALESCE(summary, 0) = 0 AND joined_at >= ? AND joined_at < ? AND channel_id != ?),
           b AS (SELECT user_id, channel_id, joined_at AS s, joined_at + COALESCE(duration_ms, ? - joined_at) AS e FROM vc_sessions
                 WHERE guild_id = ? AND user_id != ? AND COALESCE(summary, 0) = 0 AND joined_at < ? AND channel_id != ?)
-     SELECT b.user_id AS user_id, SUM(MAX(0, MIN(a.e, b.e) - MAX(a.s, b.s))) AS ms FROM a JOIN b ON a.channel_id = b.channel_id AND b.s < a.e AND b.e > a.s
+     SELECT b.user_id AS user_id, SUM((CASE WHEN a.e < b.e THEN a.e ELSE b.e END) - (CASE WHEN a.s > b.s THEN a.s ELSE b.s END)) AS ms FROM a JOIN b ON a.channel_id = b.channel_id AND b.s < a.e AND b.e > a.s
      GROUP BY b.user_id ORDER BY ms DESC LIMIT 8`,
     [now, guild.id, userId, from, to, afkOf(guild), now, guild.id, userId, to, afkOf(guild)]);
   for (const r of rows) { const m = guild.members.cache.get(r.user_id); if (m && !m.user.bot && r.ms > 0) return { id: r.user_id, ms: Number(r.ms) }; }
@@ -144,7 +144,7 @@ async function memberWrapped(guild, member, year = new Date().getUTCFullYear()) 
   const from = Date.UTC(year, 0, 1), to = Date.UTC(year + 1, 0, 1);
   const counting = activity.settings(guild.id).countingSince != null;
   const zone = tz.zoneOf(guild.id), clock = tz.clockOf(guild.id);
-  const s = summarise(voiceRows(guild.id, member.id, from, to, afkOf(guild)), counting ? activityRows(guild.id, member.id, year) : [], year, zone);
+  const s = summarise(await voiceRows(guild.id, member.id, from, to, afkOf(guild)), counting ? await activityRows(guild.id, member.id, year) : [], year, zone);
   const embed = new EmbedBuilder().setColor(GOLD).setAuthor({ name: `${guild.name} · ${year}` }).setTitle('My Server Time Wrapped');
   if (!s.daysActive && !s.voiceMs) {
     return { embeds: [embed.setDescription(`Nothing to show yet for ${year}. Spend some time in voice${counting ? ' or chat' : ''} and check back.`)], files: [] };
@@ -156,12 +156,12 @@ async function memberWrapped(guild, member, year = new Date().getUTCFullYear()) 
   if (s.favVoice) fields.push({ name: 'Top voice channel', value: s.favVoice.name, inline: true });
   fields.push({ name: 'Longest streak', value: s.streak > 1 ? `${plural(s.streak, 'day')}\n${dayRange(s.streakFrom, s.streakTo)}` : plural(s.streak, 'day'), inline: true });
   if (s.busiestDay) fields.push({ name: 'Busiest day', value: `${shortDate(s.busiestDay.day)}${s.busiestDay.voiceMs > 0 ? `\n${duration(s.busiestDay.voiceMs)} in voice` : ''}`, inline: true });
-  const streams = streamRows(guild.id, member.id, from, to), streamMs = streams.reduce((a, r) => a + Number(r.duration_ms), 0);
+  const streams = await streamRows(guild.id, member.id, from, to), streamMs = streams.reduce((a, r) => a + Number(r.duration_ms), 0);
   if (streamMs > 0) fields.push({ name: 'Time streaming', value: `${duration(streamMs)}\n${plural(streams.length, 'stream')}`, inline: true });
   if (s.topHour != null) fields.push({ name: 'Most active hour', value: hourText(s.topHour, clock), inline: true });
   fields.push({ name: 'Days active', value: num(s.daysActive), inline: true });
   if (s.first) fields.push({ name: 'First message', value: `${shortDate(s.first.day)} in ${channelText(guild, s.first.channelId)}`, inline: true });
-  const mw = mostTimeWith(guild, member.id, from, to);
+  const mw = await mostTimeWith(guild, member.id, from, to);
   if (mw) fields.push({ name: 'Most time with', value: `<@${mw.id}>\n${duration(mw.ms)} together`, inline: true });
 
   const note = countedNote(guild);
@@ -174,7 +174,7 @@ async function memberWrapped(guild, member, year = new Date().getUTCFullYear()) 
 async function serverWrapped(guild, year = new Date().getUTCFullYear()) {
   const from = Date.UTC(year, 0, 1), to = Date.UTC(year + 1, 0, 1);
   const counting = activity.settings(guild.id).countingSince != null;
-  const voice = voiceRows(guild.id, null, from, to, afkOf(guild)), act = counting ? activityRows(guild.id, null, year) : [];
+  const voice = await voiceRows(guild.id, null, from, to, afkOf(guild)), act = counting ? await activityRows(guild.id, null, year) : [];
   const zone = tz.zoneOf(guild.id), clock = tz.clockOf(guild.id);
   const s = summarise(voice, act, year, zone);
   const embed = new EmbedBuilder().setColor(GOLD).setAuthor({ name: `${guild.name} · ${year}` }).setTitle('Server Wrapped');
@@ -195,7 +195,7 @@ async function serverWrapped(guild, year = new Date().getUTCFullYear()) {
   if (s.busiestDay) fields.push({ name: 'Busiest day', value: shortDate(s.busiestDay.day), inline: true });
   if (busiestMonth?.v > 0) fields.push({ name: 'Busiest month', value: MONTHS[busiestMonth.i], inline: true });
   if (s.topHour != null) fields.push({ name: 'Busiest hour', value: hourText(s.topHour, clock), inline: true });
-  const topStream = sumBy(streamRows(guild.id, null, from, to), 'user_id', 'duration_ms').filter(([id, ms]) => present(id) && ms > 0).slice(0, 3);
+  const topStream = sumBy(await streamRows(guild.id, null, from, to), 'user_id', 'duration_ms').filter(([id, ms]) => present(id) && ms > 0).slice(0, 3);
   if (topStream.length) fields.push({ name: 'Most time streaming', value: topStream.map(([id, ms], i) => `${medals[i]} <@${id}>\n${duration(ms)}`).join('\n'), inline: true });
   if (topVoice.length) fields.push({ name: 'Most time in voice', value: topVoice.map(([id, ms], i) => `${medals[i]} <@${id}>\n${duration(ms)}`).join('\n'), inline: true });
   if (topChat.length) fields.push({ name: 'Most messages', value: topChat.map(([id, n], i) => `${medals[i]} <@${id}>\n${plural(n, 'message')}`).join('\n'), inline: true });
@@ -211,9 +211,9 @@ const wrappedButtons = () => [new ActionRowBuilder().addComponents(new ButtonBui
 // ── Busy times ────────────────────────────────────────────────────────────────
 
 /** Minutes of voice per UTC day and hour over the last `days` days, from the voice sessions. */
-function hourlyMinutes(guild, days = 28, now = Date.now(), zone = 'UTC') {
+async function hourlyMinutes(guild, days = 28, now = Date.now(), zone = 'UTC') {
   const from = now - days * DAY;
-  const sessions = selectAll(
+  const sessions = await selectAll(
     `SELECT joined_at, duration_ms FROM vc_sessions WHERE guild_id = ? AND COALESCE(summary, 0) = 0 AND channel_id != ?
        AND joined_at + COALESCE(duration_ms, ? - joined_at) > ? AND joined_at < ?`, [guild.id, afkOf(guild), now, from, now]);
   const by = new Map();
@@ -243,7 +243,7 @@ function usualBusy(by, now = Date.now(), zone = 'UTC') {
 
 async function busyTimes(guild, now = Date.now()) {
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: guild.name }).setTitle('Busy times');
-  const zone = tz.zoneOf(guild.id), clock = tz.clockOf(guild.id), by = hourlyMinutes(guild, 28, now, zone);
+  const zone = tz.zoneOf(guild.id), clock = tz.clockOf(guild.id), by = await hourlyMinutes(guild, 28, now, zone);
   const total = [...by.values()].reduce((a, d) => a + d.reduce((x, y) => x + y, 0), 0);
   const nowIn = [...guild.voiceStates.cache.values()].filter(v => v.channelId && v.channelId !== afkOf(guild) && v.member && !v.member.user.bot).length;
   if (total < 120) return { embeds: [embed.setDescription(`Right now **${people(nowIn)}** in voice.\n\nNot enough voice history yet to show what is usual. Check back after a few days.`)], files: [] };
@@ -273,7 +273,7 @@ async function busyTimes(guild, now = Date.now()) {
 
 async function weeklyRecap(guild, viewerId = null, now = Date.now()) {
   const from = now - 7 * DAY;
-  const sessions = selectAll(
+  const sessions = await selectAll(
     `SELECT user_id, joined_at, COALESCE(duration_ms, ? - joined_at) AS ms FROM vc_sessions
      WHERE guild_id = ? AND COALESCE(summary, 0) = 0 AND channel_id != ? AND joined_at >= ?`, [now, guild.id, afkOf(guild), from]);
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: guild.name }).setTitle('Weekly recap').setFooter({ text: 'The last 7 days' });
@@ -301,7 +301,7 @@ async function weeklyRecap(guild, viewerId = null, now = Date.now()) {
   ];
   if (activity.counting(guild.id)) {
     const since = new Date(from).toISOString().slice(0, 10);
-    const act = selectAll('SELECT user_id, SUM(messages) AS n FROM activity WHERE guild_id = ? AND day >= ? GROUP BY user_id ORDER BY n DESC LIMIT 10', [guild.id, since]).filter(r => present(r.user_id) && r.n > 0);
+    const act = (await selectAll('SELECT user_id, SUM(messages) AS n FROM activity WHERE guild_id = ? AND day >= ? GROUP BY user_id ORDER BY n DESC LIMIT 10', [guild.id, since])).filter(r => present(r.user_id) && r.n > 0);
     if (act.length) {
       fields.push({ name: 'Messages', value: num(act.reduce((a, r) => a + Number(r.n), 0)), inline: true });
       fields.push({ name: 'Top chatter', value: `<@${act[0].user_id}>`, inline: true });

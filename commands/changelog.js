@@ -8,6 +8,6 @@ module.exports = {
     .setContexts(InteractionContextType.Guild),
 
   async execute(interaction) {
-    await interaction.reply({ ...changelogView(), flags: [MessageFlags.Ephemeral] });
+    await interaction.reply({ ...await changelogView(), flags: [MessageFlags.Ephemeral] });
   },
 };

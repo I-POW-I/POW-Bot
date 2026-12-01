@@ -6,8 +6,8 @@ const { log } = require('../src/logger');
 const BLUE = 0x5865F2, RED = 0xED4245;
 const n = (v) => v.toLocaleString('en-GB');
 
-function viewHome(userId) {
-  const d = retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts);
+async function viewHome(userId) {
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -41,7 +41,7 @@ module.exports = {
     .setContexts(InteractionContextType.Guild, InteractionContextType.BotDM),
 
   async execute(interaction) {
-    return interaction.reply({ ...viewHome(interaction.user.id), flags: [MessageFlags.Ephemeral] });
+    return interaction.reply({ ...await viewHome(interaction.user.id), flags: [MessageFlags.Ephemeral] });
   },
 
   /** Buttons on the /privacy screen. Returns true when handled. */
@@ -49,11 +49,11 @@ module.exports = {
     if (!interaction.isButton() || !interaction.customId.startsWith('privacy:')) return false;
     const action = interaction.customId.split(':')[1];
     if (action === 'ask') { await interaction.update(viewConfirm()); return true; }
-    if (action === 'cancel') { await interaction.update(viewHome(interaction.user.id)); return true; }
+    if (action === 'cancel') { await interaction.update(await viewHome(interaction.user.id)); return true; }
     if (action === 'confirm') {
-      retention.forgetUser(interaction.user.id);
+      await retention.forgetUser(interaction.user.id);
       log('INFO', 'A member deleted their stored data', { user: interaction.user.id });
-      await interaction.update({ ...viewHome(interaction.user.id), content: 'Your data has been deleted.' });
+      await interaction.update({ ...await viewHome(interaction.user.id), content: 'Your data has been deleted.' });
       return true;
     }
     return false;

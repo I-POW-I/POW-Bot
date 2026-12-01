@@ -9,6 +9,6 @@ module.exports = {
     .setContexts(InteractionContextType.Guild),
 
   async execute(interaction) {
-    return interaction.reply({ ...viewHome(interaction.guild), flags: [MessageFlags.Ephemeral] });
+    return interaction.reply({ ...await viewHome(interaction.guild), flags: [MessageFlags.Ephemeral] });
   },
 };

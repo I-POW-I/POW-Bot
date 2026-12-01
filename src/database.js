@@ -1,263 +1,148 @@
 /**
- * SQLite database using sql.js — pure JavaScript, no native compilation needed.
- * DB file: data/pow-bot.db
+ * The bot's database, as one set of async functions that work on either storage:
  *
- * Tables:
- *   vc_sessions            — VC time tracking per user
- *   streamer_subscriptions — streamer live notification config
+ *   SQLite (sql.js)  the original file, data/pow-bot.db. Used until the owner switches, and as the test backend.
+ *   PostgreSQL       the managed database on Discloud (DATABASE_URL, private network). Used once /owner > Database has moved the data.
+ *
+ * Which one runs is decided at startup (see chooseMode). Every function here returns a promise: use `await`.
+ * A failed query is logged and returns null / [] instead of throwing, as it always has, so one bad query never takes a command down.
+ *
+ * Tables are defined in src/db/schema.js.
  */
 
 const path    = require('path');
 const fs      = require('fs');
 const { log } = require('./logger');
 const { duration } = require('./duration');
+const dialect = require('./db/dialect');
+const schema  = require('./db/schema');
+const { withLock } = require('./db/lock');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const DB_PATH  = path.join(DATA_DIR, 'pow-bot.db');
+const MARKER   = path.join(DATA_DIR, 'use-postgres');   // written when the owner switches to PostgreSQL, removed if they switch back
 
-let db = null;
+let backend = null;       // the backend the bot is using right now
+let starting = null;
+
+const switched = () => fs.existsSync(MARKER);
+
+/** Which storage to use: PostgreSQL only if DATABASE_URL is set AND the owner has switched to it; the tests can ask for PGlite. */
+function chooseMode() {
+  if (process.env.POW_TEST_PG) return 'test-postgres';
+  if (process.env.DATABASE_URL && switched()) return 'postgres';
+  return 'sqlite';
+}
+
+async function openTestPostgres() {
+  const { PGlite, types } = require(process.env.POW_TEST_PG);        // path to a PGlite install; tests only
+  const lite = new PGlite({ parsers: { [types.NUMERIC]: Number } });   // sums come back as numbers, as with the real driver
+  const client = { query: async (text, values) => { const r = await lite.query(text, values); return { rows: r.rows.map(row => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, typeof v === 'bigint' ? Number(v) : v]))), rowCount: r.affectedRows ?? r.rows.length }; }, end: async () => lite.close() };
+  return require('./db/pgBackend').create({ client });
+}
+
+let testPostgres = null;
+/** Tests only: stand in a ready-made client (PGlite) for the real server, for the migration. */
+function useTestPostgres(client) { testPostgres = client; }
+
+/** A second, separate connection to PostgreSQL (for the migration while the bot is still running on SQLite). */
+function openPostgres() {
+  return require('./db/pgBackend').create(testPostgres ? { client: testPostgres } : { url: process.env.DATABASE_URL });
+}
 
 async function init() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
+  if (backend) return backend.name;
+  if (starting) return starting;
+  starting = (async () => {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const mode = chooseMode();
+    try {
+      let b;
+      if (mode === 'sqlite') b = require('./db/sqliteBackend').create(DB_PATH);
+      else if (mode === 'test-postgres') b = await openTestPostgres();
+      else b = openPostgres();
 
-  try {
-    const initSqlJs = require('sql.js');
-    const SQL       = await initSqlJs();
-
-    db = fs.existsSync(DB_PATH)
-      ? new SQL.Database(fs.readFileSync(DB_PATH))
-      : new SQL.Database();
-
-    db.run(`
-      CREATE TABLE IF NOT EXISTS vc_sessions (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id      TEXT    NOT NULL,
-        guild_id     TEXT    NOT NULL,
-        channel_id   TEXT    NOT NULL,
-        channel_name TEXT    NOT NULL,
-        joined_at    INTEGER NOT NULL,
-        left_at      INTEGER,
-        duration_ms  INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_guild ON vc_sessions (user_id, guild_id);
-      CREATE INDEX IF NOT EXISTS idx_guild      ON vc_sessions (guild_id);
-      CREATE INDEX IF NOT EXISTS idx_joined     ON vc_sessions (joined_at);
-
-      CREATE TABLE IF NOT EXISTS stream_sessions (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id      TEXT    NOT NULL,
-        guild_id     TEXT    NOT NULL,
-        joined_at    INTEGER NOT NULL,
-        left_at      INTEGER,
-        duration_ms  INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_stream_user_guild ON stream_sessions (user_id, guild_id);
-
-      CREATE TABLE IF NOT EXISTS announcements (
-        id        INTEGER PRIMARY KEY AUTOINCREMENT,
-        style     TEXT    NOT NULL,
-        title     TEXT    NOT NULL,
-        payload   TEXT    NOT NULL,
-        sent_at   INTEGER NOT NULL,
-        sent_by   TEXT,
-        servers   INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE INDEX IF NOT EXISTS idx_announcements_sent ON announcements (sent_at);
-
-      CREATE TABLE IF NOT EXISTS mod_cases (
-        id          INTEGER PRIMARY KEY AUTOINCREMENT,
-        guild_id    TEXT    NOT NULL,
-        number      INTEGER NOT NULL,
-        user_id     TEXT    NOT NULL,
-        user_tag    TEXT,
-        mod_id      TEXT,
-        mod_tag     TEXT,
-        action      TEXT    NOT NULL,
-        reason      TEXT,
-        duration_ms INTEGER,
-        created_at  INTEGER NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_cases_number ON mod_cases (guild_id, number);
-      CREATE INDEX IF NOT EXISTS idx_mod_cases_user ON mod_cases (guild_id, user_id);
-
-      CREATE TABLE IF NOT EXISTS member_events (
-        id        INTEGER PRIMARY KEY AUTOINCREMENT,
-        guild_id  TEXT    NOT NULL,
-        user_id   TEXT    NOT NULL,
-        event     TEXT    NOT NULL,
-        at        INTEGER NOT NULL,
-        data      TEXT
-      );
-      CREATE INDEX IF NOT EXISTS idx_member_events_guild ON member_events (guild_id, at);
-      CREATE INDEX IF NOT EXISTS idx_member_events_user  ON member_events (guild_id, user_id);
-
-      CREATE TABLE IF NOT EXISTS message_store (
-        id           TEXT PRIMARY KEY,
-        guild_id     TEXT    NOT NULL,
-        channel_id   TEXT    NOT NULL,
-        author_id    TEXT    NOT NULL,
-        author_tag   TEXT,
-        content      TEXT,
-        attachments  TEXT,
-        created_at   INTEGER NOT NULL,
-        edited_at    INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_message_store_created ON message_store (created_at);
-      CREATE INDEX IF NOT EXISTS idx_message_store_guild   ON message_store (guild_id);
-
-      CREATE TABLE IF NOT EXISTS streamer_subscriptions (
-        id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-        guild_id            TEXT    NOT NULL,
-        platform            TEXT    NOT NULL,
-        username            TEXT    NOT NULL,
-        display_name        TEXT,
-        discord_channel_id  TEXT    NOT NULL,
-        role_id             TEXT,
-        is_live             INTEGER DEFAULT 0,
-        last_message_id     TEXT,
-        last_went_live      INTEGER,
-        last_stream_title   TEXT,
-        last_updated_at     INTEGER,
-        UNIQUE(guild_id, platform, username)
-      );
-      CREATE INDEX IF NOT EXISTS idx_sub_platform ON streamer_subscriptions (platform);
-      CREATE INDEX IF NOT EXISTS idx_sub_guild    ON streamer_subscriptions (guild_id);
-
-      CREATE TABLE IF NOT EXISTS game_subscriptions (
-        id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        guild_id     TEXT    NOT NULL,
-        app_id       TEXT    NOT NULL,
-        game_name    TEXT,
-        channel_id   TEXT    NOT NULL,
-        role_id      TEXT,
-        last_post_id TEXT,
-        color        INTEGER,
-        UNIQUE(guild_id, app_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_game_guild ON game_subscriptions (guild_id);
-
-      -- Counts only, never text: how many messages and reactions a member sent per day, hour (UTC) and channel.
-      -- Only filled in servers that switched on counting in /setup > Wrapped.
-      CREATE TABLE IF NOT EXISTS activity (
-        guild_id   TEXT    NOT NULL,
-        user_id    TEXT    NOT NULL,
-        day        TEXT    NOT NULL,
-        hour       INTEGER NOT NULL,
-        channel_id TEXT    NOT NULL,
-        messages   INTEGER NOT NULL DEFAULT 0,
-        reactions  INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (guild_id, user_id, day, hour, channel_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_activity_guild_day ON activity (guild_id, day);
-      CREATE INDEX IF NOT EXISTS idx_activity_user      ON activity (user_id);
-    `);
-
-    save();
-
-    // Migrate existing tables — add columns that may not exist yet
-    const migrations = [
-      'ALTER TABLE streamer_subscriptions ADD COLUMN last_updated_at INTEGER',
-      'ALTER TABLE game_subscriptions ADD COLUMN color INTEGER',
-      'ALTER TABLE message_store ADD COLUMN author_bot INTEGER DEFAULT 0',
-      'ALTER TABLE vc_sessions ADD COLUMN summary INTEGER DEFAULT 0',
-    ];
-    for (const m of migrations) {
-      try { db.run(m); save(); } catch (_) { /* column already exists */ }
+      // PostgreSQL: a brief network hiccup at startup must not send the bot to stale data, so retry for a while
+      for (let attempt = 1; ; attempt++) {
+        try { await b.init(); break; }
+        catch (err) {
+          if (mode !== 'postgres' || attempt >= 6) throw err;
+          log('WARN', 'PostgreSQL is not answering yet, trying again', { tag: 'DATA', attempt, cause: require('./dbCheck').explain(err) });
+          await new Promise(r => setTimeout(r, (Number(process.env.POW_DB_RETRY_MS) || 5000) * attempt));
+        }
+      }
+      const ran = await schema.migrate(b);
+      backend = b;
+      if (mode === 'sqlite') b.flush();
+      if (ran.length) log('INFO', `Database layout updated (steps ${ran.join(', ')})`, { tag: 'DATA' });
+      try { await require('./settingsStore').init(backend); } catch (err) { log('ERROR', 'Could not load the saved settings', { tag: 'DATA', err }); }
+      log('INFO', b.name === 'sqlite' ? 'SQLite database ready (data/pow-bot.db)' : 'PostgreSQL database ready', { tag: 'DATA' });
+    } catch (err) {
+      backend = null;
+      if (mode === 'postgres') { err.fatalDatabase = true; throw err; }   // never fall back to the old file after switching: it would be out of date
+      log('ERROR', 'Database init failed, tracking unavailable', { err });
     }
-
-    // Fortnite and Blizzard update alerts were removed (their sites can't be read reliably)
-    try { db.run("DELETE FROM game_subscriptions WHERE app_id LIKE 'fortnite:%' OR app_id LIKE 'blizzard:%'"); save(); } catch (_) { /* nothing to remove */ }
-
-    flush();  // write the schema to disk immediately (later writes are batched)
-
-    log('INFO', 'SQLite database ready (data/pow-bot.db)');
-  } catch (err) {
-    log('ERROR', 'SQLite init failed — tracking unavailable', { err });
-    db = null;
-  }
+    return backend ? backend.name : null;
+  })();
+  try { return await starting; } finally { starting = null; }
 }
 
-// Saving used to export + rewrite the WHOLE database file on every single write
-// (≈10 ms and an 8 MB+ copy each time on a busy server, blocking the event loop).
-// Writes are now batched: the first write schedules one save a moment later, and
-// the file is written to a temp file then renamed so a crash mid-write can never
-// leave a half-written database behind.
-const SAVE_DELAY_MS = 15000;   // saving writes the whole database out in one go, which briefly holds everything up: do it less often
-let saveTimer = null;
-let dirty     = false;
+let gate = null;          // while a switch between databases runs, every query waits here for a moment
 
-function save() {
-  if (!db) return;
-  dirty = true;
-  if (saveTimer) return;
-  saveTimer = setTimeout(flush, SAVE_DELAY_MS);
-  saveTimer.unref?.();
+/** Hold every query while fn() runs (used for the final copy when switching, so nothing is written half way). */
+async function withGate(fn) {
+  if (gate) throw new Error('A database switch is already running');
+  let release; gate = new Promise(r => { release = r; });
+  try { return await fn(); } finally { gate = null; release(); }
 }
 
-/** Write pending changes to disk immediately. Call on shutdown. */
-function flush() {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  if (!db || !dirty) return;
-  dirty = false;
+/** Make another backend the active one. Returns the old one. Used by the switch in dbMigrate.js. */
+function swapBackend(next) { const old = backend; backend = next; return old; }
+
+/** How big the stored data is, in words: the file's size, or the size of the PostgreSQL database. */
+async function sizeText() {
   try {
-    const tmp = DB_PATH + '.tmp';
-    fs.writeFileSync(tmp, Buffer.from(db.export()));
-    fs.renameSync(tmp, DB_PATH);
-  } catch (err) {
-    dirty = true; // try again on the next write / shutdown
-    log('ERROR', 'DB save failed', { err });
-  }
+    const bytes = backend?.name === 'postgres' ? Number((await backend.one('SELECT pg_database_size(current_database()) AS s'))?.s || 0) : fs.statSync(DB_PATH).size;
+    return bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  } catch { return 'n/a'; }
 }
 
-process.on('exit', flush);
+const name = () => backend?.name || null;
+const active = () => backend;
 
-// ── Internal helpers ──────────────────────────────────────────────────────────
+/** Write pending changes to disk (SQLite) and pending settings. Safe to call at any time; await it on shutdown. */
+async function flush() {
+  try { await require('./settingsStore').flush(); } catch { /* best effort */ }
+  try { backend?.flush(); } catch { /* best effort */ }
+}
+const flushSync = () => { try { backend?.flush(); } catch { /* best effort */ } };
+process.on('exit', flushSync);
 
-function run(sql, params = []) {
-  if (!db) return;
-  let stmt;
-  try {
-    stmt = db.prepare(sql);
-    stmt.run(params);
-    save();
-  } catch (err) {
-    log('ERROR', 'DB run failed', { err, sql: sql.slice(0, 80) });
-  } finally {
-    if (stmt) stmt.free();   // always — a failed query used to leak its statement
-  }
+// ── Queries ───────────────────────────────────────────────────────────────────
+
+async function run(sql, params = []) {
+  if (gate) await gate;
+  if (!backend) return 0;
+  try { return await backend.run(sql, params); }
+  catch (err) { log('ERROR', 'DB run failed', { err, sql: sql.slice(0, 80) }); return 0; }
 }
 
-function selectOne(sql, params = []) {
-  if (!db) return null;
-  let stmt;
-  try {
-    stmt = db.prepare(sql);
-    stmt.bind(params);
-    return stmt.step() ? stmt.getAsObject() : null;
-  } catch (err) {
-    log('ERROR', 'DB selectOne failed', { err });
-    return null;
-  } finally {
-    if (stmt) stmt.free();
-  }
+async function selectOne(sql, params = []) {
+  if (gate) await gate;
+  if (!backend) return null;
+  try { return await backend.one(sql, params); }
+  catch (err) { log('ERROR', 'DB selectOne failed', { err, sql: sql.slice(0, 80) }); return null; }
 }
 
-function selectAll(sql, params = []) {
-  if (!db) return [];
-  let stmt;
-  try {
-    stmt = db.prepare(sql);
-    stmt.bind(params);
-    const rows = [];
-    while (stmt.step()) rows.push(stmt.getAsObject());
-    return rows;
-  } catch (err) {
-    log('ERROR', 'DB selectAll failed', { err });
-    return [];
-  } finally {
-    if (stmt) stmt.free();
-  }
+async function selectAll(sql, params = []) {
+  if (gate) await gate;
+  if (!backend) return [];
+  try { return await backend.all(sql, params); }
+  catch (err) { log('ERROR', 'DB selectAll failed', { err, sql: sql.slice(0, 80) }); return []; }
 }
+
+/** SQL for the calendar day (UTC) of a millisecond column, in whichever dialect is running. */
+const dayOf = (column) => dialect.dayOf(backend?.name === 'sqlite' || !backend ? 'sqlite' : 'postgres', column);
 
 // ── Streak helper ─────────────────────────────────────────────────────────────
 //
@@ -309,8 +194,8 @@ function isInVoiceNow(userId, guildId) {
 }
 
 /** Every calendar day (as a day number) on which this person was in voice, from all their sessions. */
-function activeDays(userId, guildId) {
-  const rows = selectAll(
+async function activeDays(userId, guildId) {
+  const rows = await selectAll(
     'SELECT joined_at, left_at FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND COALESCE(summary, 0) = 0',
     [userId, guildId]
   );
@@ -342,8 +227,8 @@ function activeDays(userId, guildId) {
 }
 
 /** Current streak, and the longest one ever with the days it ran between (day numbers). */
-function streakInfo(userId, guildId) {
-  const days = activeDays(userId, guildId);
+async function streakInfo(userId, guildId) {
+  const days = await activeDays(userId, guildId);
   const today = dayNumber(Date.now());
   let cursor = days.has(today) ? today : today - 1, current = 0;
   while (days.has(cursor)) { current++; cursor--; }
@@ -360,32 +245,38 @@ function streakInfo(userId, guildId) {
 
 const formatMs = (ms) => duration(ms);
 
-function startSession(userId, guildId, channelId, channelName) {
-  run(
-    'INSERT INTO vc_sessions (user_id, guild_id, channel_id, channel_name, joined_at) VALUES (?, ?, ?, ?, ?)',
-    [userId, guildId, channelId, channelName, Date.now()]
-  );
+async function startSession(userId, guildId, channelId, channelName) {
+  // one at a time per member, so a leave can never be read before the join it belongs to has been saved
+  return withLock(`vc:${guildId}:${userId}`, async () => {
+    await run(
+      'INSERT INTO vc_sessions (user_id, guild_id, channel_id, channel_name, joined_at) VALUES (?, ?, ?, ?, ?)',
+      [userId, guildId, channelId, channelName, Date.now()]
+    );
+  });
 }
 
-function endSession(userId, guildId) {
-  const now  = Date.now();
-  const open = selectOne(
-    'SELECT id FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
-    [userId, guildId]
-  );
-  if (!open) return;
-  run('UPDATE vc_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+async function endSession(userId, guildId) {
+  // one at a time per member, so a leave can never be read before the join it belongs to has been saved
+  return withLock(`vc:${guildId}:${userId}`, async () => {
+    const now  = Date.now();
+    const open = await selectOne(
+      'SELECT id FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
+      [userId, guildId]
+    );
+    if (!open) return;
+    await run('UPDATE vc_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+  });
 }
 
-function getOpenSession(userId, guildId) {
-  return selectOne(
+async function getOpenSession(userId, guildId) {
+  return await selectOne(
     'SELECT id, joined_at, channel_id, channel_name FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
     [userId, guildId]
   );
 }
 
-function getUserStats(userId, guildId) {
-  const base = selectOne(
+async function getUserStats(userId, guildId) {
+  const base = await selectOne(
     `SELECT COUNT(CASE WHEN summary = 1 THEN NULL ELSE 1 END) AS session_count, COALESCE(SUM(duration_ms),0) AS total_ms,
             COALESCE(AVG(CASE WHEN summary = 1 THEN NULL ELSE duration_ms END),0) AS avg_ms,
             COALESCE(MAX(CASE WHEN summary = 1 THEN NULL ELSE duration_ms END),0) AS longest_session_ms,
@@ -394,20 +285,20 @@ function getUserStats(userId, guildId) {
     [userId, guildId]
   ) || { session_count: 0, total_ms: 0, avg_ms: 0, longest_session_ms: 0, last_seen: null };
 
-  const top = selectOne(
-    `SELECT channel_name, SUM(duration_ms) AS total_ms FROM vc_sessions
+  const top = await selectOne(
+    `SELECT MAX(channel_name) AS channel_name, SUM(duration_ms) AS total_ms FROM vc_sessions
      WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL
      GROUP BY channel_id ORDER BY total_ms DESC LIMIT 1`,
     [userId, guildId]
   );
 
-  const info = streakInfo(userId, guildId);
-  const busiest = selectOne(
-    `SELECT strftime('%Y-%m-%d', joined_at / 1000, 'unixepoch') AS day, SUM(duration_ms) AS ms FROM vc_sessions
+  const info = await streakInfo(userId, guildId);
+  const busiest = await selectOne(
+    `SELECT ${dayOf('joined_at')} AS day, SUM(duration_ms) AS ms FROM vc_sessions
      WHERE user_id = ? AND guild_id = ? AND COALESCE(summary, 0) = 0 AND duration_ms IS NOT NULL GROUP BY day ORDER BY ms DESC, day ASC LIMIT 1`,
     [userId, guildId]
   );
-  const stream = selectOne(
+  const stream = await selectOne(
     'SELECT COALESCE(SUM(duration_ms), 0) AS total_ms, COALESCE(MAX(duration_ms), 0) AS longest_ms, COUNT(*) AS n FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL',
     [userId, guildId]
   ) || { total_ms: 0, longest_ms: 0, n: 0 };
@@ -419,32 +310,38 @@ function getUserStats(userId, guildId) {
   };
 }
 
-function getServerTotals(guildId) {
-  return selectOne(
+async function getServerTotals(guildId) {
+  return await selectOne(
     'SELECT COUNT(CASE WHEN summary = 1 THEN NULL ELSE 1 END) AS total_sessions, COALESCE(SUM(duration_ms),0) AS total_ms FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL',
     [guildId]
   ) || { total_sessions: 0, total_ms: 0 };
 }
 
-function startStreamSession(userId, guildId) {
-  run(
-    'INSERT INTO stream_sessions (user_id, guild_id, joined_at) VALUES (?, ?, ?)',
-    [userId, guildId, Date.now()]
-  );
+async function startStreamSession(userId, guildId) {
+  // one at a time per member, so a leave can never be read before the join it belongs to has been saved
+  return withLock(`st:${guildId}:${userId}`, async () => {
+    await run(
+      'INSERT INTO stream_sessions (user_id, guild_id, joined_at) VALUES (?, ?, ?)',
+      [userId, guildId, Date.now()]
+    );
+  });
 }
 
-function endStreamSession(userId, guildId) {
-  const now  = Date.now();
-  const open = selectOne(
-    'SELECT id FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
-    [userId, guildId]
-  );
-  if (!open) return;
-  run('UPDATE stream_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+async function endStreamSession(userId, guildId) {
+  // one at a time per member, so a leave can never be read before the join it belongs to has been saved
+  return withLock(`st:${guildId}:${userId}`, async () => {
+    const now  = Date.now();
+    const open = await selectOne(
+      'SELECT id FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
+      [userId, guildId]
+    );
+    if (!open) return;
+    await run('UPDATE stream_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+  });
 }
 
-function getStreamStats(userId, guildId) {
-  return selectOne(
+async function getStreamStats(userId, guildId) {
+  return await selectOne(
     `SELECT COALESCE(MAX(duration_ms),0) AS longest_stream_ms
      FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL`,
     [userId, guildId]
@@ -452,7 +349,7 @@ function getStreamStats(userId, guildId) {
 }
 
 module.exports = {
-  init, flush, run, selectOne, selectAll,
+  init, flush, flushSync, run, selectOne, selectAll, dayOf, name, active, openPostgres, switched, MARKER, sizeText, withGate, swapBackend, useTestPostgres,
   startSession, endSession, getOpenSession,
   getUserStats, getServerTotals, formatMs, streakInfo, DB_PATH,
   startStreamSession, endStreamSession, getStreamStats,

@@ -100,7 +100,7 @@ async function handle(interaction, client) {
 
     // ── Changelog: pick an older update ────────────────────────────────────────
     if (interaction.isStringSelectMenu() && interaction.customId === 'cl:pick') {
-      return interaction.update(require('../src/announcements').changelogView(Number(interaction.values[0])));
+      return interaction.update(await require('../src/announcements').changelogView(Number(interaction.values[0])));
     }
 
     // ── Leaderboard period select ──────────────────────────────────────────────

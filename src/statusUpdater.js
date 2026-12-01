@@ -47,7 +47,7 @@ function startStatusUpdater(client) {
  * @param {string} guildId
  * @param {import('discord.js').Guild|null} guild — pass to show the live member count
  */
-function buildPanelEmbed(guildId, guild = null) {
+async function buildPanelEmbed(guildId, guild = null) {
   const entry     = store.getEntry(guildId);
   const connected = isConnected(guildId);
   const isGhost   = entry && !getVoiceConnection(guildId);
@@ -57,7 +57,7 @@ function buildPanelEmbed(guildId, guild = null) {
 
   const GREEN = 0x57F287, AMBER = 0xFEE75C, RED = 0xED4245;
   let accent, online, channel = null, status, rows = [], more = 0, listTitle = null, inCall = '—';
-  const today = guild ? stats.todayStats(guild) : { ms: 0, peak: 0, calls: 0 };
+  const today = guild ? await stats.todayStats(guild) : { ms: 0, peak: 0, calls: 0 };
 
   if ((connected || isGhost) && entry) {
     channel = `🔊 ${entry.channelName}`;
@@ -65,7 +65,7 @@ function buildPanelEmbed(guildId, guild = null) {
   }
   if (connected && entry) {
     accent = GREEN; online = { text: 'BOT ONLINE', colour: GREEN };
-    const people = guild ? stats.inCall(guild, entry.channelId) : [];
+    const people = guild ? await stats.inCall(guild, entry.channelId) : [];
     status = { colour: GREEN, text: people.length
       ? `${people.length} in this call · running ${inCall}`
       : `Nobody else here yet · running ${inCall}` };
@@ -79,7 +79,7 @@ function buildPanelEmbed(guildId, guild = null) {
     status = { colour: 0x949BA4, text: 'The bot is not in a voice channel' };
   }
   if (!rows.length && guild) {   // nobody to show: the week's top people instead
-    const top = topThisWeek(guild);
+    const top = await topThisWeek(guild);
     if (top.length) { listTitle = 'TOP THIS WEEK'; rows = top.map(t => ({ avatar: t.member.displayAvatarURL({ extension: 'png', size: 64 }), name: t.member.displayName, text: t.text })); more = 0; }
   }
 
@@ -114,8 +114,8 @@ function buildPanelEmbed(guildId, guild = null) {
 }
 
 /** The three people with the most voice time in the last 7 days. */
-function topThisWeek(guild) {
-  return require('./leaderboard').totals(guild, 'week', 8)
+async function topThisWeek(guild) {
+  return (await require('./leaderboard').totals(guild, 'week', 8))
     .map(r => ({ member: guild.members.cache.get(r.user_id), ms: Number(r.ms) })).filter(r => r.member && !r.member.user.bot).slice(0, 3)
     .map(r => ({ member: r.member, text: duration(r.ms) }));
 }
@@ -125,9 +125,9 @@ function topThisWeek(guild) {
 const dayText = (ms) => `<t:${Math.floor(ms / 1000)}:D>`;
 
 /** A member's card: voice numbers, how long they have been around, and where they are now. `kicker` is the small label above the name. */
-function buildMemberEmbed(member, guild, kicker = 'Member') {
+async function buildMemberEmbed(member, guild, kicker = 'Member') {
   const user  = member.user;
-  const stats = getUserStats(user.id, guild.id);
+  const stats = await getUserStats(user.id, guild.id);
 
   const embed = new EmbedBuilder()
     .setColor(member.displayColor || 0x5865F2)
@@ -208,7 +208,7 @@ async function updatePanel(client) {
       if (!message) return;
 
       // Pass down the real synchronization data directly to the dashboard grid
-      const updatedEmbed = buildPanelEmbed(guild.id, guild);
+      const updatedEmbed = await buildPanelEmbed(guild.id, guild);
       // `liveStamp`: as a card the panel carries an "Updated … ago" line that Discord keeps counting
       const payload = { embeds: [updatedEmbed], components: buildPanelButtons(guild.id), liveStamp: true };
       const repostMs = (Number(config.panelRepostMinutes) || 0) * 60000;

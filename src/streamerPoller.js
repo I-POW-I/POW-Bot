@@ -115,7 +115,7 @@ function withLock(id, fn) {
 
 function checkSubscription(client, sub) {
   return withLock(sub.id, async () => {
-    const fresh = selectOne('SELECT * FROM streamer_subscriptions WHERE id = ?', [sub.id]);
+    const fresh = await selectOne('SELECT * FROM streamer_subscriptions WHERE id = ?', [sub.id]);
     if (!fresh) return;                        // removed while we were waiting
     return checkSubscriptionLocked(client, fresh);
   });
@@ -166,7 +166,7 @@ async function checkSubscriptionLocked(client, sub) {
         showpiece:  'links',
       });
 
-      run(
+      await run(
         `UPDATE streamer_subscriptions
          SET is_live = 1, last_message_id = ?, last_went_live = COALESCE(?, last_went_live),
              last_stream_title = ?, last_updated_at = ?
@@ -208,7 +208,7 @@ async function checkSubscriptionLocked(client, sub) {
         showpiece:       'links',
       });
 
-      run(
+      await run(
         'UPDATE streamer_subscriptions SET last_stream_title = ?, last_updated_at = ? WHERE id = ?',
         [status.title, Date.now(), sub.id]
       );
@@ -231,7 +231,7 @@ async function checkSubscriptionLocked(client, sub) {
       } catch { /* message already gone */ }
     }
 
-    run('UPDATE streamer_subscriptions SET is_live = 0, last_message_id = NULL, last_updated_at = NULL WHERE id = ?', [sub.id]);
+    await run('UPDATE streamer_subscriptions SET is_live = 0, last_message_id = NULL, last_updated_at = NULL WHERE id = ?', [sub.id]);
   }
 }
 
@@ -252,7 +252,7 @@ async function pollPlatform(client, platform) {
 }
 
 async function pollSubscriptions(client, platform) {
-  const subs = selectAll('SELECT * FROM streamer_subscriptions WHERE platform = ?', [platform]).filter(x => !require('./globalConfig').isLocked(x.guild_id, 'streamerAlerts'));
+  const subs = (await selectAll('SELECT * FROM streamer_subscriptions WHERE platform = ?', [platform])).filter(x => !require('./globalConfig').isLocked(x.guild_id, 'streamerAlerts'));
 
   for (const sub of subs) {
     // EventSub is delivering for this streamer → only do the occasional safety-net check
@@ -277,21 +277,21 @@ async function pollSubscriptions(client, platform) {
 async function handleEventSubSignal(client, login, kind, opts = {}) {
   if (!require('./globalConfig').featureEnabled('streamerAlerts')) return;
   const delays = opts.delays || (kind === 'online' ? [0, 4_000, 12_000, 30_000] : [0, 8_000]);
-  const find   = () => selectAll(
+  const find   = async () => (await selectAll(
     "SELECT * FROM streamer_subscriptions WHERE platform = 'twitch' AND LOWER(username) = ?", [login.toLowerCase()]
-  ).filter(x => !require('./globalConfig').isLocked(x.guild_id, 'streamerAlerts'));
+  )).filter(x => !require('./globalConfig').isLocked(x.guild_id, 'streamerAlerts'));
 
   for (const delay of delays) {
     if (delay) await new Promise(r => setTimeout(r, delay));
 
-    const subs = find();
+    const subs = await find();
     if (subs.length === 0) return;
     for (const sub of subs) {
       await checkSubscription(client, sub);
       lastReconciled.set(sub.id, Date.now());
     }
 
-    const settled = find().every(s => kind === 'online' ? s.is_live === 1 : s.is_live !== 1);
+    const settled = (await find()).every(s => kind === 'online' ? s.is_live === 1 : s.is_live !== 1);
     if (settled) return;
   }
 }

@@ -17,7 +17,7 @@ const data = new SlashCommandBuilder()
   .setContexts(InteractionContextType.Guild);
 
 async function execute(interaction) {
-  const subs = subsOf(interaction.guildId);
+  const subs = await subsOf(interaction.guildId);
   const staff = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
   const components = staff ? [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('setup:updates').setLabel('Manage game alerts').setStyle(ButtonStyle.Primary))] : [];

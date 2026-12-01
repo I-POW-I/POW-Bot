@@ -19,7 +19,8 @@ const system   = require('./system');
 const alerts   = require('./errorAlerts');
 const globalConfig = require('./globalConfig');
 const diagnostics  = require('./diagnostics');
-const { formatMs, selectOne, selectAll } = require('./database');
+const database = require('./database');
+const { formatMs, selectOne, selectAll } = database;
 const { duration } = require('./duration');
 
 const HEALTHY = [VoiceConnectionStatus.Ready, VoiceConnectionStatus.Signalling, VoiceConnectionStatus.Connecting];
@@ -85,14 +86,14 @@ function buildBotInfoEmbed(guildId, client) {
 
 // ── Global statistics (owner) ─────────────────────────────────────────────────
 
-function getGlobalStats(client) {
+async function getGlobalStats(client) {
   const day = Date.now() - 86400e3, week = Date.now() - 7 * 86400e3;
 
-  const sessions = selectOne('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms),0) AS ms, COUNT(DISTINCT user_id) AS users FROM vc_sessions WHERE duration_ms IS NOT NULL') || {};
-  const last24   = selectOne('SELECT COUNT(*) AS n FROM vc_sessions WHERE joined_at > ?', [day]) || {};
-  const topWeek  = selectAll('SELECT guild_id, COALESCE(SUM(duration_ms),0) AS ms FROM vc_sessions WHERE duration_ms IS NOT NULL AND joined_at > ? GROUP BY guild_id ORDER BY ms DESC LIMIT 3', [week]);
-  const streams  = selectAll('SELECT platform, COUNT(*) AS n, COALESCE(SUM(is_live),0) AS live FROM streamer_subscriptions GROUP BY platform');
-  const games    = selectOne('SELECT COUNT(*) AS n FROM game_subscriptions') || {};
+  const sessions = await selectOne('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms),0) AS ms, COUNT(DISTINCT user_id) AS users FROM vc_sessions WHERE duration_ms IS NOT NULL') || {};
+  const last24   = await selectOne('SELECT COUNT(*) AS n FROM vc_sessions WHERE joined_at > ?', [day]) || {};
+  const topWeek  = await selectAll('SELECT guild_id, COALESCE(SUM(duration_ms),0) AS ms FROM vc_sessions WHERE duration_ms IS NOT NULL AND joined_at > ? GROUP BY guild_id ORDER BY ms DESC LIMIT 3', [week]);
+  const streams  = await selectAll('SELECT platform, COUNT(*) AS n, COALESCE(SUM(is_live),0) AS live FROM streamer_subscriptions GROUP BY platform');
+  const games    = await selectOne('SELECT COUNT(*) AS n FROM game_subscriptions') || {};
 
   let members = 0, inVoice = 0;
   for (const g of client.guilds.cache.values()) {
@@ -106,7 +107,7 @@ function getGlobalStats(client) {
     sessions: sessions.n || 0, voiceMs: sessions.ms || 0, trackedUsers: sessions.users || 0, sessions24h: last24.n || 0,
     topWeek: topWeek.map(r => ({ name: client.guilds.cache.get(r.guild_id)?.name || r.guild_id, ms: r.ms })),
     streams, gameAlerts: games.n || 0,
-    dbSize: fileSize(path.join(DATA, 'pow-bot.db')), configSize: fileSize(path.join(DATA, 'guild-config.json')),
+    dbSize: await database.sizeText(), configSize: database.name() === 'postgres' ? 'in the database' : fileSize(path.join(DATA, 'guild-config.json')),
   };
 }
 
@@ -115,7 +116,7 @@ function getGlobalStats(client) {
 /** Three embeds: System · Usage · Services & safety. */
 async function buildOwnerEmbeds(client) {
   const snap = await system.getSnapshot({ force: true });
-  const g    = getGlobalStats(client);
+  const g    = await getGlobalStats(client);
   const m    = snap.memory, d = snap.discloud;
   const cfg  = globalConfig.get();
   const ctr  = diagnostics.getCounters();

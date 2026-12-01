@@ -45,8 +45,8 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
 const hasContent = (p) => !!(p.content || p.files?.length || p.embeds?.length);
 
 /** Has this person been in the server before? (From the join and leave history, which is kept 90 days.) */
-function isReturning(guildId, userId) {
-  try { return !!selectOne("SELECT 1 AS x FROM member_events WHERE guild_id = ? AND user_id = ? AND event = 'leave' LIMIT 1", [String(guildId), String(userId)]); }
+async function isReturning(guildId, userId) {
+  try { return !!await selectOne("SELECT 1 AS x FROM member_events WHERE guild_id = ? AND user_id = ? AND event = 'leave' LIMIT 1", [String(guildId), String(userId)]); }
   catch { return false; }
 }
 
@@ -62,7 +62,7 @@ async function onJoin(member) {
 
   if (c.welcomeChannelId && c.welcomeEnabled !== false) {
     try {
-      const payload = await buildPost(guild, 'welcome', member, { returning: isReturning(guild.id, member.id) });
+      const payload = await buildPost(guild, 'welcome', member, { returning: await isReturning(guild.id, member.id) });
       await postTo(guild, c.welcomeChannelId, payload, 'welcome');
     } catch (err) { log('WARN', 'Failed to build the welcome post', { guild: guild.name, err }); }
   }

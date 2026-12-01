@@ -210,7 +210,7 @@ async function handleMessage(message) {
     if (result.ok) {
       save(guild.id, { ...s, caught: s.caught + 1 });
       try {   // it is a case like any other, so /history shows it
-        const c = require('./moderation').createCase({ guildId: guild.id, user: message.author, moderator: guild.client.user, action: s.action,
+        const c = await require('./moderation').createCase({ guildId: guild.id, user: message.author, moderator: guild.client.user, action: s.action,
           reason: 'Security Check Point: posted in the trap channel', durationMs: s.action === 'timeout' ? TIMEOUTS[s.timeout] : null });
         result.text += ` Case #${c.number}.`;
       } catch (err) { log('WARN', 'Security Check Point: could not record the case', { err }); }

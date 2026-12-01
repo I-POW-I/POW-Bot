@@ -9,11 +9,11 @@ module.exports = {
 
   async execute(interaction) {
     const number = interaction.options.getInteger('number');
-    const c = mod.getCase(interaction.guildId, number);
+    const c = await mod.getCase(interaction.guildId, number);
     if (!c) return interaction.reply({ content: `⚠️ There is no case #${number} in this server.`, flags: [MessageFlags.Ephemeral] });
 
     const reason = interaction.options.getString('reason');
-    const updated = reason ? mod.setReason(interaction.guildId, number, reason.trim()) : c;
+    const updated = reason ? await mod.setReason(interaction.guildId, number, reason.trim()) : c;
     const user = await interaction.client.users.fetch(c.user_id).catch(() => null);
     const embeds = [mod.caseEmbed(updated, { user })];
     if (reason) embeds.push(new EmbedBuilder().setColor(0x57F287).setDescription('✅ Reason updated.'));

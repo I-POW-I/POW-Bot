@@ -57,11 +57,12 @@ const SECTIONS = [
   { key: 'tools',     emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
   { key: 'control',   emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
   { key: 'blocks',    emoji: '⛔', label: 'Blocked users and servers', desc: 'Stop someone using the bot', ownerOnly: true },
+  { key: 'database',  emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
   { key: 'audit',     emoji: '🧾', label: 'Recent changes',           desc: 'What was changed through the bot, and by whom' },
 ];
 
 /** Component actions only the owner (not ADMIN_IDS) may use. */
-const OWNER_ONLY = /^owner:(x_|ann_|announce|al_(ch|lvl|dig|dto|mem|dm|rm|more|view|time|trep|tping|tmax|rules|quiet|rcat|rmode|rto|rreset|qon|qerr|qfrom|qto)|srv_act|blk_|mt_|ft|st_|op_cmds|op_backup|yes|no)/;
+const OWNER_ONLY = /^owner:(x_|ann_|announce|al_(ch|lvl|dig|dto|mem|dm|rm|more|view|time|trep|tping|tmax|rules|quiet|rcat|rmode|rto|rreset|qon|qerr|qfrom|qto)|srv_act|blk_|mt_|ft|st_|op_cmds|op_backup|db_|yes|no)/;
 
 // ── Pending confirmations ─────────────────────────────────────────────────────
 
@@ -148,9 +149,9 @@ function viewServers(client, page = 0, note) {
 async function serverEmbed(guild) {
   const owner = await guild.fetchOwner().catch(() => null);
   const { summary } = require('./setup');
-  const items = summary(guild), core = items.filter(i => i.core);
+  const items = await summary(guild), core = items.filter(i => i.core);
   const lacking = require('./botPermissions').missingServerWide(guild);
-  const voice = selectOne('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms),0) AS ms FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL', [guild.id]) || {};
+  const voice = await selectOne('SELECT COUNT(*) AS n, COALESCE(SUM(duration_ms),0) AS ms FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL', [guild.id]) || {};
   const vs = require('./verification').settings(guild.id);
   const blocked = globalConfig.isGuildBanned(guild.id);
 
@@ -629,6 +630,7 @@ async function openSection(interaction, client, key) {
     case 'tools':    return show(interaction, require('./ownerExtra').toolsView());
     case 'control':  return show(interaction, viewControl());
     case 'blocks':   return show(interaction, viewBlocks());
+    case 'database': await interaction.deferUpdate(); return show(interaction, await require('./ownerDatabase').view());
     case 'audit':    return show(interaction, viewAudit());
     default:         return show(interaction, viewHome(client, uid));
   }
@@ -661,6 +663,7 @@ async function handleComponent(interaction, client) {
 
   if (action.startsWith('ann_')) return ownerAnnounce.handle(interaction, client);
   if (action.startsWith('x_')) return require('./ownerExtra').handle(interaction, client);
+  if (action.startsWith('db_')) return require('./ownerDatabase').handle(interaction, client);
 
   // ── Modals ──
   if (interaction.isModalSubmit()) {

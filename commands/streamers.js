@@ -39,7 +39,7 @@ module.exports = {
 
   async execute(interaction) {
     const { guild } = interaction;
-    const subs = selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username', [guild.id]);
+    const subs = await selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username', [guild.id]);
     const staff = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
     const components = staff ? [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('setup:streamers').setLabel('Manage streamers').setStyle(ButtonStyle.Primary))] : [];

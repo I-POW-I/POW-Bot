@@ -147,28 +147,28 @@ function build(style, values, format = {}) {
 
 // ── History ───────────────────────────────────────────────────────────────────
 
-function record({ style, title, payload, by, servers }) {
+async function record({ style, title, payload, by, servers }) {
   const body = JSON.stringify({ content: payload.content || null, embeds: (payload.embeds || []).map(e => (e.toJSON ? e.toJSON() : e)) });
-  run('INSERT INTO announcements (style, title, payload, sent_at, sent_by, servers) VALUES (?, ?, ?, ?, ?, ?)', [style, title, body, Date.now(), by, servers]);
+  await run('INSERT INTO announcements (style, title, payload, sent_at, sent_by, servers) VALUES (?, ?, ?, ?, ?, ?)', [style, title, body, Date.now(), by, servers]);
 }
 
-const recent = (limit = 10) => selectAll('SELECT id, style, title, sent_at, servers FROM announcements ORDER BY sent_at DESC LIMIT ?', [limit]);
+const recent = async (limit = 10) => await selectAll('SELECT id, style, title, sent_at, servers FROM announcements ORDER BY sent_at DESC LIMIT ?', [limit]);
 
 /** Changelogs and updates, newest first (what members see in /changelog). */
-const publicEntries = (limit = 10) => selectAll("SELECT id, style, title, sent_at FROM announcements WHERE style IN ('changelog', 'update') ORDER BY sent_at DESC LIMIT ?", [limit]);
+const publicEntries = async (limit = 10) => await selectAll("SELECT id, style, title, sent_at FROM announcements WHERE style IN ('changelog', 'update') ORDER BY sent_at DESC LIMIT ?", [limit]);
 
-function entry(id) {
-  const row = selectOne('SELECT * FROM announcements WHERE id = ?', [id]);
+async function entry(id) {
+  const row = await selectOne('SELECT * FROM announcements WHERE id = ?', [id]);
   if (!row) return null;
   let payload = {}; try { payload = JSON.parse(row.payload); } catch { /* ignore */ }
   return { ...row, payload };
 }
 
 /** The /changelog screen: the newest entry, with a menu for older ones. */
-function changelogView(id) {
-  const items = publicEntries(10);
+async function changelogView(id) {
+  const items = await publicEntries(10);
   if (!items.length) return { content: 'No updates have been published yet.', embeds: [], components: [] };
-  const e = entry(items.some(i => i.id === Number(id)) ? Number(id) : items[0].id);
+  const e = await entry(items.some(i => i.id === Number(id)) ? Number(id) : items[0].id);
   const menu = new StringSelectMenuBuilder().setCustomId('cl:pick').setPlaceholder('Older updates')
     .addOptions(items.map(i => ({ label: i.title.slice(0, 100), value: String(i.id), description: new Date(i.sent_at).toISOString().slice(0, 10), default: i.id === e.id })));
   return { content: e.payload.content || null, embeds: (e.payload.embeds || []).map(x => EmbedBuilder.from(x)), components: [new ActionRowBuilder().addComponents(menu)] };

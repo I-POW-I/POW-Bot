@@ -142,7 +142,7 @@ module.exports = {
     // ── Join ──────────────────────────────────────────────────────────────────
     if (!oldChannel && newChannel) {
       joinTimes.set(key, Date.now());
-      startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
+      await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
 
       await sendLog(guild, base(member, C.join, '🔊 Member joined voice', 'vcJoin')
         .addFields(
@@ -161,7 +161,7 @@ module.exports = {
 
       joinTimes.delete(key);
       streamTimes.delete(key);
-      endSession(member.user.id, guild.id);
+      await endSession(member.user.id, guild.id);
       require('../src/leaderboard').onVoiceLeave(guild, member);
 
       const disconnectedBy = await getDisconnectMod(guild);
@@ -187,8 +187,8 @@ module.exports = {
 
     // ── Move between channels ─────────────────────────────────────────────────
     if (oldChannel && newChannel && oldChannel.id !== newChannel.id) {
-      endSession(member.user.id, guild.id);
-      startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
+      await endSession(member.user.id, guild.id);
+      await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
 
       const movedBy = await getMoveMod(guild, newChannel.id);
       const embed   = base(member,
@@ -237,7 +237,7 @@ module.exports = {
     if (oldState.streaming !== newState.streaming) {
       if (newState.streaming) {
         streamTimes.set(key, Date.now());
-        startStreamSession(member.id, guild.id);
+        await startStreamSession(member.id, guild.id);
         await sendLog(guild, base(member, C.streamStart, '📡 Member started streaming', 'vcStream')
           .addFields(
             { name: 'Channel', value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },
@@ -249,7 +249,7 @@ module.exports = {
           ? formatDuration(Date.now() - streamTimes.get(key))
           : null;
         streamTimes.delete(key);
-        endStreamSession(member.id, guild.id);
+        await endStreamSession(member.id, guild.id);
         await sendLog(guild, base(member, C.streamStop, '⏹️ Member stopped streaming', 'vcStream')
           .addFields(
             { name: 'Channel',      value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },

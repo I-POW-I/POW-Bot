@@ -31,33 +31,33 @@ const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'messag
 // ── Removal ───────────────────────────────────────────────────────────────────
 
 /** Everything stored for one server. Called when the bot is removed from it. */
-function purgeGuild(guildId) {
+async function purgeGuild(guildId) {
   const id = String(guildId);
-  for (const table of GUILD_TABLES) run(`DELETE FROM ${table} WHERE guild_id = ?`, [id]);
+  for (const table of GUILD_TABLES) await run(`DELETE FROM ${table} WHERE guild_id = ?`, [id]);
   deleteGuildConfig(id);
   globalConfig.update(s => { delete s.announce.lastChannels[id]; });
 }
 
 /** Everything stored about one person, in every server. */
-function forgetUser(userId) {
+async function forgetUser(userId) {
   const id = String(userId);
-  run('DELETE FROM vc_sessions WHERE user_id = ?', [id]);
-  run('DELETE FROM stream_sessions WHERE user_id = ?', [id]);
-  run('DELETE FROM member_events WHERE user_id = ?', [id]);
-  run('DELETE FROM message_store WHERE author_id = ?', [id]);
-  run('DELETE FROM activity WHERE user_id = ?', [id]);
+  await run('DELETE FROM vc_sessions WHERE user_id = ?', [id]);
+  await run('DELETE FROM stream_sessions WHERE user_id = ?', [id]);
+  await run('DELETE FROM member_events WHERE user_id = ?', [id]);
+  await run('DELETE FROM message_store WHERE author_id = ?', [id]);
+  await run('DELETE FROM activity WHERE user_id = ?', [id]);
 }
 
 /** What is stored about one person, for the /privacy screen. */
-function userData(userId) {
+async function userData(userId) {
   const id = String(userId);
-  const n = (sql) => Number(selectOne(sql, [id])?.n || 0);
+  const n = async (sql) => Number((await selectOne(sql, [id]))?.n || 0);
   return {
-    voice:    n('SELECT COUNT(*) AS n FROM vc_sessions WHERE user_id = ?'),
-    streams:  n('SELECT COUNT(*) AS n FROM stream_sessions WHERE user_id = ?'),
-    events:   n('SELECT COUNT(*) AS n FROM member_events WHERE user_id = ?'),
-    messages: n('SELECT COUNT(*) AS n FROM message_store WHERE author_id = ?'),
-    counts:   n('SELECT COUNT(*) AS n FROM activity WHERE user_id = ?'),
+    voice:    await n('SELECT COUNT(*) AS n FROM vc_sessions WHERE user_id = ?'),
+    streams:  await n('SELECT COUNT(*) AS n FROM stream_sessions WHERE user_id = ?'),
+    events:   await n('SELECT COUNT(*) AS n FROM member_events WHERE user_id = ?'),
+    messages: await n('SELECT COUNT(*) AS n FROM message_store WHERE author_id = ?'),
+    counts:   await n('SELECT COUNT(*) AS n FROM activity WHERE user_id = ?'),
   };
 }
 
@@ -68,24 +68,24 @@ function userData(userId) {
  * deleted, so the leaderboard starts fresh. Runs on every sweep and is safe to repeat. Servers that did not
  * choose it are never touched.
  */
-function yearlyReset(now = Date.now(), ids = null) {
+async function yearlyReset(now = Date.now(), ids = null) {
   const yearStart = Date.UTC(new Date(now).getUTCFullYear(), 0, 1);
   const { getGuildConfig } = require('./guildConfig');
-  const guilds = ids || [...new Set([...selectAll('SELECT DISTINCT guild_id FROM vc_sessions'), ...selectAll('SELECT DISTINCT guild_id FROM stream_sessions')].map(r => r.guild_id))];
+  const guilds = ids || [...new Set([...await selectAll('SELECT DISTINCT guild_id FROM vc_sessions'), ...await selectAll('SELECT DISTINCT guild_id FROM stream_sessions')].map(r => r.guild_id))];
   let reset = 0;
   for (const id of guilds) {
     if (!getGuildConfig(id).leaderboard?.yearlyReset) continue;
-    run('DELETE FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
-    run('DELETE FROM stream_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
-    run('DELETE FROM activity WHERE guild_id = ? AND day < ?', [id, new Date(yearStart).toISOString().slice(0, 10)]);
+    await run('DELETE FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
+    await run('DELETE FROM stream_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
+    await run('DELETE FROM activity WHERE guild_id = ? AND day < ?', [id, new Date(yearStart).toISOString().slice(0, 10)]);
     reset++;
   }
   return reset;
 }
 
-function ageOut(now = Date.now()) {
-  run('DELETE FROM member_events WHERE at < ?', [now - KEEP.memberEvents]);
-  yearlyReset(now);
+async function ageOut(now = Date.now()) {
+  await run('DELETE FROM member_events WHERE at < ?', [now - KEEP.memberEvents]);
+  await yearlyReset(now);
 }
 
 // ── Servers the bot is no longer in ───────────────────────────────────────────
@@ -96,25 +96,25 @@ let missingBefore = new Set();
  * If the bot was removed while it was offline, no event fired. A server is only purged when it has been
  * missing from the bot's server list on two checks in a row, so a Discord outage can never wipe data.
  */
-function purgeAbsent(client) {
+async function purgeAbsent(client) {
   if (!client.guilds.cache.size) return 0;
   const known = new Set();
-  for (const table of GUILD_TABLES) for (const r of selectAll(`SELECT DISTINCT guild_id FROM ${table}`)) known.add(r.guild_id);
+  for (const table of GUILD_TABLES) for (const r of await selectAll(`SELECT DISTINCT guild_id FROM ${table}`)) known.add(r.guild_id);
   const missing = new Set([...known].filter(id => !client.guilds.cache.has(id)));
   const gone = [...missing].filter(id => missingBefore.has(id));
   missingBefore = missing;
-  for (const id of gone) purgeGuild(id);
+  for (const id of gone) await purgeGuild(id);
   if (gone.length) log('INFO', `Removed stored data for ${gone.length} server(s) the bot is no longer in`);
   return gone.length;
 }
 
 function start(client) {
-  const timer = setInterval(() => {
-    try { ageOut(); purgeAbsent(client); }
+  const timer = setInterval(async () => {
+    try { await ageOut(); await purgeAbsent(client); }
     catch (err) { log('WARN', 'Retention sweep failed', { err }); }
   }, EVERY);
   timer.unref?.();
-  setTimeout(() => { try { ageOut(); } catch (err) { log('WARN', 'Retention sweep failed', { err }); } }, 60_000).unref?.();
+  setTimeout(async () => { try { await ageOut(); } catch (err) { log('WARN', 'Retention sweep failed', { err }); } }, 60_000).unref?.();
 }
 
 module.exports = { KEEP, GUILD_TABLES, purgeGuild, forgetUser, userData, yearlyReset, ageOut, purgeAbsent, start, messageDays: messageStore.RETENTION_MS / DAY };

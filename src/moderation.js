@@ -10,6 +10,7 @@
 
 const { EmbedBuilder, PermissionFlagsBits: P } = require('discord.js');
 const { run, selectOne, selectAll } = require('./database');
+const { withLock } = require('./db/lock');
 const { getGuildConfig, getLogChannel } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration } = require('./duration');
@@ -62,21 +63,24 @@ function parseDuration(text) {
 const tagOf = (u) => u?.tag || u?.username || u?.id || null;
 
 /** Record a case and return it (with its number). */
-function createCase({ guildId, user, moderator, action, reason, durationMs = null }) {
-  const next = Number(selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guildId])?.n || 1);
-  run(`INSERT INTO mod_cases (guild_id, number, user_id, user_tag, mod_id, mod_tag, action, reason, duration_ms, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [guildId, next, user.id, tagOf(user), moderator?.id || null, tagOf(moderator), action, reason || null, durationMs, Date.now()]);
-  return getCase(guildId, next);
+async function createCase({ guildId, user, moderator, action, reason, durationMs = null }) {
+  // one at a time per server, so two actions at once can never be given the same case number
+  return withLock(`case:${guildId}`, async () => {
+    const next = Number((await selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guildId]))?.n || 1);
+    await run(`INSERT INTO mod_cases (guild_id, number, user_id, user_tag, mod_id, mod_tag, action, reason, duration_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [guildId, next, user.id, tagOf(user), moderator?.id || null, tagOf(moderator), action, reason || null, durationMs, Date.now()]);
+    return await getCase(guildId, next);
+  });
 }
 
-const getCase = (guildId, number) => selectOne('SELECT * FROM mod_cases WHERE guild_id = ? AND number = ?', [guildId, number]);
-const history = (guildId, userId, limit = 50) => selectAll('SELECT * FROM mod_cases WHERE guild_id = ? AND user_id = ? ORDER BY number DESC LIMIT ?', [guildId, userId, limit]);
-const counts = (guildId, userId) => Object.fromEntries(selectAll('SELECT action, COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND user_id = ? GROUP BY action', [guildId, userId]).map(r => [r.action, Number(r.n)]));
+const getCase = async (guildId, number) => await selectOne('SELECT * FROM mod_cases WHERE guild_id = ? AND number = ?', [guildId, number]);
+const history = async (guildId, userId, limit = 50) => await selectAll('SELECT * FROM mod_cases WHERE guild_id = ? AND user_id = ? ORDER BY number DESC LIMIT ?', [guildId, userId, limit]);
+const counts = async (guildId, userId) => Object.fromEntries((await selectAll('SELECT action, COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND user_id = ? GROUP BY action', [guildId, userId])).map(r => [r.action, Number(r.n)]));
 
-function setReason(guildId, number, reason) {
-  run('UPDATE mod_cases SET reason = ? WHERE guild_id = ? AND number = ?', [reason, guildId, number]);
-  return getCase(guildId, number);
+async function setReason(guildId, number, reason) {
+  await run('UPDATE mod_cases SET reason = ? WHERE guild_id = ? AND number = ?', [reason, guildId, number]);
+  return await getCase(guildId, number);
 }
 
 // ── Showing a case ────────────────────────────────────────────────────────────
@@ -170,7 +174,7 @@ async function perform(interaction, { action, user, reason, durationMs = null, d
   let dmSent = false;
   try {
     // The message goes first: after a kick or ban Discord won't deliver it
-    if (['kick', 'softban', 'ban', 'timeout', 'warn'].includes(action)) dmSent = await notify(guild, user, { ...draft, number: (Number(selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guild.id])?.n) || 1) });
+    if (['kick', 'softban', 'ban', 'timeout', 'warn'].includes(action)) dmSent = await notify(guild, user, { ...draft, number: (Number((await selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guild.id]))?.n) || 1) });
     if (action === 'kick')      await member.kick(auditReason);
     if (action === 'ban')       await guild.members.ban(user.id, { deleteMessageSeconds: deleteSeconds, reason: auditReason });
     if (action === 'softban') {
@@ -182,7 +186,7 @@ async function perform(interaction, { action, user, reason, durationMs = null, d
     if (action === 'unban')     await guild.members.unban(user.id, auditReason);
   } catch (err) {
     if (err.partial) {
-      const c = createCase({ guildId: guild.id, user, moderator: interaction.user, action: 'ban', reason: why });
+      const c = await createCase({ guildId: guild.id, user, moderator: interaction.user, action: 'ban', reason: why });
       await sendLog(guild, caseEmbed(c, { user }));
       return { ok: false, text: `Partly done: ${err.message}.`, case: c };
     }
@@ -190,7 +194,7 @@ async function perform(interaction, { action, user, reason, durationMs = null, d
     return { ok: false, text };
   }
 
-  const c = createCase({ guildId: guild.id, user, moderator: interaction.user, action, reason: why, durationMs });
+  const c = await createCase({ guildId: guild.id, user, moderator: interaction.user, action, reason: why, durationMs });
   if (action === 'untimeout' || action === 'unban') dmSent = await notify(guild, user, c);
   await sendLog(guild, caseEmbed(c, { user }));
   const dmNote = !settings(guild.id).dm ? '' : dmSent ? ' They were sent a message.' : ' I couldn\'t message them (their DMs are closed).';
@@ -213,14 +217,14 @@ async function auto(guild, user, member, { action, reason, durationMs = null, de
   try {
     let dmSent = false;
     if (action !== 'warn') {   // told before the action, while a message can still reach them
-      const preview = { ...c, number: (selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guild.id])?.n || 1) };
+      const preview = { ...c, number: ((await selectOne('SELECT COALESCE(MAX(number), 0) + 1 AS n FROM mod_cases WHERE guild_id = ?', [guild.id]))?.n || 1) };
       dmSent = await notify(guild, user, preview);
     }
     if (action === 'timeout') { if (!member) return { ok: false, text: 'They had already left.' }; await member.timeout(Math.min(durationMs || 600_000, MAX_TIMEOUT), reason); }
     else if (action === 'kick') { if (!member) return { ok: false, text: 'They had already left.' }; await member.kick(reason); }
     else if (action === 'ban') await guild.members.ban(user.id, { deleteMessageSeconds: deleteSeconds, reason });
     else if (action === 'softban') { await guild.members.ban(user.id, { deleteMessageSeconds: deleteSeconds, reason }); await guild.members.unban(user.id, reason).catch(() => {}); }
-    const made = createCase({ guildId: guild.id, user, moderator: guild.client.user, action, reason, durationMs });
+    const made = await createCase({ guildId: guild.id, user, moderator: guild.client.user, action, reason, durationMs });
     if (action === 'warn') await notify(guild, user, made);
     if (writeLog) await sendLog(guild, caseEmbed(made, { user }));
     return { ok: true, case: made, dmSent, text: `Case #${made.number}` };

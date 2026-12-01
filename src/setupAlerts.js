@@ -53,10 +53,10 @@ const FREE_IDS = require('./freeGames').SQL_IDS;
 
 const PLATFORM = { kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube' };
 
-function viewStreamers(guild, user, note) {
+async function viewStreamers(guild, user, note) {
   const d = draftOf(guild.id, user.id, 'streamers');
-  const rows = selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username LIMIT 12', [guild.id]);
-  const total = selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id])?.n || 0;
+  const rows = await selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username LIMIT 12', [guild.id]);
+  const total = (await selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id]))?.n || 0;
   const lines = rows.map(s => `**${s.display_name || s.username}** (${PLATFORM[s.platform] || s.platform}) · ${s.is_live === 1 ? 'live now' : 'offline'} → ${chan(s.discord_channel_id)}${s.role_id ? ` · ${role(s.role_id)}` : ''}`);
 
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Streamer alerts').setDescription([
@@ -79,8 +79,8 @@ function viewStreamers(guild, user, note) {
   };
 }
 
-function viewStreamerRemove(guild) {
-  const subs = selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username LIMIT 25', [guild.id]);
+async function viewStreamerRemove(guild) {
+  const subs = await selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username LIMIT 25', [guild.id]);
   const menu = new StringSelectMenuBuilder().setCustomId('setup:streamers:rmpick').setPlaceholder('Pick a streamer to remove…')
     .addOptions(subs.map(s => ({ label: String(s.display_name || s.username).slice(0, 100), value: String(s.id), description: `${PLATFORM[s.platform] || s.platform} · ${s.is_live === 1 ? 'live now' : 'offline'}` })));
   return {
@@ -109,7 +109,7 @@ async function addStreamer(guild, by, d, input, overrideName) {
     username = channelId;
   }
 
-  if (selectOne('SELECT id FROM streamer_subscriptions WHERE guild_id = ? AND platform = ? AND username = ?', [guild.id, platform, username])) return fail('That streamer is already being watched in this server.');
+  if (await selectOne('SELECT id FROM streamer_subscriptions WHERE guild_id = ? AND platform = ? AND username = ?', [guild.id, platform, username])) return fail('That streamer is already being watched in this server.');
 
   const channel = guild.channels.cache.get(d.channelId);
   if (!channel) return fail('The alerts channel no longer exists. Pick it again.');
@@ -123,7 +123,7 @@ async function addStreamer(guild, by, d, input, overrideName) {
     displayName = displayName || displayHint || username;
   }
 
-  run('INSERT INTO streamer_subscriptions (guild_id, platform, username, display_name, discord_channel_id, role_id, is_live) VALUES (?, ?, ?, ?, ?, ?, 0)',
+  await run('INSERT INTO streamer_subscriptions (guild_id, platform, username, display_name, discord_channel_id, role_id, is_live) VALUES (?, ?, ?, ?, ?, ?, 0)',
     [guild.id, platform, username, displayName, channel.id, d.roleId || null]);
   audit({ action: 'Streamer added', actor: by, guild, details: `${displayName} (${PLATFORM[platform]}) → #${channel.name}` });
   if (platform === 'twitch') require('./platforms/twitchEventSub').requestSync();   // instant alerts (no-op when EventSub is off)
@@ -132,34 +132,34 @@ async function addStreamer(guild, by, d, input, overrideName) {
 
 async function handleStreamers(interaction, { guild, by, action }) {
   const d = draftOf(guild.id, by.id, 'streamers');
-  const show = (note) => respond(interaction, viewStreamers(guild, by, note));
+  const show = async (note) => respond(interaction, await viewStreamers(guild, by, note));
 
-  if (!action) return show();
+  if (!action) return await show();
   if (action === 'ch' || action === 'annch') {
     const channel = action === 'annch' ? kit.announcementChannel(guild) : interaction.channels.first();
-    if (!channel) return show(noteBad('I could not find that channel.'));
+    if (!channel) return await show(noteBad('I could not find that channel.'));
     const missing = missingIn(channel, guild);
-    if (missing.length) return show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    if (missing.length) return await show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
     d.channelId = channel.id;
-    return show();
+    return await show();
   }
-  if (action === 'role') { d.roleId = interaction.roles.first()?.id || null; return show(); }
+  if (action === 'role') { d.roleId = interaction.roles.first()?.id || null; return await show(); }
   if (action === 'add') {
-    if (!d.channelId) return show(noteBad('Choose the alerts channel first.'));
+    if (!d.channelId) return await show(noteBad('Choose the alerts channel first.'));
     return interaction.showModal(streamerModal());
   }
   if (action === 'addmodal') {
     await interaction.deferUpdate();
     const res = await addStreamer(guild, by, d, interaction.fields.getTextInputValue('url'), interaction.fields.getTextInputValue('name').trim());
-    return show(res.ok ? noteGood(res.text) : noteBad(res.text));
+    return await show(res.ok ? noteGood(res.text) : noteBad(res.text));
   }
-  if (action === 'rm') return respond(interaction, viewStreamerRemove(guild));
+  if (action === 'rm') return respond(interaction, await viewStreamerRemove(guild));
   if (action === 'rmpick') {
-    const sub = selectOne('SELECT * FROM streamer_subscriptions WHERE id = ? AND guild_id = ?', [interaction.values[0], guild.id]);
-    if (!sub) return show(noteBad('That streamer was already removed.'));
-    run('DELETE FROM streamer_subscriptions WHERE id = ?', [sub.id]);
+    const sub = await selectOne('SELECT * FROM streamer_subscriptions WHERE id = ? AND guild_id = ?', [interaction.values[0], guild.id]);
+    if (!sub) return await show(noteBad('That streamer was already removed.'));
+    await run('DELETE FROM streamer_subscriptions WHERE id = ?', [sub.id]);
     audit({ action: 'Streamer removed', actor: by, guild, details: `${sub.display_name || sub.username} (${PLATFORM[sub.platform]})` });
-    return show(noteGood(`Stopped watching **${sub.display_name || sub.username}**.`));
+    return await show(noteGood(`Stopped watching **${sub.display_name || sub.username}**.`));
   }
   return false;
 }
@@ -167,13 +167,13 @@ async function handleStreamers(interaction, { guild, by, action }) {
 // ── Game updates ──────────────────────────────────────────────────────────────
 
 const MAX_UPDATES = 20;
-const subsOf = (guildId) => selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS} ORDER BY game_name`, [guildId]);
+const subsOf = async (guildId) => await selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS} ORDER BY game_name`, [guildId]);
 const sourceLabel = (sub) => SOURCES[parseKey(sub.app_id).source]?.label || 'Steam';
 const alertLabel = (sub) => `${sub.game_name || sub.app_id} (${sourceLabel(sub)})`;
 
-function viewUpdates(guild, user, note) {
+async function viewUpdates(guild, user, note) {
   const d = draftOf(guild.id, user.id, 'updates');
-  const subs = subsOf(guild.id);
+  const subs = await subsOf(guild.id);
   const lines = subs.slice(0, 8).map(s => `**${s.game_name || s.app_id}** (${sourceLabel(s)}) → ${chan(s.channel_id)}${s.role_id ? ` · ${role(s.role_id)}` : ''}`);
   const src = d.source ? SOURCES[d.source] : null;
   const gameText = d.source === 'rss' ? (d.value || '*not entered*') : (d.name || '*not chosen*');
@@ -217,8 +217,8 @@ function viewUpdates(guild, user, note) {
   return { embeds: [embed], components };
 }
 
-function viewUpdateList(guild) {
-  const subs = subsOf(guild.id).slice(0, 25);
+async function viewUpdateList(guild) {
+  const subs = (await subsOf(guild.id)).slice(0, 25);
   const menu = new StringSelectMenuBuilder().setCustomId('setup:updates:pick').setPlaceholder('Pick an alert to change…')
     .addOptions(subs.map(s => ({ label: alertLabel(s).slice(0, 100), value: String(s.id), description: `#${guild.channels.cache.get(s.channel_id)?.name || 'deleted-channel'}` })));
   return {
@@ -251,10 +251,10 @@ async function addUpdate(guild, by, d) {
   if (!channel) return fail('The channel no longer exists. Pick it again.');
   const missing = missingIn(channel, guild);
   if (missing.length) return fail(`I can't post in ${channel}: missing **${missing.join(', ')}**.`);
-  if (subsOf(guild.id).length >= MAX_UPDATES) return fail(`This server already watches ${MAX_UPDATES} games. Remove one first.`);
+  if ((await subsOf(guild.id)).length >= MAX_UPDATES) return fail(`This server already watches ${MAX_UPDATES} games. Remove one first.`);
 
   const key = makeKey(d.source, d.value);
-  if (selectOne('SELECT id FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, key])) return fail('This server already has that alert. Use **Manage alerts** to change it.');
+  if (await selectOne('SELECT id FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, key])) return fail('This server already has that alert. Use **Manage alerts** to change it.');
 
   let name = d.name || SOURCES[d.source]?.games?.find(g => g.value === d.value)?.name || null;
   let latest = null, extra = '';
@@ -265,80 +265,80 @@ async function addUpdate(guild, by, d) {
   }
   name = name || latest?.game || d.value;
 
-  run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id, last_post_id) VALUES (?, ?, ?, ?, ?, ?)',
+  await run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id, last_post_id) VALUES (?, ?, ?, ?, ?, ?)',
     [guild.id, key, name, channel.id, d.roleId || null, latest ? String(latest.id) : null]);
   audit({ action: 'Game update alert added', actor: by, guild, details: `${name} (${SOURCES[d.source].label}) → #${channel.name}` });
-  const created = selectOne('SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, key]);
+  const created = await selectOne('SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, key]);
   return { ok: true, sub: created, text: `Now watching **${name}** (${SOURCES[d.source].label}) in ${channel}${d.roleId ? `, pinging ${role(d.roleId)}` : ''}.${latest ? ` Latest right now: *${latest.title}*. Only newer updates will be posted. Press **Send latest post as a test** below to see how a post looks.` : ' No updates found yet; the next one will be posted automatically.'}${extra}` };
 }
 
 async function handleUpdates(interaction, { guild, by, action, arg, client }) {
   const d = draftOf(guild.id, by.id, 'updates');
-  const show = (note) => respond(interaction, viewUpdates(guild, by, note));
-  const one = (id) => { const s = selectOne('SELECT * FROM game_subscriptions WHERE id = ? AND guild_id = ?', [id, guild.id]); return s && isUpdateKey(s.app_id) ? s : null; };
+  const show = async (note) => respond(interaction, await viewUpdates(guild, by, note));
+  const one = async (id) => { const s = await selectOne('SELECT * FROM game_subscriptions WHERE id = ? AND guild_id = ?', [id, guild.id]); return s && isUpdateKey(s.app_id) ? s : null; };
   const showOne = (sub, note) => respond(interaction, viewUpdateOne(guild, sub, note));
-  const gone = () => respond(interaction, { ...viewUpdateList(guild), content: 'That alert no longer exists.' });
+  const gone = async () => respond(interaction, { ...await viewUpdateList(guild), content: 'That alert no longer exists.' });
 
-  if (!action) return show();
-  if (action === 'src') { const v = interaction.values[0]; if (d.source !== v) { d.source = v; d.value = null; d.name = null; d.matches = null; } return show(); }
+  if (!action) return await show();
+  if (action === 'src') { const v = interaction.values[0]; if (d.source !== v) { d.source = v; d.value = null; d.name = null; d.matches = null; } return await show(); }
   if (action === 'game') {
     d.value = interaction.values[0];
     d.name = d.source === 'steam' ? d.matches?.find(m => String(m.appid) === d.value)?.name || null : SOURCES[d.source]?.games?.find(g => g.value === d.value)?.name || null;
-    return show();
+    return await show();
   }
   if (action === 'ch' || action === 'annch') {
     const channel = action === 'annch' ? kit.announcementChannel(guild) : interaction.channels.first();
-    if (!channel) return show(noteBad('I could not find that channel.'));
+    if (!channel) return await show(noteBad('I could not find that channel.'));
     const missing = missingIn(channel, guild);
-    if (missing.length) return show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
-    d.channelId = channel.id; return show();
+    if (missing.length) return await show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    d.channelId = channel.id; return await show();
   }
-  if (action === 'role') { d.roleId = interaction.roles.first()?.id || null; return show(); }
+  if (action === 'role') { d.roleId = interaction.roles.first()?.id || null; return await show(); }
   if (action === 'find') return interaction.showModal(findModal(d.source));
   if (action === 'findmodal') {
     await interaction.deferUpdate();
     const q = interaction.fields.getTextInputValue('q').trim();
     if (d.source === 'rss') {
-      if (!/^https?:\/\/\S+$/i.test(q)) return show(noteBad('Paste the full feed URL, starting with https://'));
-      d.value = q; d.name = null; return show();
+      if (!/^https?:\/\/\S+$/i.test(q)) return await show(noteBad('Paste the full feed URL, starting with https://'));
+      d.value = q; d.name = null; return await show();
     }
     const found = await require('./platforms/steam').searchGames(q);
-    if (!found.length) return show(noteBad(`Steam has no game matching "${q}".`));
+    if (!found.length) return await show(noteBad(`Steam has no game matching "${q}".`));
     d.matches = found; d.value = null; d.name = null;
-    return show('Pick the matching game from the list.');
+    return await show('Pick the matching game from the list.');
   }
   if (action === 'add') {
     await interaction.deferUpdate();
-    if (!d.source || !d.value || !d.channelId) return show(noteBad('Choose a source, a game and a channel first.'));
+    if (!d.source || !d.value || !d.channelId) return await show(noteBad('Choose a source, a game and a channel first.'));
     const res = await addUpdate(guild, by, d);
     if (res.ok) { d.value = null; d.name = null; d.matches = null; }
     // After adding, open that alert's own page: it has the "Send latest post as a test" button
     if (res.ok && res.sub) return showOne(res.sub, noteGood(res.text));
-    return show(res.ok ? noteGood(res.text) : noteBad(res.text));
+    return await show(res.ok ? noteGood(res.text) : noteBad(res.text));
   }
-  if (action === 'manage') return respond(interaction, viewUpdateList(guild));
-  if (action === 'pick') { const s = one(interaction.values[0]); return s ? showOne(s) : gone(); }
+  if (action === 'manage') return respond(interaction, await viewUpdateList(guild));
+  if (action === 'pick') { const s = await one(interaction.values[0]); return s ? showOne(s) : await gone(); }
 
   // Controls for one existing alert (arg = subscription id)
-  const sub = one(arg);
-  if (!sub) return gone();
+  const sub = await one(arg);
+  if (!sub) return await gone();
   if (action === 'och') {
     const channel = interaction.channels.first(), missing = missingIn(channel, guild);
     if (missing.length) return showOne(sub, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
-    run('UPDATE game_subscriptions SET channel_id = ? WHERE id = ?', [channel.id, sub.id]);
+    await run('UPDATE game_subscriptions SET channel_id = ? WHERE id = ?', [channel.id, sub.id]);
     audit({ action: 'Game update alert moved', actor: by, guild, details: `${sub.game_name} → #${channel.name}` });
     return showOne({ ...sub, channel_id: channel.id }, noteGood(`Now posts in ${channel}.`));
   }
   if (action === 'orole') {
     const r = interaction.roles.first();
-    run('UPDATE game_subscriptions SET role_id = ? WHERE id = ?', [r?.id || null, sub.id]);
+    await run('UPDATE game_subscriptions SET role_id = ? WHERE id = ?', [r?.id || null, sub.id]);
     audit({ action: 'Game update ping changed', actor: by, guild, details: `${sub.game_name} → ${r ? '@' + r.name : 'no ping'}` });
     return showOne({ ...sub, role_id: r?.id || null }, noteGood(r ? `Now pings ${r}.` : 'No longer pings a role.'));
   }
   if (action === 'orm') {
-    run('DELETE FROM game_subscriptions WHERE id = ?', [sub.id]);
+    await run('DELETE FROM game_subscriptions WHERE id = ?', [sub.id]);
     audit({ action: 'Game update alert removed', actor: by, guild, details: sub.game_name });
-    return respond(interaction, { ...viewUpdateList(guild), content: `Stopped watching **${sub.game_name}**.` });
+    return respond(interaction, { ...await viewUpdateList(guild), content: `Stopped watching **${sub.game_name}**.` });
   }
   if (action === 'otest') {
     await interaction.deferUpdate();
@@ -358,20 +358,20 @@ async function handleUpdates(interaction, { guild, by, action, arg, client }) {
 // ── Free games ────────────────────────────────────────────────────────────────
 
 const { STORES, IDS } = require('./freeGames');
-const freeRows = (guildId) => selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guildId]);
+const freeRows = async (guildId) => await selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guildId]);
 
 /** Point every followed store at one channel and role. The first time, all stores are switched on. */
-function saveFree(guild, channelId, roleId) {
-  const rows = freeRows(guild.id);
+async function saveFree(guild, channelId, roleId) {
+  const rows = await freeRows(guild.id);
   if (!rows.length) {
-    for (const appId of IDS) run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id) VALUES (?, ?, ?, ?, ?)', [guild.id, appId, STORES[appId].rowName, channelId, roleId]);
+    for (const appId of IDS) await run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id) VALUES (?, ?, ?, ?, ?)', [guild.id, appId, STORES[appId].rowName, channelId, roleId]);
     return;
   }
-  for (const row of rows) run('UPDATE game_subscriptions SET channel_id = ?, role_id = ? WHERE id = ?', [channelId, roleId, row.id]);
+  for (const row of rows) await run('UPDATE game_subscriptions SET channel_id = ?, role_id = ? WHERE id = ?', [channelId, roleId, row.id]);
 }
 
-function viewFree(guild, note) {
-  const rows = freeRows(guild.id), current = rows[0], on = new Set(rows.map(r => r.app_id));
+async function viewFree(guild, note) {
+  const rows = await freeRows(guild.id), current = rows[0], on = new Set(rows.map(r => r.app_id));
   const stores = IDS.map(id => `${on.has(id) ? 'On' : 'Off'}: ${STORES[id].label}`);
   return {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Free game alerts').setDescription([note,
@@ -392,39 +392,39 @@ function viewFree(guild, note) {
 }
 
 async function handleFree(interaction, { guild, by, action, arg }) {
-  const show = (note) => respond(interaction, viewFree(guild, note));
-  const current = freeRows(guild.id)[0];
+  const show = async (note) => respond(interaction, await viewFree(guild, note));
+  const current = (await freeRows(guild.id))[0];
 
-  if (!action) return show();
+  if (!action) return await show();
   if (action === 'ch' || action === 'annch') {
     const channel = action === 'annch' ? kit.announcementChannel(guild) : interaction.channels.first();
-    if (!channel) return show(noteBad('I could not find that channel.'));
+    if (!channel) return await show(noteBad('I could not find that channel.'));
     const missing = missingIn(channel, guild);
-    if (missing.length) return show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
-    saveFree(guild, channel.id, current?.role_id || null);
+    if (missing.length) return await show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    await saveFree(guild, channel.id, current?.role_id || null);
     audit({ action: current ? 'Free game alerts changed' : 'Free game alerts set up', actor: by, guild, details: `→ #${channel.name}` });
-    return show(noteGood(`Free game alerts go to ${channel}.`));
+    return await show(noteGood(`Free game alerts go to ${channel}.`));
   }
   if (action === 'role') {
-    if (!current) return show(noteBad('Choose a channel first.'));
+    if (!current) return await show(noteBad('Choose a channel first.'));
     const r = interaction.roles.first();
-    saveFree(guild, current.channel_id, r?.id || null);
+    await saveFree(guild, current.channel_id, r?.id || null);
     audit({ action: 'Free game ping changed', actor: by, guild, details: r ? `@${r.name}` : 'no ping' });
-    return show(noteGood(r ? `Now pings ${r}.` : 'No longer pings a role.'));
+    return await show(noteGood(r ? `Now pings ${r}.` : 'No longer pings a role.'));
   }
   if (action === 'store') {
-    if (!current || !STORES[arg]) return show(noteBad('Choose a channel first.'));
-    const existing = selectOne('SELECT id FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, arg]);
-    if (existing) run('DELETE FROM game_subscriptions WHERE id = ?', [existing.id]);
-    else run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id) VALUES (?, ?, ?, ?, ?)', [guild.id, arg, STORES[arg].rowName, current.channel_id, current.role_id]);
+    if (!current || !STORES[arg]) return await show(noteBad('Choose a channel first.'));
+    const existing = await selectOne('SELECT id FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, arg]);
+    if (existing) await run('DELETE FROM game_subscriptions WHERE id = ?', [existing.id]);
+    else await run('INSERT INTO game_subscriptions (guild_id, app_id, game_name, channel_id, role_id) VALUES (?, ?, ?, ?, ?)', [guild.id, arg, STORES[arg].rowName, current.channel_id, current.role_id]);
     audit({ action: `Free games on ${STORES[arg].label}`, actor: by, guild, details: existing ? 'off' : 'on' });
-    if (!freeRows(guild.id).length) return show(noteGood(`${STORES[arg].label} is off. No stores are followed, so free game alerts are off.`));
-    return show(noteGood(`${STORES[arg].label} is now ${existing ? 'off' : 'on'}.`));
+    if (!(await freeRows(guild.id)).length) return await show(noteGood(`${STORES[arg].label} is off. No stores are followed, so free game alerts are off.`));
+    return await show(noteGood(`${STORES[arg].label} is now ${existing ? 'off' : 'on'}.`));
   }
   if (action === 'off') {
-    run(`DELETE FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]);
+    await run(`DELETE FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]);
     audit({ action: 'Free game alerts removed', actor: by, guild });
-    return show(noteGood('Free game alerts turned off.'));
+    return await show(noteGood('Free game alerts turned off.'));
   }
   return false;
 }
@@ -432,9 +432,9 @@ async function handleFree(interaction, { guild, by, action, arg }) {
 // ── Entry point used by setup.js ──────────────────────────────────────────────
 
 const VIEWS = {
-  streamers: (guild, user, note) => viewStreamers(guild, user, note),
-  updates:   (guild, user, note) => viewUpdates(guild, user, note),
-  free:      (guild, user, note) => viewFree(guild, note),
+  streamers: async (guild, user, note) => await viewStreamers(guild, user, note),
+  updates:   async (guild, user, note) => await viewUpdates(guild, user, note),
+  free:      async (guild, user, note) => await viewFree(guild, note),
 };
 
 /** Returns true when the interaction was handled here. */

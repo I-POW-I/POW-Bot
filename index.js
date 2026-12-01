@@ -48,7 +48,18 @@ client.on('invalidated', () => {
   shutdown('session invalidated', 1);
 });
 
-client.login(process.env.BOT_TOKEN);
+// The database opens BEFORE the bot logs in, so nothing can run against storage that is not ready. On PostgreSQL the bot
+// never falls back to the old file (it would be out of date), so if the database cannot be reached it says so and exits;
+// Discloud then starts it again, and the retry begins again.
+(async () => {
+  try { await require('./src/database').init(); }
+  catch (err) {
+    log('FATAL', 'The PostgreSQL database cannot be reached, so the bot is not starting', { tag: 'DATA', cause: require('./src/dbCheck').explain(err), code: err?.code || 'none' });
+    await Promise.race([alerts.notify({ level: 'ERROR', category: 'system', title: 'PostgreSQL unreachable: the bot did not start', description: require('./src/dbCheck').explain(err) }), new Promise(r => setTimeout(r, 4000))]);
+    process.exit(1);
+  }
+  client.login(process.env.BOT_TOKEN);
+})();
 
 // ── Crash safety nets ─────────────────────────────────────────────────────────
 // Catch unhandled errors so the bot doesn't silently die
@@ -70,7 +81,7 @@ let shuttingDown = false;
 async function shutdown(reason, code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
-  try { flushDatabase(); } catch (_) {}
+  try { await flushDatabase(); } catch (_) {}
   try { await alerts.notifyShutdown(reason); } catch (_) {}
   try { client.destroy(); } catch (_) {}
   process.exit(code);

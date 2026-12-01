@@ -13,21 +13,21 @@ module.exports = {
     const logChannelId = getLogChannel(guild.id, 'messages');
     if (!logChannelId) return;
     const L = require('../src/logs');
-    if (!L.enabled(guild.id, 'msgBulk') || L.isIgnored(guild.id, firstMessage.channelId)) { for (const msg of messages.values()) store.remove(msg.id); return; }
+    if (!L.enabled(guild.id, 'msgBulk') || L.isIgnored(guild.id, firstMessage.channelId)) { for (const msg of messages.values()) await store.remove(msg.id); return; }
     const logChannel = guild.channels.cache.get(logChannelId);
     if (!logChannel) return;
 
     // Full transcript, oldest first. Messages missing from the cache come from the database.
     let known = 0;
-    const lines = [...messages.values()].reverse().map(msg => {
-      const stored = store.get(msg.id);
+    const lines = await Promise.all([...messages.values()].reverse().map(async msg => {
+      const stored = await store.get(msg.id);
       const authorTag = msg.author ? `${msg.author.tag} (${msg.author.id})` : stored ? `${stored.author_tag || 'Unknown'} (${stored.author_id})` : 'Unknown user';
       const text = msg.content || stored?.content || '';
       const files = msg.attachments?.size ? [...msg.attachments.values()].map(a => a.url) : (stored?.attachments || []).map(a => a.url);
       if (text || files.length) known++;
       return `[${authorTag}]: ${text || '(no text)'}${files.length ? ` ${files.join(' ')}` : ''}`;
-    });
-    for (const msg of messages.values()) store.remove(msg.id);
+    }));
+    for (const msg of messages.values()) await store.remove(msg.id);
 
     const transcript = lines.join('\n');
     const embed = new EmbedBuilder()

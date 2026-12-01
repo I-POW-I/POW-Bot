@@ -41,7 +41,9 @@ let state = null;
 function load() {
   if (state) return state;
   let raw = {};
-  try { raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* first run */ }
+  const stored = require('./settingsStore').read('global-config');      // PostgreSQL: the saved document; SQLite: null, so the file is used
+  if (stored) raw = stored;
+  else { try { raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { /* first run */ } }
   const d = DEFAULTS();
   state = {
     ...d, ...raw,
@@ -61,6 +63,7 @@ function load() {
 }
 
 function save() {
+  if (require('./settingsStore').write('global-config', state)) return;   // PostgreSQL: saved a moment later
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
     const tmp = FILE + '.tmp';

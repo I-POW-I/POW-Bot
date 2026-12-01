@@ -1,0 +1,108 @@
+/**
+ * The database layout, as numbered migrations. Each one runs once per database and is recorded in `schema_migrations`,
+ * so a later version of the bot only runs the migrations it has not run yet. Never edit one that has shipped: add a new one.
+ * Written once for both SQLite and PostgreSQL (see dialect.js for the few type differences).
+ */
+const { types } = require('./dialect');
+
+/** Every data table, in the order they are copied, with the key that gives each row a stable order. */
+const TABLES = [
+  { name: 'vc_sessions',            key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'channel_id', 'channel_name', 'joined_at', 'left_at', 'duration_ms', 'summary'], sum: 'joined_at' },
+  { name: 'stream_sessions',        key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'joined_at', 'left_at', 'duration_ms'], sum: 'joined_at' },
+  { name: 'announcements',          key: ['id'],   cols: ['id', 'style', 'title', 'payload', 'sent_at', 'sent_by', 'servers'], sum: 'sent_at' },
+  { name: 'mod_cases',              key: ['id'],   cols: ['id', 'guild_id', 'number', 'user_id', 'user_tag', 'mod_id', 'mod_tag', 'action', 'reason', 'duration_ms', 'created_at'], sum: 'created_at' },
+  { name: 'member_events',          key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'event', 'at', 'data'], sum: 'at' },
+  { name: 'message_store',          key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'author_id', 'author_tag', 'content', 'attachments', 'created_at', 'edited_at', 'author_bot'], sum: 'created_at' },
+  { name: 'streamer_subscriptions', key: ['id'],   cols: ['id', 'guild_id', 'platform', 'username', 'display_name', 'discord_channel_id', 'role_id', 'is_live', 'last_message_id', 'last_went_live', 'last_stream_title', 'last_updated_at'], sum: 'last_went_live' },
+  { name: 'game_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'app_id', 'game_name', 'channel_id', 'role_id', 'last_post_id', 'color'], sum: 'id' },
+  { name: 'activity',               key: ['guild_id', 'user_id', 'day', 'hour', 'channel_id'], cols: ['guild_id', 'user_id', 'day', 'hour', 'channel_id', 'messages', 'reactions'], sum: 'messages' },
+];
+
+function migrations(dialect) {
+  const { INT, ID } = types(dialect);
+  const pg = dialect === 'postgres';
+  return [
+    {
+      id: 1, name: 'tables',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS vc_sessions (id ${ID}, user_id TEXT NOT NULL, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, channel_name TEXT NOT NULL, joined_at ${INT} NOT NULL, left_at ${INT}, duration_ms ${INT}, summary ${INT} DEFAULT 0)`,
+        'CREATE INDEX IF NOT EXISTS idx_user_guild ON vc_sessions (user_id, guild_id)',
+        'CREATE INDEX IF NOT EXISTS idx_guild      ON vc_sessions (guild_id)',
+        'CREATE INDEX IF NOT EXISTS idx_joined     ON vc_sessions (joined_at)',
+
+        `CREATE TABLE IF NOT EXISTS stream_sessions (id ${ID}, user_id TEXT NOT NULL, guild_id TEXT NOT NULL, joined_at ${INT} NOT NULL, left_at ${INT}, duration_ms ${INT})`,
+        'CREATE INDEX IF NOT EXISTS idx_stream_user_guild ON stream_sessions (user_id, guild_id)',
+
+        `CREATE TABLE IF NOT EXISTS announcements (id ${ID}, style TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL, sent_at ${INT} NOT NULL, sent_by TEXT, servers ${INT} NOT NULL DEFAULT 0)`,
+        'CREATE INDEX IF NOT EXISTS idx_announcements_sent ON announcements (sent_at)',
+
+        `CREATE TABLE IF NOT EXISTS mod_cases (id ${ID}, guild_id TEXT NOT NULL, number ${INT} NOT NULL, user_id TEXT NOT NULL, user_tag TEXT, mod_id TEXT, mod_tag TEXT, action TEXT NOT NULL, reason TEXT, duration_ms ${INT}, created_at ${INT} NOT NULL)`,
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_mod_cases_number ON mod_cases (guild_id, number)',
+        'CREATE INDEX IF NOT EXISTS idx_mod_cases_user ON mod_cases (guild_id, user_id)',
+
+        `CREATE TABLE IF NOT EXISTS member_events (id ${ID}, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, event TEXT NOT NULL, at ${INT} NOT NULL, data TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_member_events_guild ON member_events (guild_id, at)',
+        'CREATE INDEX IF NOT EXISTS idx_member_events_user  ON member_events (guild_id, user_id)',
+
+        `CREATE TABLE IF NOT EXISTS message_store (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, author_id TEXT NOT NULL, author_tag TEXT, content TEXT, attachments TEXT, created_at ${INT} NOT NULL, edited_at ${INT}, author_bot ${INT} DEFAULT 0)`,
+        'CREATE INDEX IF NOT EXISTS idx_message_store_created ON message_store (created_at)',
+        'CREATE INDEX IF NOT EXISTS idx_message_store_guild   ON message_store (guild_id)',
+
+        `CREATE TABLE IF NOT EXISTS streamer_subscriptions (id ${ID}, guild_id TEXT NOT NULL, platform TEXT NOT NULL, username TEXT NOT NULL, display_name TEXT, discord_channel_id TEXT NOT NULL, role_id TEXT, is_live ${INT} DEFAULT 0, last_message_id TEXT, last_went_live ${INT}, last_stream_title TEXT, last_updated_at ${INT}, UNIQUE(guild_id, platform, username))`,
+        'CREATE INDEX IF NOT EXISTS idx_sub_platform ON streamer_subscriptions (platform)',
+        'CREATE INDEX IF NOT EXISTS idx_sub_guild    ON streamer_subscriptions (guild_id)',
+
+        `CREATE TABLE IF NOT EXISTS game_subscriptions (id ${ID}, guild_id TEXT NOT NULL, app_id TEXT NOT NULL, game_name TEXT, channel_id TEXT NOT NULL, role_id TEXT, last_post_id TEXT, color ${INT}, UNIQUE(guild_id, app_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_game_guild ON game_subscriptions (guild_id)',
+
+        // Counts only, never text: how many messages and reactions a member sent per day, hour (UTC) and channel
+        `CREATE TABLE IF NOT EXISTS activity (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, day TEXT NOT NULL, hour ${INT} NOT NULL, channel_id TEXT NOT NULL, messages ${INT} NOT NULL DEFAULT 0, reactions ${INT} NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id, day, hour, channel_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_activity_guild_day ON activity (guild_id, day)',
+        'CREATE INDEX IF NOT EXISTS idx_activity_user      ON activity (user_id)',
+      ],
+    },
+    {
+      // Databases made before these columns existed (SQLite file from an older version). New databases already have them.
+      id: 2, name: 'late columns',
+      tolerate: true,
+      sql: pg ? [] : [
+        `ALTER TABLE streamer_subscriptions ADD COLUMN last_updated_at ${INT}`,
+        `ALTER TABLE game_subscriptions ADD COLUMN color ${INT}`,
+        `ALTER TABLE message_store ADD COLUMN author_bot ${INT} DEFAULT 0`,
+        `ALTER TABLE vc_sessions ADD COLUMN summary ${INT} DEFAULT 0`,
+      ],
+    },
+    {
+      // Fortnite and Blizzard update alerts were removed (their sites can't be read reliably)
+      id: 3, name: 'remove retired game alerts',
+      sql: ["DELETE FROM game_subscriptions WHERE app_id LIKE 'fortnite:%' OR app_id LIKE 'blizzard:%'"],
+    },
+    {
+      // Server settings and owner settings, kept as whole documents (see settingsStore.js), and small bookkeeping values
+      id: 4, name: 'settings and bookkeeping',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at ${INT} NOT NULL)`,
+        'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
+      ],
+    },
+  ];
+}
+
+/** Run every migration this database has not had yet. Returns the ids it ran. */
+async function migrate(backend) {
+  await backend.exec('CREATE TABLE IF NOT EXISTS schema_migrations (id INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at BIGINT NOT NULL)');
+  const done = new Set((await backend.all('SELECT id FROM schema_migrations')).map(r => Number(r.id)));
+  const ran = [];
+  for (const m of migrations(backend.name)) {
+    if (done.has(m.id)) continue;
+    for (const statement of m.sql) {
+      try { await backend.run(statement); }
+      catch (err) { if (!m.tolerate) throw err; /* a column that is already there */ }
+    }
+    await backend.run('INSERT INTO schema_migrations (id, name, applied_at) VALUES (?, ?, ?)', [m.id, m.name, Date.now()]);
+    ran.push(m.id);
+  }
+  return ran;
+}
+
+module.exports = { TABLES, migrations, migrate };
