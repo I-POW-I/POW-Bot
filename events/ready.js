@@ -103,6 +103,7 @@ module.exports = {
     require('../src/tempVoice').sweep(client).catch(() => {});
     require('../src/wrapped').start(client);                // posts Server Wrapped in December where a server asked for it
     await require('../src/messageStore').start();                 // deletes stored messages after 7 days
+    require('../src/tasks').start(client);                   // the owner's scheduled tasks (/owner > Scheduled tasks)
     require('../src/backup').start(client);                 // weekly backup of the whole application to the owner's DMs
     require('../src/retention').start(client);              // ages out member and voice history, removes data for servers the bot has left
     require('../src/verification').startSweeper(client);   // removes members who never verify (only if enabled in /setup)

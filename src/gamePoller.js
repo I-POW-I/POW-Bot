@@ -104,7 +104,6 @@ async function pollUpdates(client) {
   if (!require('./globalConfig').featureEnabled('gameAlerts')) return;   // global switch (/owner features)
   const subs = unlocked(await selectAll(`SELECT * FROM game_subscriptions WHERE app_id NOT IN ${require('./freeGames').SQL_IDS}`, []));
   const fetched = new Map();   // app_id → update | null | Error
-  const mirrored = new Set();  // games already copied to the hub this round
 
   for (const sub of subs) {
     if (!isUpdateKey(sub.app_id)) continue;
@@ -116,7 +115,6 @@ async function pollUpdates(client) {
     }
     const update = fetched.get(sub.app_id);
     if (!update || update instanceof Error) continue;
-    if (!mirrored.has(sub.app_id)) { mirrored.add(sub.app_id); await require('./gameHub').mirror(client, sub.app_id, sub.game_name || update.game, update, postKeys(update)); }   // the owner's Game Updates Hub, once per game
 
     // A post can be known by more than one number (Steam's feed and its news API number the same post differently, and which
     // one answers can change from one check to the next), so every number and the title are remembered. Seeing any of them again is the same post.
@@ -134,7 +132,6 @@ async function pollUpdates(client) {
       }
     } catch (err) { log('WARN', 'Failed to post a game update', { game: sub.game_name, err }); }
   }
-  await require('./gameHub').pollOwned(client, mirrored).catch(() => {});   // games added in /owner > Game Hub, whether or not a server follows them
 }
 
 /** Every way a post can be recognised: its number(s) and its title (letters and digits only, no commas). */

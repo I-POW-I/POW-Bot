@@ -37,16 +37,36 @@ const STATIC_HOSTS = /^(cdn\.discordapp\.com|media\.discordapp\.net|static\.twit
 const remember = (key, val, ttl = KEEP_MS) => { cache.set(key, { val, until: Date.now() + ttl }); if (cache.size > 40) cache.delete(cache.keys().next().value); return val; };
 const recall = (key) => { const e = cache.get(key); if (!e) return undefined; if (e.until < Date.now()) { cache.delete(key); return undefined; } return e.val; };
 
+// Some picture hosts (Kick's among them) refuse a request that does not look like a browser.
+function pictureHeaders(u) {
+  const h = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', 'Accept': 'image/avif,image/webp,image/png,image/jpeg,image/*;q=0.8' };
+  try { if (/(^|\.)kick\.com$/i.test(new URL(u).hostname)) h.Referer = 'https://kick.com/'; } catch { /* no referer */ }
+  return h;
+}
+const badSeen = new Map();
+/** A picture that will not load used to vanish without a word. Say so once an hour per host. */
+function noteBadPicture(url, why) {
+  let host = 'unknown'; try { host = new URL(url).hostname; } catch { /* keep unknown */ }
+  const key = `${host}:${why}`, last = badSeen.get(key) || 0;
+  if (Date.now() - last < 3_600_000) return;
+  badSeen.set(key, Date.now());
+  require('../logger').log('WARN', `A card picture could not be loaded from ${host} (${why})`, { tag: 'UI' });
+}
+
 async function fetchImage(url) {
   const hit = recall(url);
   if (hit !== undefined) return hit;
   let ttl = FRESH_MS; try { if (STATIC_HOSTS.test(new URL(url).hostname)) ttl = KEEP_MS; } catch { /* keep the short time */ }
   try {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 6000);
-    const res = await fetch(url, { signal: ctl.signal }); clearTimeout(timer);
-    if (!res.ok) return remember(url, null, MISS_MS);
+    const get = (u) => fetch(u, { signal: ctl.signal, headers: pictureHeaders(u) });
+    let res = await get(url);
+    // a changing value added to the address (to get the newest picture) is refused by some picture hosts: ask again without it
+    if (!res.ok && /[?&]pb=\d+/.test(url)) res = await get(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, ''));
+    clearTimeout(timer);
+    if (!res.ok) { noteBadPicture(url, `answered ${res.status}`); return remember(url, null, MISS_MS); }
     return remember(url, await loadImage(Buffer.from(await res.arrayBuffer())), ttl);
-  } catch { return null; }                       // not cached: it may work next time
+  } catch (err) { noteBadPicture(url, err?.message || 'failed'); return null; }                       // not cached: it may work next time
 }
 
 const emojiDir = (() => { try { return path.dirname(require.resolve('@twemoji/svg/package.json')); } catch { return null; } })();

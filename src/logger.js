@@ -18,7 +18,7 @@ const PRIORITY = [
 ];
 const FILES = [
   [/\/(streamerPoller|platforms\/(kick|twitch|twitchEventSub|youtube|parseUrl))\.js$/, 'STREAM'],
-  [/\/(gamePoller|gameHub|freeGames|setupAlerts)\.js$|\/(updates|platforms)\/(sources|epicGames|steam|steamFree|giveaways)\.js$/, 'GAMES'],
+  [/\/(gamePoller|freeGames|setupAlerts)\.js$|\/(updates|platforms)\/(sources|epicGames|steam|steamFree|giveaways)\.js$/, 'GAMES'],
   [/\/(automod|checkpoint|moderation|raid|purge|setupModeration|setupCheckpoint|setupProtect|guildAuditLogEntryCreate)\.js$/, 'MOD'],
   [/\/(verification|welcome|setupWelcome|guildMemberAdd|guildMemberRemove|memberTracker|roleMenus|setupRoles)\.js$/, 'MEMBER'],
   [/\/(leaderboard|setupLeaderboard|wrapped|setupWrapped|activity|privacy|panelStats|usageStats)\.js$/, 'STATS'],

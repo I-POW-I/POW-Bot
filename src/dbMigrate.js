@@ -143,7 +143,7 @@ async function switchToPostgres({ client, by, onStep = () => {} }) {
     if (!configured()) return record('switch', false, ['`DATABASE_URL` is not set.']);
 
     onStep('Sending you a backup first');
-    const backup = await require('./backup').run(client);
+    const backup = await require('./backup').run(client, 'switch');
     if (!backup.ok) return record('switch', false, [`Stopped before anything changed: the backup could not be sent (${backup.error}). Open your DMs from this bot and try again.`]);
 
     let pg; try { pg = await openPg(); } catch (err) { return record('switch', false, [`Stopped before anything changed. Could not connect: ${require('./dbCheck').explain(err)}`]); }
@@ -198,7 +198,7 @@ async function switchToFile({ client, by, onStep = () => {} }) {
     if (!from || from.name !== 'postgres') return record('switch back', false, ['The bot is already using the file.']);
 
     onStep('Sending you a backup first');
-    const backup = await require('./backup').run(client);
+    const backup = await require('./backup').run(client, 'switch');
     if (!backup.ok) return record('switch back', false, [`Stopped before anything changed: the backup could not be sent (${backup.error}).`]);
 
     const t0 = Date.now(), tag = stamp(), tmpFile = path.join(DATA, 'pow-bot.from-postgres.db');

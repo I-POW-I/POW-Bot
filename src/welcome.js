@@ -74,7 +74,7 @@ async function onJoin(member) {
     try {
       const ctx = cards.contextFor(member);
       await member.send({ embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: guild.name, iconURL: guild.iconURL() || undefined })
-        .setDescription(cards.fill(c.welcomeDmText || cards.DM_DEFAULT, ctx).slice(0, 4000))] });
+        .setDescription(cards.fill(c.welcomeDmText || require('./messages').plain('welcome.dm', guild.id, { server: '{server}', user: '{user}' }) || cards.DM_DEFAULT, ctx).slice(0, 4000))] });
     } catch { /* their DMs are closed */ }
   }
 

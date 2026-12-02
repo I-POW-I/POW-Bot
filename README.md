@@ -45,6 +45,12 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 ---
 
+## Server setup advice
+
+`/setup` > Permission check shows what is missing. The two things that cause most problems: keep the bot's own role near the top of the role list (it cannot manage roles or members above it), and do not block it in channel or category permissions.
+
+---
+
 ## Data
 
 What is stored and for how long:

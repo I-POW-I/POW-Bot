@@ -30,6 +30,7 @@ const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig
 const memberLog = require('./memberLog');
 const { log }   = require('./logger');
 const alerts    = require('./errorAlerts');
+const messages  = require('./messages');
 
 const ACCENT = 0x2F6FD6;
 const COLOURS = { High: 0xED4245, Medium: 0xFAA61A, Low: 0x57F287 };
@@ -397,7 +398,7 @@ async function handleStart(interaction, client, guildId) {
   const reply = (content) => interaction.editReply({ content, embeds: [], components: [], files: [], attachments: [] });
 
   const lock = sKey(guildId, interaction.user.id);
-  if (busy.has(lock)) return inPlace ? null : reply('Your verification is already being processed. One moment.');
+  if (busy.has(lock)) return inPlace ? null : reply(messages.plain('verify.processing', guildId, {}));
   busy.add(lock);
   try {
     const { guild, member } = await resolveTarget(interaction, client, guildId);
@@ -405,12 +406,12 @@ async function handleStart(interaction, client, guildId) {
     if (!member) return reply('You are not a member of that server.');
 
     const s = settings(guild.id);
-    if (!isConfigured(s)) return reply('Verification is not set up yet. Ask a server admin to run `/setup`.');
-    if (member.roles.cache.has(s.roleId)) return reply('You are already verified.');
+    if (!isConfigured(s)) return reply(messages.plain('verify.notSetUp', guild.id, { server: guild.name }));
+    if (member.roles.cache.has(s.roleId)) return reply(messages.plain('verify.already', guild.id, { server: guild.name }));
 
     const key = sKey(guild.id, member.id);
     const lockedUntil = lockouts.get(key);
-    if (lockedUntil && lockedUntil > Date.now()) return reply(`Too many wrong codes. Try again ${ts(lockedUntil)}.`);
+    if (lockedUntil && lockedUntil > Date.now()) return reply(messages.plain('verify.locked', guild.id, { server: guild.name, time: ts(lockedUntil) }));
 
     const prior = await memberLog.priorCounts(guild.id, member.id);
     const a = assessAccount(member.user, prior);
@@ -422,7 +423,7 @@ async function handleStart(interaction, client, guildId) {
         components: [staffButtons(guild.id, member.id)],
       });
       trackLog(guild.id, member.id, sent);
-      return reply(`Your account is newer than ${s.minAgeDays} ${s.minAgeDays === 1 ? 'day' : 'days'}, so a moderator has to approve you. They have been told.`);
+      return reply(messages.plain('verify.tooNew', guild.id, { server: guild.name, days: `${s.minAgeDays} ${s.minAgeDays === 1 ? 'day' : 'days'}` }));
     }
 
     if (s.mode === 'captcha') {
@@ -431,14 +432,14 @@ async function handleStart(interaction, client, guildId) {
     }
 
     const res = await complete({ guild, member, method: 'button' });
-    return reply(res.ok ? `You are verified. Welcome to **${guild.name}**.` : res.error);
+    return reply(res.ok ? messages.plain('verify.done', guild.id, { server: guild.name }) : res.error);
   } finally { busy.delete(lock); }
 }
 
 async function handleEnter(interaction, guildId, nonce) {
   const session = sessions.get(sKey(guildId, interaction.user.id));
   if (!session || session.nonce !== nonce || session.expires < Date.now()) {
-    return interaction.update({ content: 'That code has expired. Press **Verify** again.', embeds: [], components: [], files: [] });
+    return interaction.update({ content: messages.plain('verify.expired', guildId, { server: interaction.client.guilds.cache.get(guildId)?.name || '' }), embeds: [], components: [], files: [] });
   }
   const modal = new ModalBuilder().setCustomId(`verify:modal:${guildId}:${nonce}`).setTitle('Enter the code')
     .addComponents(new ActionRowBuilder().addComponents(
@@ -459,12 +460,12 @@ async function handleModal(interaction, client, guildId, nonce) {
     if (!guild || !member) return reply('I can\'t find you in that server.');
     const key = sKey(guild.id, member.id);
     const session = sessions.get(key);
-    if (!session || session.nonce !== nonce || session.expires < Date.now()) return reply('That code has expired. Press **Verify** again.');
+    if (!session || session.nonce !== nonce || session.expires < Date.now()) return reply(messages.plain('verify.expired', guild.id, { server: guild.name }));
 
     const typed = interaction.fields.getTextInputValue('code').trim().toUpperCase();
     if (typed === session.code) {
       const res = await complete({ guild, member, method: 'human check', attempts: session.attempts + 1, startedAt: session.startedAt });
-      return reply(res.ok ? `That is correct. Welcome to **${guild.name}**.` : res.error);
+      return reply(res.ok ? messages.plain('verify.correct', guild.id, { server: guild.name }) : res.error);
     }
 
     session.attempts++;
@@ -475,7 +476,7 @@ async function handleModal(interaction, client, guildId, nonce) {
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
       const sent = await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('❌ Verification failed').setDescription(`${member} entered the wrong code **${MAX_ATTEMPTS}** times and is locked out for 10 minutes.`)], components: [staffButtons(guild.id, member.id)] });
       trackLog(guild.id, member.id, sent);
-      return reply(`That code was wrong and you have no attempts left. Try again ${ts(Date.now() + LOCKOUT_MS)}.`);
+      return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
     }
     const fresh = newSession(guild.id, member.id, session);
     return interaction.editReply(captchaMessage(guild.id, fresh, `That code was wrong. **${MAX_ATTEMPTS - session.attempts}** ${MAX_ATTEMPTS - session.attempts === 1 ? 'attempt' : 'attempts'} left.`));

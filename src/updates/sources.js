@@ -9,7 +9,7 @@
  *   "rss:https://…"      → any RSS / Atom feed
  *
  * Confirmed sources (documented / verified feeds): steam, minecraft, rss
- * Beta sources (read the publisher's news page; may need tweaking if a site changes): riot
+ * Beta sources (read the publisher's news page; may need tweaking if a site changes): riot, fortnite
  */
 
 const steam = require('../platforms/steam');
@@ -35,6 +35,10 @@ const SOURCES = {
     { value: 'valorant', name: 'VALORANT' },
     { value: 'tft',      name: 'Teamfight Tactics' },
   ] },
+  fortnite:  { label: 'Fortnite',         beta: true, games: [
+    { value: 'patch-notes', name: 'Fortnite: updates and patch notes' },
+    { value: 'news',        name: 'Fortnite: all news' },
+  ] },
   rss:       { label: 'RSS / Atom feed',  beta: false, games: null },
 };
 
@@ -44,6 +48,30 @@ const PAGES = {
   'riot:tft':      { name: 'Teamfight Tactics', listing: 'https://www.leagueoflegends.com/en-us/news/tags/patch-notes/', re: /\/en-us\/news\/game-updates\/teamfight-tactics-patch-[a-z0-9-]*\/?$/i },
   'riot:valorant': { name: 'VALORANT',          listing: 'https://playvalorant.com/en-us/news/tags/patch-notes/',        re: /\/en-us\/news\/game-updates\/valorant-patch-notes-[a-z0-9-]*\/?$/i },
 };
+
+const FN_NEWS = 'https://www.fortnite.com/news';
+const FN_ARTICLE = /^https:\/\/www\.fortnite\.com\/news\/[a-z0-9][a-z0-9-]*\/?$/i;
+const FN_PATCH = /patch|update|hotfix|release-notes|\bv?\d{1,2}[.-]\d{1,2}\b/i;
+
+/** Fortnite's news page: the article links in it (the page's own data first, then plain links), newest first as the page lists them. */
+function fortniteLinks(html) {
+  const found = [], add = (u) => { const abs = absolute(String(u).replace(/\\u002F/g, '/').replace(/\\\//g, '/'), FN_NEWS); if (abs && FN_ARTICLE.test(abs) && !found.includes(abs.replace(/\/$/, ''))) found.push(abs.replace(/\/$/, '')); };
+  const data = /<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i.exec(html);
+  if (data) for (const m of data[1].matchAll(/"(?:slug|url|link|href|path)"\s*:\s*"([^"]+)"/g)) { const v = m[1]; if (/^[a-z0-9][a-z0-9-]*$/i.test(v) && v.length > 6) add(`/news/${v}`); else if (/\/news\//.test(v)) add(v); }
+  for (const l of page.findLinks(html, FN_NEWS, FN_ARTICLE)) add(l);
+  return found;
+}
+
+/** The newest article on fortnite.com/news (the newest patch or update article for 'patch-notes'). */
+async function fortniteLatest(value, name) {
+  const html = await page.fetchText(`${FN_NEWS}?lang=en-US`);
+  let links = fortniteLinks(html);
+  if (value === 'patch-notes') links = links.filter(l => FN_PATCH.test(l.split('/').pop()));
+  if (!links.length) throw new Error(`Couldn't find any ${value === 'patch-notes' ? 'update articles' : 'articles'} on fortnite.com. The page may have changed, or it may be blocking the bot.`);
+  const url = links[0], art = await page.fetchText(url), m = page.pageMeta(art);
+  const title = (m.title || '').replace(/\s*[|–-]\s*Fortnite\s*$/i, '').trim() || 'Fortnite news';
+  return { id: url, title, url, body: page.mainContent(art), bodyKind: 'html', image: m.image || null, icon: null, date: Date.parse(m.published || '') || null, version: verFrom(title), game: name || 'Fortnite', source: 'Fortnite', buttons: [{ label: 'Read on fortnite.com', url }] };
+}
 
 // ── Keys ──────────────────────────────────────────────────────────────────────
 
@@ -207,6 +235,7 @@ async function fetchRaw(source, value, name) {
   switch (source) {
     case 'steam':     return steamLatest(value, name);
     case 'rss':       return rssLatest(value, name);
+    case 'fortnite':  return fortniteLatest(value, name);
     case 'minecraft': return value.startsWith('bedrock') ? minecraftBedrock(value, name) : minecraftJava(value, name);
     case 'riot': {
       const cfg = PAGES[`${source}:${value}`];
@@ -224,4 +253,4 @@ function fetchLatest(sub) {
   return fetchLatestFor(source, value, sub.game_name);
 }
 
-module.exports = { SOURCES, PAGES, parseKey, makeKey, isUpdateKey, fetchLatest, fetchLatestFor };
+module.exports = { SOURCES, PAGES, fortniteLinks, parseKey, makeKey, isUpdateKey, fetchLatest, fetchLatestFor };

@@ -85,7 +85,7 @@ async function build() {
 const stamp = (d = new Date()) => d.toISOString().slice(0, 10);
 
 /** Build a backup and send it to every owner. Returns { ok, error?, size?, scope? }. */
-async function run(client) {
+async function run(client, reason = 'manual') {
   const owners = ownerIds();
   if (!owners.length) return { ok: false, error: 'No owner is set (OWNER_IDS).' };
   try {
@@ -95,13 +95,13 @@ async function run(client) {
     for (const id of owners) {
       try {
         const user = await client.users.fetch(id);
-        await user.send({ content: `Weekly backup: ${scope}, ${count} files. .env is not included.`, files: [{ attachment: zip, name: `pow-bot-backup-${stamp()}.zip` }] });
+        await user.send({ content: `${reason === 'weekly' ? 'Weekly backup' : reason === 'switch' ? 'Safety backup before a database change' : 'Backup'}: ${scope}, ${count} files. .env is not included.`, files: [{ attachment: zip, name: `pow-bot-backup-${stamp()}.zip` }] });
         delivered++;
       } catch (err) { log('WARN', 'Could not send the backup to an owner (are DMs open?)', { owner: id, err }); }
     }
     if (!delivered) throw new Error('Discord would not deliver it: check that your DMs are open to this bot.');
-    globalConfig.update(s => { s.backup = { lastAt: Date.now(), size: zip.length, scope, error: null }; });
-    log('INFO', 'Backup sent', { size: zip.length, files: count });
+    globalConfig.update(s => { s.backup = { lastAt: Date.now(), size: zip.length, scope, error: null, reason }; });
+    log('INFO', `Backup sent (${reason})`, { size: zip.length, files: count });
     return { ok: true, size: zip.length, scope };
   } catch (err) {
     globalConfig.update(s => { s.backup = { ...(s.backup || {}), error: err.message, failedAt: Date.now() }; });
@@ -114,7 +114,7 @@ async function run(client) {
 function start(client) {
   const check = () => {
     const last = globalConfig.get().backup?.lastAt || 0, failed = globalConfig.get().backup?.failedAt || 0;
-    if (Date.now() - last >= EVERY_MS && Date.now() - failed >= 6 * 3_600_000) run(client).catch(() => {});
+    if (Date.now() - last >= EVERY_MS && Date.now() - failed >= 6 * 3_600_000) run(client, 'weekly').catch(() => {});
   };
   setTimeout(check, 5 * 60_000).unref?.();
   setInterval(check, 3_600_000).unref?.();

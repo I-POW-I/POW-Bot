@@ -86,4 +86,23 @@ async function exportAll(b) {
   return out;
 }
 
-module.exports = { fingerprint, compare, clear, copyAll, exportAll };
+/** Put exported rows (see exportAll) into an empty database. Returns the rows written per table. */
+async function importTables(to, tables, onProgress = () => {}) {
+  const written = {};
+  for (const t of TABLES) {
+    const rows = Array.isArray(tables?.[t.name]) ? tables[t.name] : [];
+    const one = `(${t.cols.map(() => '?').join(', ')})`;
+    for (let i = 0; i < rows.length; i += BATCH) {
+      const slice = rows.slice(i, i + BATCH);
+      await to.run(`INSERT INTO ${t.name} (${t.cols.join(', ')}) VALUES ${slice.map(() => one).join(', ')}`, slice.flatMap(r => t.cols.map(c => r[c] ?? null)));
+      onProgress(t.name, Math.min(i + BATCH, rows.length), rows.length);
+    }
+    written[t.name] = rows.length;
+    if (to.name === 'postgres' && HAS_IDENTITY.has(t.name)) {
+      await to.run(`SELECT setval(pg_get_serial_sequence('${t.name}', 'id'), COALESCE((SELECT MAX(id) FROM ${t.name}), 1), (SELECT MAX(id) FROM ${t.name}) IS NOT NULL)`);
+    }
+  }
+  return written;
+}
+
+module.exports = { fingerprint, compare, clear, copyAll, exportAll, importTables };

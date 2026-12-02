@@ -18,15 +18,25 @@ function stateText(key) {
   return `${base}${s.serversMayChange ? '' : ', locked'}`;
 }
 
+const areaList = () => [...new Set(messages.REGISTRY.map(m => m.area))];
+
 function viewList(note) {
-  const areas = new Map();
-  for (const m of messages.REGISTRY) { if (!areas.has(m.area)) areas.set(m.area, []); areas.get(m.area).push(m); }
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Messages').setDescription([note,
-    'The wording of what the bot says. Open one to pick a preset, change its text or write your own. Messages not listed here yet are still fixed in the code and move over in later updates.'].filter(Boolean).join('\n\n'));
-  for (const [area, list] of areas) embed.addFields({ name: area, value: list.map(m => `${messages.isChanged(m.key) ? '✏️' : '▫️'} ${clip(m.label, 60)}: ${stateText(m.key)}`).join('\n').slice(0, 1020) });
-  const menu = new StringSelectMenuBuilder().setCustomId('owner:msg_open').setPlaceholder('Open a message…')
-    .addOptions(messages.REGISTRY.slice(0, 25).map(m => ({ label: clip(m.label, 100), value: m.key, description: clip(`${m.area}: ${stateText(m.key)}`, 100) })));
+    'The wording of what the bot says. Pick a group, then open a message to choose a preset, change its text or write your own.', '',
+    ...areaList().map(a => { const all = messages.REGISTRY.filter(m => m.area === a), changed = all.filter(m => messages.isChanged(m.key)).length; return `**${a}**: ${all.length} message${all.length === 1 ? '' : 's'}${changed ? `, ${changed} changed` : ''}`; }), '',
+    `**Already here:** ${messages.COVERAGE.on.join(' · ')}`, `**Still worded in the code:** ${messages.COVERAGE.still.join(' · ')}`].filter(x => x !== undefined && x !== null && x !== false).join('\n').slice(0, 4000));
+  const menu = new StringSelectMenuBuilder().setCustomId('owner:msg_area').setPlaceholder('Pick a group of messages…')
+    .addOptions(areaList().slice(0, 25).map(a => ({ label: clip(a, 100), value: a })));
   return { embeds: [embed], components: [row(menu), row(btn('owner:to:grp_bot', 'Back'))] };
+}
+
+function viewArea(area, note) {
+  const list = messages.REGISTRY.filter(m => m.area === area);
+  if (!list.length) return viewList('That group does not exist.');
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(area).setDescription([note, ...list.map(m => `${messages.isChanged(m.key) ? '✏️' : '▫️'} ${clip(m.label, 70)}: ${stateText(m.key)}`)].filter(Boolean).join('\n').slice(0, 4000));
+  const menu = new StringSelectMenuBuilder().setCustomId('owner:msg_open').setPlaceholder('Open a message…')
+    .addOptions(list.slice(0, 25).map(m => ({ label: clip(m.label, 100), value: m.key, description: clip(stateText(m.key), 100) })));
+  return { embeds: [embed], components: [row(menu), row(btn('owner:msg_list', 'Back to groups'))] };
 }
 
 function viewMessage(key, note) {
@@ -36,14 +46,14 @@ function viewMessage(key, note) {
   const info = new EmbedBuilder().setColor(BLUE).setTitle(m.label).setDescription([note, m.desc, '',
     `**In use:** ${stateText(key)}`, `**Servers can change it:** ${s.serversMayChange ? 'yes' : 'no, locked'}`,
     `**Placeholders:** ${m.vars.map(v => `\`{${v}}\` ${messages.VARS[v]?.label || ''}`).join(' · ')}`, '', '**Preview** (with sample values)'].filter(x => x !== undefined && x !== null && x !== false).join('\n'));
-  const preview = new EmbedBuilder().setColor(view.colour ?? BLUE).setTitle(view.title).setDescription(view.description);
+  const preview = new EmbedBuilder().setColor(view.colour ?? BLUE).setDescription(m.plain ? view.description : `**${view.title}**\n${view.description}`);
   const presetMenu = new StringSelectMenuBuilder().setCustomId(`owner:msg_preset:${key}`).setPlaceholder('Pick a preset…')
     .addOptions([...m.presets.map(p => ({ label: p.label, value: p.id, description: clip(p.title, 100), default: s.preset === p.id })), { label: 'My own text', value: 'custom', description: 'Write it yourself', default: s.preset === 'custom' }]);
   const buttons = [btn(`owner:msg_edit:${key}`, 'Edit text…', ButtonStyle.Primary), btn(`owner:msg_new:${key}`, 'Write from scratch…'), btn(`owner:msg_lock:${key}`, s.serversMayChange ? 'Lock for servers' : 'Let servers change it'), btn(`owner:msg_reset:${key}`, 'Reset', ButtonStyle.Danger, !messages.isChanged(key))];
   const rows = [row(presetMenu), row(...buttons)];
   const extra = [];
   if (key === 'checkpoint.warning') extra.push(btn('owner:msg_push', 'Update posted warnings'));
-  extra.push(btn('owner:msg_list', 'Back to messages'));
+  extra.push(btn(`owner:msg_back:${key}`, 'Back'));
   rows.push(row(...extra));
   return { embeds: [info, preview], components: rows };
 }
@@ -81,6 +91,7 @@ async function handle(interaction, client) {
   }
   if (interaction.isStringSelectMenu()) {
     const v = interaction.values[0];
+    if (action === 'msg_area') return go(viewArea(v));
     if (action === 'msg_open') return go(viewMessage(v));
     if (action === 'msg_preset') {
       if (!messages.get(key) || (v !== 'custom' && !messages.get(key).presets.some(p => p.id === v))) return go(viewMessage(key, 'That preset does not exist.'));
@@ -93,6 +104,7 @@ async function handle(interaction, client) {
   }
   switch (action) {
     case 'msg_list': return go(viewList());
+    case 'msg_back': return go(viewArea(messages.get(key)?.area));
     case 'msg_edit': return interaction.showModal(textModal('edit', key)).then(() => true);
     case 'msg_new':  return interaction.showModal(textModal('new', key)).then(() => true);
     case 'msg_lock': {

@@ -5,7 +5,7 @@
  * own from scratch. A message can also be opened to servers, so each server can word it for itself; the owner decides
  * per message whether servers may. The text can use placeholders such as {server} and {reason}.
  *
- * Messages not listed here yet are still worded in code. They move over in later updates.
+ * Messages not listed here yet are still worded in code. COVERAGE below lists what is and is not on the engine.
  */
 
 const globalConfig = require('./globalConfig');
@@ -25,6 +25,9 @@ const VARS = {
   feature:  { label: 'The feature name, like Polls',        sample: 'Polls' },
   message:  { label: 'What the bot owner wrote',           sample: 'Please pick a welcome channel in /setup.' },
   command:  { label: 'The command, like /poll',             sample: '/poll' },
+  days:     { label: 'A number of days, like 3 days',      sample: '3 days' },
+  time:     { label: 'When, like in 10 minutes',           sample: 'in 10 minutes' },
+  user:     { label: 'The member\'s name',                 sample: 'Sam' },
 };
 
 // ── The messages ──────────────────────────────────────────────────────────────
@@ -91,6 +94,42 @@ const REGISTRY = [
       { id: 'short',    label: 'Short',    title: 'Not approved yet',      body: 'This server has not been approved yet.' },
     ],
   },
+  { key: 'verify.done', area: 'Verification replies', label: 'Verified by pressing the button', desc: 'Sent to a member who passes verification with the button. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Verified by pressing the button', body: 'You are verified. Welcome to **{server}**.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'You are verified.' }] },
+  { key: 'verify.correct', area: 'Verification replies', label: 'Verified with the right code', desc: 'Sent to a member who types the right code. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Verified with the right code', body: 'That is correct. Welcome to **{server}**.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Correct. You are in.' }] },
+  { key: 'verify.already', area: 'Verification replies', label: 'Already verified', desc: 'Sent to a member who is already verified. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Already verified', body: 'You are already verified.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'You are verified already.' }] },
+  { key: 'verify.notSetUp', area: 'Verification replies', label: 'Verification is not set up', desc: 'Sent when verification is pressed in a server that has not set it up. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Verification is not set up', body: 'Verification is not set up yet. Ask a server admin to run `/setup`.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Verification is not set up here yet.' }] },
+  { key: 'verify.tooNew', area: 'Verification replies', label: 'Account too new', desc: 'Sent to a member whose account is younger than the server allows. Only the text is shown, the title is not.', vars: ['server','days'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Account too new', body: 'Your account is newer than {days}, so a moderator has to approve you. They have been told.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Your account is too new, so a moderator will approve you.' }] },
+  { key: 'verify.locked', area: 'Verification replies', label: 'Locked out for now', desc: 'Sent to a member who has entered too many wrong codes. Only the text is shown, the title is not.', vars: ['server','time'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Locked out for now', body: 'Too many wrong codes. Try again {time}.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Too many wrong codes. Try again {time}.' }] },
+  { key: 'verify.noAttempts', area: 'Verification replies', label: 'Last wrong code', desc: 'Sent when the last attempt is wrong. Only the text is shown, the title is not.', vars: ['server','time'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Last wrong code', body: 'That code was wrong and you have no attempts left. Try again {time}.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Wrong again, no attempts left. Try {time}.' }] },
+  { key: 'verify.expired', area: 'Verification replies', label: 'The code ran out', desc: 'Sent when the code has expired. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'The code ran out', body: 'That code has expired. Press **Verify** again.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'That code ran out. Press **Verify** again.' }] },
+  { key: 'verify.processing', area: 'Verification replies', label: 'Already being checked', desc: 'Sent when someone presses verify twice quickly. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Already being checked', body: 'Your verification is already being processed. One moment.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'One moment, still checking you.' }] },
+  {
+    key: 'welcome.dm', area: 'Welcome', label: 'Welcome message to a new member', desc: 'The private message a new member gets when the server has it switched on, unless the server wrote its own in /setup > Welcome.',
+    vars: ['server', 'user'], colour: 0x5865F2,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'Welcome to {server}', body: 'Welcome to **{server}**, {user}! Have a look around and say hello.' },
+      { id: 'short',    label: 'Short',    title: 'Welcome',             body: 'Welcome to **{server}**, {user}!' },
+      { id: 'warm',     label: 'Warm',     title: 'Glad you are here',   body: 'Hi {user}, welcome to **{server}**. Take your time to look around, and say hello when you are ready.' },
+    ],
+  },
   {
     key: 'checkpoint.warning', area: 'Security Check Point', label: 'The warning in the trap channel', desc: 'The message pinned in the do-not-post channel.',
     vars: ['server', 'action'], colour: 0xED4245,
@@ -133,8 +172,15 @@ const REGISTRY = [
   mod('unban', 'Unban', MOD_VARS, 'You were unbanned from **{server}**.\n\n**Reason:** {reason}', 'Unbanned from **{server}**.'),
 ];
 
+/** Which messages are on the engine, and which are still worded in the code (shown in /owner > Messages). */
+const COVERAGE = {
+  on: ['Moderation messages to members', 'Security Check Point (warning, removal messages)', 'Verification replies to members', 'Welcome message to a new member', 'Switched off, blocked and waiting for approval', 'Message from the bot owner to a server owner'],
+  still: ['Welcome and leave posts (their own card designer in /setup)', 'Staff log posts (verification, raids, moderation logs)', 'Alert, restart and digest messages sent to the owner', 'Command replies such as polls, giveaways, tickets and reminders', 'Button and menu labels'],
+};
 const BY_KEY = new Map(REGISTRY.map(m => [m.key, m]));
 const get = (key) => BY_KEY.get(key) || null;
+/** Just the text of a message, for replies that have no title. */
+const plain = (key, guildId, vars = {}) => render(key, guildId, vars).description;
 const preset = (m, id) => m.presets.find(p => p.id === id) || m.presets[0];
 
 // ── What the owner chose ──────────────────────────────────────────────────────
@@ -203,4 +249,4 @@ function render(key, guildId, vars = {}) {
 }
 const sampleVars = (key) => Object.fromEntries((get(key)?.vars || []).map(n => [n, VARS[n]?.sample ?? n]));
 
-module.exports = { REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };
+module.exports = { COVERAGE, plain, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };

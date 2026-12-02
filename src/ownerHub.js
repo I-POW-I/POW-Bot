@@ -64,7 +64,7 @@ const SECTIONS = [
   { key: 'announce',  group: 'bot',     emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
   { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
   { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
-  { key: 'gamehub',   group: 'control', emoji: '🎮', label: 'Game Hub',                 desc: 'Every game the hub covers: test, add, pause, repair', ownerOnly: true },
+  { key: 'tasks',     group: 'control', emoji: '⏰', label: 'Scheduled tasks',          desc: 'Backups, checks and restarts at times you choose', ownerOnly: true },
   { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
   { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
   { key: 'access',    group: 'control', emoji: '🔑', label: 'Access',                   desc: 'What bot admins can and cannot do', ownerOnly: true },
@@ -657,7 +657,7 @@ async function openSection(interaction, client, key) {
     return list.length === 1 ? openSection(interaction, client, list[0].key) : show(interaction, viewGroup(uid, gk));
   }
   const def = SECTIONS.find(s => s.key === key);
-  if (def && !access.can(uid, { access: '__owner', logs: 'logsettings', features: 'control', approval: 'blocks' }[def.key] || def.key)) return say(interaction, 'You do not have access to that section. The bot owner can change this in /owner > Access.');
+  if (def && !access.can(uid, { access: '__owner', logs: 'logsettings', features: 'control', approval: 'blocks', tasks: '__owner' }[def.key] || def.key)) return say(interaction, 'You do not have access to that section. The bot owner can change this in /owner > Access.');
   switch (key) {
     case 'overview': await interaction.deferUpdate(); return show(interaction, await viewOverview(client));
     case 'servers':  return show(interaction, viewServers(client, 0));
@@ -674,9 +674,9 @@ async function openSection(interaction, client, key) {
     case 'features': return show(interaction, require('./ownerFeatures').viewList());
     case 'health':   await interaction.deferUpdate(); return show(interaction, await require('./ownerExtra').healthView(client));
     case 'support':  return show(interaction, require('./ownerSupport').viewList(client));
+    case 'tasks':    return show(interaction, require('./ownerTasks').viewList());
     case 'logs':     return show(interaction, require('./ownerLogs').view());
     case 'messages': return show(interaction, require('./ownerMessages').viewList());
-    case 'gamehub':  await interaction.deferUpdate(); return show(interaction, await require('./ownerGameHub').viewList(client));
     default:         return show(interaction, viewHome(client, uid));
   }
 }
@@ -712,9 +712,9 @@ async function handleComponent(interaction, client) {
   if (action.startsWith('acc_')) return require('./ownerAccess').handle(interaction);
   if (action.startsWith('sp_')) return require('./ownerSupport').handle(interaction, client);
   if (action.startsWith('fx_') || action.startsWith('ap_')) return require('./ownerFeatures').handle(interaction, client);
+  if (action.startsWith('tk_')) return require('./ownerTasks').handle(interaction, client);
   if (action.startsWith('lg_')) return require('./ownerLogs').handle(interaction);
   if (action.startsWith('msg_')) return require('./ownerMessages').handle(interaction, client);
-  if (action.startsWith('gh_')) return require('./ownerGameHub').handle(interaction, client);
 
   // ── Modals ──
   if (interaction.isModalSubmit()) {

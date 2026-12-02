@@ -8,6 +8,9 @@ const zlib   = require('zlib');
 const dbMigrate = require('./dbMigrate');
 const database  = require('./database');
 const { audit } = require('./diagnostics');
+const restore = require('./restore');
+const tidy = require('./dbTidy');
+const { log } = require('./logger');
 
 const BLUE = 0x5865F2, GREEN = 0x57F287, AMBER = 0xFAA61A;
 const ephemeral = 64;
@@ -31,6 +34,7 @@ async function view(note) {
     `**Using now:** ${pg ? '**PostgreSQL**, the managed database on Discloud' : '**the file database** (data/pow-bot.db)'}`,
     `**PostgreSQL address (\`DATABASE_URL\`):** ${s.configured ? 'set' : 'not set'}`,
     s.rows != null ? `**Stored:** ${s.rows.toLocaleString('en-GB')} rows${s.size ? `, ${s.size}` : ''}, plus every server's settings` : null,
+    (() => { const h = tidy.history(); return h.grew && h.grew.days > 0 ? `**Growth over ${h.grew.days} day${h.grew.days === 1 ? '' : 's'}:** ${h.grew.rows >= 0 ? '+' : ''}${h.grew.rows.toLocaleString('en-GB')} rows, ${h.grew.size >= 0 ? '+' : '-'}${tidy.mb(Math.abs(h.grew.size))}` : null; })(),
     s.busy ? `**Running now:** ${s.busy}` : null,
     '',
     pg ? 'Everything is saved to PostgreSQL as it happens. **Switch back** copies it into the file database if you ever want to leave.'
@@ -41,6 +45,7 @@ async function view(note) {
   return { embeds: [embed], components: [
     row(btn('owner:db_check', 'Check connection', ButtonStyle.Secondary, busy || !s.configured), btn('owner:db_dry', 'Dry run', ButtonStyle.Secondary, busy || pg || !s.configured), btn('owner:db_test', 'Test import', ButtonStyle.Secondary, busy || pg || !s.configured)),
     row(btn('owner:db_switch', 'Switch to PostgreSQL…', ButtonStyle.Primary, busy || pg || !s.configured), btn('owner:db_back', 'Switch back to the file…', ButtonStyle.Danger, busy || !pg), btn('owner:db_export', 'Export a copy'), btn('owner:db_refresh', 'Refresh'), btn('owner:home', 'Back')),
+    row(btn('owner:db_restore', 'Restore from a backup…', ButtonStyle.Danger, busy || restore.isBusy()), btn('owner:db_tidy', `Tidy up old copies${tidy.leftovers().length ? ` (${tidy.leftovers().length})` : ''}`)),
   ] };
 }
 
@@ -95,6 +100,32 @@ async function handle(interaction, client) {
     await redo(); return true;
   }
 
+  if (action === 'db_tidy') { await interaction.update(tidyView(interaction.user.id)); return true; }
+  if (action === 'db_tidygo') {
+    const p = confirms.get(parts[2]);
+    if (!p || p.kind !== 'tidy' || p.userId !== interaction.user.id || p.expires < Date.now()) { await interaction.update(await view('That confirmation expired. Start again.')); return true; }
+    confirms.delete(parts[2]);
+    const r = tidy.removeLeftovers(interaction.user);
+    await interaction.update(await view(`Deleted ${r.deleted} old cop${r.deleted === 1 ? 'y' : 'ies'} and freed ${tidy.mb(r.bytes)}.`)); return true;
+  }
+
+  if (action === 'db_restore') {
+    await interaction.deferUpdate();
+    const r = await askForFile(interaction.user, client);
+    await interaction.editReply(await view(r)); return true;
+  }
+  if (action === 'db_rgo') {
+    const p = confirms.get(parts[2]);
+    if (!p || p.kind !== 'restore' || p.userId !== interaction.user.id || p.expires < Date.now()) { await interaction.update({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore').setDescription('That confirmation expired. Press Restore from a backup again.')], components: [] }); return true; }
+    confirms.delete(parts[2]);
+    await interaction.deferUpdate();
+    const onStep = progress(interaction);
+    const res = await restore.apply({ client, by: interaction.user, parsed: p.parsed, onStep });
+    await interaction.editReply({ embeds: [new EmbedBuilder().setColor(res.ok ? GREEN : AMBER).setTitle(res.ok ? 'Restore finished' : 'Restore did not finish').setDescription(res.lines.join('\n'))], components: [] });
+    return true;
+  }
+  if (action === 'db_rno') { confirms.delete(parts[2]); await interaction.update({ embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Restore').setDescription('Cancelled. Nothing was changed.')], components: [] }); return true; }
+
   if (action === 'db_export') {
     await interaction.deferUpdate();
     try {
@@ -110,4 +141,38 @@ async function handle(interaction, client) {
   return false;
 }
 
-module.exports = { view, handle };
+function tidyView(userId) {
+  const list = tidy.leftovers(), total = list.reduce((a, f) => a + f.size, 0);
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Tidy up old copies').setDescription([
+    list.length ? `These dated copies were left behind by earlier moves and restores. They take **${tidy.mb(total)}**:\n${list.slice(0, 15).map(f => `• \`${f.name}\` (${tidy.mb(f.size)})`).join('\n')}${list.length > 15 ? `\n…and ${list.length - 15} more` : ''}` : 'There are no old copies to remove.',
+    '', `**Never touched:** ${tidy.kept().map(f => `\`${f.name}\``).join(', ') || 'the live files'}.`,
+    '-# Old copies are only worth keeping while you are unsure about a move. Deleting them cannot be undone.'].join('\n'));
+  const comps = list.length ? [row(btn(`owner:db_tidygo:${remember('tidy', userId)}`, `Delete ${list.length} cop${list.length === 1 ? 'y' : 'ies'}`, ButtonStyle.Danger), btn('owner:db_cancel', 'Back'))] : [row(btn('owner:db_cancel', 'Back'))];
+  return { embeds: [embed], components: comps };
+}
+
+/** DM the owner, wait for the backup file, read it, and show what it would change. Returns the note for the Database screen. */
+async function askForFile(user, client) {
+  let dm;
+  try { dm = await user.createDM(); await dm.send({ embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Restore from a backup').setDescription(['Send the backup file here as an attachment within **3 minutes**.', 'It can be the weekly backup zip, or an export from **Export a copy**. Nothing changes yet: you will see what it holds and confirm first.', `-# Largest file accepted: ${Math.round(restore.MAX_FILE / 1048576)} MB. Delete the file from the chat afterwards: it holds member IDs.`].join('\n'))] }); }
+  catch { return 'Could not message you. Open your DMs from this server and try again.'; }
+  dm.awaitMessages({ filter: m => m.author.id === user.id && m.attachments.size > 0, max: 1, time: 180_000, errors: ['time'] }).then(async (got) => {
+    const att = got.first().attachments.first();
+    const fail = (t) => dm.send({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore').setDescription(t)] }).catch(() => {});
+    if (att.size > restore.MAX_FILE) return fail(`That file is ${(att.size / 1048576).toFixed(1)} MB, which is over the ${Math.round(restore.MAX_FILE / 1048576)} MB limit.`);
+    let parsed;
+    try {
+      const res = await fetch(att.url); if (!res.ok) throw new Error(`Discord answered ${res.status}`);
+      parsed = await restore.parse(Buffer.from(await res.arrayBuffer()), att.name || '');
+    } catch (err) { log('WARN', 'Restore file could not be read', { tag: 'DATA', err }); return fail(`That file could not be used: ${err.message}`); }
+    const pl = await restore.plan(parsed), nonce = remember('restore', user.id);
+    confirms.get(nonce).parsed = parsed;
+    await dm.send({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore this backup?').setDescription([
+      ...pl.lines, '', pl.newer ? '**This backup holds less recent data than the bot has now.** Anything newer is lost, except for the safety backup you get first.' : null,
+      '1. A safety backup of what the bot holds now is sent to you first. If that fails, nothing changes.', '2. The bot holds still for a few seconds while the data is replaced and every table is checked.', '3. If anything does not match, the previous data is put back.'].filter(Boolean).join('\n').slice(0, 4000))],
+      components: [row(btn(`owner:db_rgo:${nonce}`, 'Restore now', ButtonStyle.Danger), btn(`owner:db_rno:${nonce}`, 'Cancel'))] });
+  }).catch(() => dm.send({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore').setDescription('No file arrived in 3 minutes, so this was cancelled. Nothing changed.')] }).catch(() => {}));
+  return 'Check your DMs: the bot is waiting for the backup file.';
+}
+
+module.exports = { view, handle, tidyView, _confirms: confirms };

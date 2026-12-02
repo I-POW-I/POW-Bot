@@ -76,8 +76,8 @@ function toolsView(note) {
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Owner tools').setDescription([note,
     '**Stat check**: look at how one member\'s voice days and streaks add up, to check a number.',
     '**Health**: how responsive the bot is, memory and the database.',
-    '**Game Updates Hub**: whether the hub server is connected and which games have a channel.'].filter(Boolean).join('\n'))],
-  components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_hub', 'Game Updates Hub'), btn('owner:x_cmds', 'Switch commands off')),
+    '**Test update sources**: reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.',].filter(Boolean).join('\n'))],
+  components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_src', 'Test update sources'), btn('owner:x_cmds', 'Switch commands off')),
     row(btn('owner:x_save', 'Save data now'), btn('owner:to:grp_control', 'Back'))] };
 }
 
@@ -134,14 +134,15 @@ async function healthView(client) {
   const backup = cfg.backup?.lastAt ? `${ts(cfg.backup.lastAt)}${cfg.backup.error ? ', last attempt failed' : ''}` : 'none sent yet';
   const problems = [];
   if (!dbOk) problems.push('The database did not answer');
-  if (max > 1000) problems.push('Long freezes, which cause "Unknown interaction" errors');
-  else if (p99 > 200) problems.push('Some slow moments');
+  const warmingUp = process.uptime() < 900;   // the first minutes after a restart are busy (voice rejoin, caches), so they are not judged
+  if (!warmingUp && max > 1000) problems.push('Long freezes, which cause "Unknown interaction" errors');
+  else if (!warmingUp && p99 > 200) problems.push('Some slow moments');
   if (cfg.backup?.error) problems.push('The last backup failed');
   if (restarts >= 3) problems.push(`${restarts} restarts in the last day`);
   const approval = require('./approval').pendingList().length;
   if (approval) problems.push(`${approval} server${approval === 1 ? ' is' : 's are'} waiting for approval`);
-  const embed = new EmbedBuilder().setColor(!dbOk || max > 1000 ? RED : problems.length ? 0xFEE75C : GREEN).setTitle('Health')
-    .setDescription(`${problems.length ? problems.map(p => `⚠️ ${p}`).join('\n') : '✅ Everything looks fine'}\n-# Delays are measured since the last time this was opened (or the last restart).`)
+  const embed = new EmbedBuilder().setColor(!dbOk || (!warmingUp && max > 1000) ? RED : problems.length ? 0xFEE75C : GREEN).setTitle('Health')
+    .setDescription(`${problems.length ? problems.map(p => `⚠️ ${p}`).join('\n') : '✅ Everything looks fine'}\n-# Delays are measured since the last time this was opened (or the last restart).${warmingUp ? '\n-# The bot started a few minutes ago, so slow moments right now are not counted as problems.' : ''}`)
     .addFields(
       { name: 'Typical delay', value: `${mean.toFixed(0)} ms`, inline: true },
       { name: 'Worst 1%', value: `${p99.toFixed(0)} ms`, inline: true },
@@ -159,14 +160,23 @@ async function healthView(client) {
   return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), btn('owner:x_tools', 'Back'))] };
 }
 
-function hubView(client) {
-  const hub = require('./gameHub'), st = hub.status();
-  const guild = st.guildId && client.guilds.cache.get(st.guildId);
-  const embed = new EmbedBuilder().setColor(st.enabled && guild ? GREEN : st.enabled ? RED : BLUE).setTitle('Game Updates Hub')
-    .setDescription(!st.enabled ? 'Not set up. Add `GAME_UPDATES_HUB_GUILD_ID` (the ID of your own server) to the bot\'s variables, give the bot Manage Channels there, then restart.'
-      : !guild ? 'The ID is set, but the bot is not in that server.' : `Connected to **${guild.name}**. Every new game update is copied there, one channel per game.`)
-    .addFields({ name: 'Games with a channel', value: String(st.channels), inline: true }, { name: 'Server', value: guild ? guild.name : 'not found', inline: true });
-  return { embeds: [embed], components: [row(btn('owner:x_tools', 'Back'))] };
+/** Reads the newest post of every game source so a broken one shows up here, not in a server. */
+async function sourcesView(results) {
+  const embed = new EmbedBuilder().setColor(!results ? BLUE : results.some(r => !r.ok) ? RED : GREEN).setTitle('Update sources');
+  if (!results) return { embeds: [embed.setDescription('Reads the newest post from every game source the bot offers and shows what worked. It takes up to half a minute and posts nothing.')], components: [row(btn('owner:x_srcgo', 'Run the test', ButtonStyle.Primary), btn('owner:x_tools', 'Back'))] };
+  const lines = results.map(r => r.ok ? `✅ **${r.label}**: ${String(r.title).slice(0, 70)}${r.date ? ` · <t:${Math.floor(r.date / 1000)}:R>` : ''} · ${(r.ms / 1000).toFixed(1)}s` : `❌ **${r.label}**: ${String(r.error).slice(0, 150)}`);
+  embed.setDescription(lines.join('\n').slice(0, 4000)).setFooter({ text: `${results.filter(r => r.ok).length} of ${results.length} worked. Sources marked beta read a news page, so they can break when the site changes.` });
+  return { embeds: [embed], components: [row(btn('owner:x_srcgo', 'Run again', ButtonStyle.Primary), btn('owner:x_tools', 'Back'))] };
+}
+async function testSources() {
+  const { SOURCES, fetchLatestFor } = require('./updates/sources');
+  const jobs = [{ label: 'Steam (Counter-Strike 2)', source: 'steam', value: '730' }];
+  for (const [source, s] of Object.entries(SOURCES)) for (const g of s.games || []) jobs.push({ label: `${s.label}${s.beta ? ' (beta)' : ''}: ${g.name}`, source, value: g.value });
+  return Promise.all(jobs.map(async (j) => {
+    const t0 = Date.now();
+    try { const u = await Promise.race([fetchLatestFor(j.source, j.value, j.label), new Promise((_, no) => setTimeout(() => no(new Error('No answer in 30 seconds')), 30_000))]); return u ? { ...j, ok: true, title: u.title, date: u.date, ms: Date.now() - t0 } : { ...j, ok: false, error: 'It answered, but there is nothing posted yet', ms: Date.now() - t0 }; }
+    catch (err) { return { ...j, ok: false, error: err.message, ms: Date.now() - t0 }; }
+  }));
 }
 
 // ── Usage and errors ───────────────────────────────────────────────────────────
@@ -203,7 +213,7 @@ function usageView(days = 30, client = null, note) {
   const periods = row(...PERIODS.map(p => btn(`owner:x_stats:${p}`, p === 365 ? 'Year' : `${p} days`, p === days ? ButtonStyle.Primary : ButtonStyle.Secondary)));
   const keep = new StringSelectMenuBuilder().setCustomId(`owner:x_ret:${days}`).setPlaceholder(`How long to keep usage numbers: ${usage.retentionDays()} days`)
     .addOptions(usage.RETENTION_CHOICES.map(n => ({ label: n === 365 ? '12 months' : n === 730 ? '2 years' : `${n} days`, value: String(n), default: n === usage.retentionDays() })));
-  return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
+  return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}:again`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
 function errorsView() {
@@ -244,8 +254,9 @@ async function handle(interaction, client) {
       audit({ action: 'Owner: data saved now', actor: by });
       await interaction.update(toolsView('Everything is written to disk.')); return true;
     }
+    case 'x_src': await interaction.update(await sourcesView()); return true;
+    case 'x_srcgo': await interaction.deferUpdate(); await interaction.editReply(await sourcesView(await testSources())); return true;
     case 'x_health': await interaction.deferUpdate(); await interaction.editReply(await healthView(client || interaction.client)); return true;
-    case 'x_hub': await interaction.deferUpdate(); await interaction.editReply(await require('./ownerGameHub').viewList(client || interaction.client)); return true;
     case 'x_stats': await interaction.update(usageView(parts[2], client || interaction.client)); return true;
     case 'x_ret': {
       const n = Number(interaction.values?.[0]);
@@ -285,4 +296,4 @@ async function handle(interaction, client) {
   }
 }
 
-module.exports = { commandsView, toolsView, statCheckView, healthView, hubView, handle, serverTools, usageView, errorsView, exportServer };
+module.exports = { commandsView, toolsView, statCheckView, healthView, sourcesView, testSources, handle, serverTools, usageView, errorsView, exportServer };
