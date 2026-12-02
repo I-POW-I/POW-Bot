@@ -9,7 +9,9 @@ const DELEGATES = [
   () => require('../src/ownerMonitor').handleComponent,   // alert-DM buttons + restart confirmation
   () => require('../commands/owner').handleComponent,     // /owner panels, announcements, bans
   () => require('../src/setup').handleInteraction,        // /setup screens
+  () => require('../src/communityButtons').handleInteraction, // giveaway entry and suggestion votes
   () => require('../src/verification').handleInteraction, // verify button, human check, "Why?"
+  () => require('../src/onboarding').handleInteraction,   // the Get started steps
   () => require('../commands/help').handleComponent,      // /help category menu
   () => require('../commands/privacy').handleComponent,   // /privacy delete buttons
 ];

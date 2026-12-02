@@ -10,10 +10,10 @@
  * under `raid`. Nothing about joins is stored beyond the existing 90 day join history.
  */
 
-const { EmbedBuilder } = require('discord.js');
 const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration, age } = require('./duration');
+const messages = require('./messages');
 
 const MINUTE = 60_000, DAY = 86_400_000;
 
@@ -115,8 +115,7 @@ async function start(guild, by = null, reason = 'Started by staff') {
   s = settings(guild.id);
   log('WARN', `Raid mode on in ${guild.name}`, { by: by?.tag || 'automatic', reason });
   await require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'on', reason });
-  await alert(guild, s, new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Raid mode is ON')
-    .setDescription([`**Why:** ${reason}`, `**What I am doing:** ${describeMode(s)}`, until ? `**Ends:** <t:${Math.floor(until / 1000)}:R>, or sooner with \`/raidmode off\`` : '**Ends:** when staff run `/raidmode off`', paused ? '**Invites:** paused. Nobody new can join with an invite link.' : null, note ? `⚠️ ${note}` : null].filter(Boolean).join('\n')));
+  await alert(guild, s, messages.embedOf('staff.raidOn', guild.id, { reason, mode: describeMode(s), ends: until ? `<t:${Math.floor(until / 1000)}:R>, or sooner with \`/raidmode off\`` : 'when staff run `/raidmode off`', invites: paused ? '**Invites:** paused. Nobody new can join with an invite link.' : '', note: note ? `⚠️ ${note}` : '' }));
   return { ok: true, s, paused, note };
 }
 
@@ -130,8 +129,7 @@ async function stop(guild, by = null, why = 'Ended by staff') {
   save(guild.id, { ...s, active: false, until: 0, invitesPausedByUs: resumed ? false : s.invitesPausedByUs });
   log('INFO', `Raid mode off in ${guild.name}`, { by: by?.tag || 'automatic', why });
   await require('./memberLog').record(guild.id, by?.id || '0', 'raid', { mode: 'off', why });
-  await alert(guild, s, new EmbedBuilder().setColor(0x57F287).setTitle('✅ Raid mode is OFF')
-    .setDescription([`**Why:** ${why}`, `It was on for ${duration(lasted)} and dealt with **${s.caught}** member${s.caught === 1 ? '' : 's'} in total so far.`, resumed ? 'Invites are back on.' : s.invitesPausedByUs ? '⚠️ I could not turn invites back on. Do it in Server Settings > Invites.' : null].filter(Boolean).join('\n')));
+  await alert(guild, s, messages.embedOf('staff.raidOff', guild.id, { why, lasted: duration(lasted), count: `${s.caught} member${s.caught === 1 ? '' : 's'}`, invites: resumed ? 'Invites are back on.' : s.invitesPausedByUs ? '⚠️ I could not turn invites back on. Do it in Server Settings > Invites.' : '' }));
   return { ok: true, resumed };
 }
 
@@ -176,8 +174,7 @@ async function onJoin(member) {
         if (s.sweep) await sweepRecent(guild, list, s);
       } else {
         await require('./memberLog').record(guild.id, '0', 'raid', { joins: list.length });
-        await alert(guild, s, new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Possible raid')
-          .setDescription(`**${why}.**\nRaid mode was not started because you chose to be alerted only. Use \`/raidmode on\` to start it.`));
+        await alert(guild, s, messages.embedOf('staff.raidMaybe', guild.id, { why }));
       }
     }
   }

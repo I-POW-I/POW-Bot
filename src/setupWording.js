@@ -60,6 +60,12 @@ function modal(guild, key) {
   return new ModalBuilder().setCustomId(`setup:wording:save:${key}`).setTitle('Your wording').addComponents(row(title), row(body));
 }
 
+/** Messages that are already posted in a channel change in place when their wording changes. */
+async function refreshPosted(guild, key) {
+  if (key === 'verify.prompt') await require('./verification').updatePrompt(guild).catch(() => {});
+  if (key === 'onboarding.prompt') await require('./onboarding').updatePrompt(guild).catch(() => {});
+}
+
 const VIEWS = { wording: viewAreas };
 
 async function handle(interaction, { guild, by, action, arg }) {
@@ -68,18 +74,21 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'area') return show(viewArea(guild, interaction.values[0]));
   if (action === 'list') return show(viewArea(guild, areas().find(a => encodeURIComponent(a).slice(0, 60).replace(/%/g, '~') === arg) || ''));
   if (action === 'open') return show(viewMessage(guild, interaction.values[0]));
+  if (action === 'go' && messages.get(arg)) return show(viewMessage(guild, arg));   // a shortcut from another setup page
   if (!messages.get(arg)) return show(viewAreas(guild, noteBad('That message does not exist.')));
   if (action === 'edit') { if (!messages.setting(arg).serversMayChange) return show(viewMessage(guild, arg, noteBad('The bot owner has locked this message.'))); return interaction.showModal(modal(guild, arg)); }
   if (action === 'save') {
     const res = messages.setServerText(guild.id, arg, interaction.fields.getTextInputValue('title'), interaction.fields.getTextInputValue('body'));
     if (!res.ok) return show(viewMessage(guild, arg, noteBad(res.error)));
     audit({ action: 'Setup: message wording changed', actor: by, guild, details: messages.get(arg).label });
+    await refreshPosted(guild, arg);
     const bad = messages.unknownVars(arg, interaction.fields.getTextInputValue('title'), interaction.fields.getTextInputValue('body'));
     return show(viewMessage(guild, arg, noteGood(`Saved.${bad.length ? ` ${bad.map(v => `\`{${v}}\``).join(', ')} is not available here and will show as blank.` : ''}`)));
   }
   if (action === 'clear') {
     messages.setServerText(guild.id, arg, null, null);
     audit({ action: 'Setup: message wording cleared', actor: by, guild, details: messages.get(arg).label });
+    await refreshPosted(guild, arg);
     return show(viewMessage(guild, arg, noteGood('Back to the bot owner\'s wording.')));
   }
   return false;

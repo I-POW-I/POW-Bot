@@ -1,5 +1,7 @@
 const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
 
+const messages = require('../src/messages');
+
 const LENGTHS = [['1 hour', 1], ['4 hours', 4], ['8 hours', 8], ['24 hours', 24], ['3 days', 72], ['1 week', 168]];
 
 module.exports = {
@@ -18,10 +20,10 @@ module.exports = {
   async execute(interaction) {
     const answers = [];
     for (let i = 1; i <= 6; i++) { const t = interaction.options.getString(`option${i}`)?.trim(); if (t) answers.push({ text: t }); }
-    if (new Set(answers.map(a => a.text.toLowerCase())).size !== answers.length) return interaction.reply({ content: '⚠️ Each choice has to be different.', flags: [MessageFlags.Ephemeral] });
+    if (new Set(answers.map(a => a.text.toLowerCase())).size !== answers.length) return interaction.reply({ content: messages.plain('cmd.pollSame', interaction.guild.id, { server: interaction.guild.name }), flags: [MessageFlags.Ephemeral] });
     const me = interaction.guild.members.me;
     if (!interaction.channel?.permissionsFor(me)?.has([PermissionFlagsBits.SendMessages, PermissionFlagsBits.ViewChannel])) {
-      return interaction.reply({ content: '⚠️ I can\'t post in this channel. Give me **View Channel** and **Send Messages** here.', flags: [MessageFlags.Ephemeral] });
+      return interaction.reply({ content: messages.plain('cmd.pollCannotPost', interaction.guild.id, { server: interaction.guild.name }), flags: [MessageFlags.Ephemeral] });
     }
     // Discord's own polls: votes are counted and shown live by Discord, and the poll closes by itself
     try {
@@ -29,7 +31,7 @@ module.exports = {
         poll: { question: { text: interaction.options.getString('question').trim() }, answers, duration: interaction.options.getInteger('length') || 24, allowMultiselect: !!interaction.options.getBoolean('multiple') },
       });
     } catch (err) {
-      return interaction.reply({ content: `⚠️ Discord would not post the poll: ${err.message}`, flags: [MessageFlags.Ephemeral] }).catch(() => {});
+      return interaction.reply({ content: messages.plain('cmd.pollFailed', interaction.guild.id, { server: interaction.guild.name, error: err.message }), flags: [MessageFlags.Ephemeral] }).catch(() => {});
     }
   },
 };

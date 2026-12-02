@@ -1,0 +1,197 @@
+/**
+ * More messages for the messages engine (src/messages.js): giveaways, suggestions, anti-nuke and lockdown, snapshots,
+ * the digest and health report, staff log posts, the verification prompt, onboarding, event reminders and owner notices.
+ * Each one has presets. The owner can pick one, edit it, write their own, reset it, and lock it so servers cannot change it.
+ */
+
+const BLUE = 0x5865F2, GOLD = 0xF5B642, RED = 0xED4245, GREEN = 0x57F287, AMBER = 0xFAA61A;
+
+/** A short reply or post where only the text is shown (the title is just the name in the lists). */
+const say = (key, area, label, desc, vars, standard, short, o = {}) => ({
+  key, area, label, desc: `${desc} Only the text is shown, the title is not.`, vars, colour: o.colour ?? BLUE, plain: true, serverEditable: o.serverEditable,
+  presets: [{ id: 'standard', label: 'Standard', title: label, body: standard }, { id: 'short', label: 'Short', title: 'Short', body: short }],
+});
+/** A post with a title and text. Presets are [id, label, title, body]. */
+const post = (key, area, label, desc, vars, presets, o = {}) => ({
+  key, area, label, desc, vars, colour: o.colour ?? BLUE, serverEditable: o.serverEditable,
+  presets: presets.map(([id, name, title, body]) => ({ id, label: name, title, body })),
+});
+
+const G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages';
+
+module.exports = [
+  // ── Giveaways ───────────────────────────────────────────────────────────────
+  post('giveaway.post', G, 'The giveaway post', 'The post members press Enter on. {rules} is the list of entry rules, if there are any.', ['prize', 'time', 'host', 'count', 'rules'], [
+    ['standard', 'Standard', '🎁 {prize}', 'Press **Enter** to join. Ends {time}.\nHosted by {host} · {count}\n{rules}'],
+    ['short', 'Short', '🎁 {prize}', 'Press **Enter**. Ends {time}.\n{rules}'],
+    ['loud', 'Loud', '🎉 GIVEAWAY: {prize} 🎉', 'Think you can win? Press **Enter** below!\nEnds {time} · {count} · hosted by {host}\n{rules}'],
+  ], { colour: GOLD }),
+  post('giveaway.ended', G, 'The giveaway post when it ends', 'What the giveaway post turns into once it has ended and has winners.', ['prize', 'winners', 'host', 'count'], [
+    ['standard', 'Standard', '🎁 {prize}', '**Winner(s):** {winners}\nHosted by {host} · {count}'],
+    ['short', 'Short', '🎁 {prize}', '{winners} won.\nHosted by {host}'],
+  ], { colour: 0x747F8D }),
+  say('giveaway.endedNone', G, 'The giveaway post when nobody entered', 'What the giveaway post says when it ends with no entries.', ['prize'], 'Nobody entered, so there is no winner.', 'No entries, no winner.', { colour: GOLD }),
+  say('giveaway.won', G, 'Winner announcement', 'Posted under the giveaway when it ends.', ['winners', 'prize'], '🎉 Congratulations {winners}! You won **{prize}**.', '🎉 {winners} won **{prize}**!', { colour: GOLD }),
+  say('giveaway.nobody', G, 'Announcement when nobody entered', 'Posted when a giveaway ends and nobody had entered.', ['prize'], 'Nobody entered the **{prize}** giveaway.', 'No entries for **{prize}**.', { colour: GOLD }),
+  say('giveaway.reroll', G, 'Announcement of a new winner', 'Posted when staff pick another winner.', ['winners', 'prize'], '🎉 New winner: {winners}. You won **{prize}**.', '🎉 {winners} won **{prize}** this time.', { colour: GOLD }),
+  say('giveaway.in', G, 'You entered', 'Sent to a member who presses Enter.', [], 'You are in. Good luck!', 'You are in.', { colour: GOLD }),
+  say('giveaway.left', G, 'You left', 'Sent to a member who presses Enter again to leave.', [], 'You left the giveaway.', 'Left.', { colour: GOLD }),
+  say('giveaway.over', G, 'The giveaway is over', 'Sent when someone presses Enter on a giveaway that has ended.', [], 'This giveaway is over.', 'Too late, it is over.', { colour: GOLD }),
+  say('giveaway.needRole', G, 'A role is needed to enter', 'Sent to someone without the role the giveaway asks for.', ['role'], 'You need the {role} role to enter.', 'Needs the {role} role.', { colour: GOLD }),
+  say('giveaway.needAge', G, 'The account is too new to enter', 'Sent to someone whose account is younger than the giveaway allows.', ['days'], 'Your account has to be at least {days} old to enter.', 'Account too new ({days} needed).', { colour: GOLD }),
+  say('giveaway.needVoice', G, 'More voice time is needed to enter', 'Sent to someone with too little voice time on this server.', ['minutes', 'have'], 'You need {minutes} in voice here to enter (you have {have}).', 'Needs {minutes} in voice (you have {have}).', { colour: GOLD }),
+  say('giveaway.cmdEnded', G, '/giveaway end: done', 'Shown to staff after they end a giveaway.', ['winners'], '✅ Ended. Winner(s): {winners}', '✅ Ended: {winners}', { colour: GOLD }),
+  say('giveaway.cmdEndedNone', G, '/giveaway end: nobody had entered', 'Shown to staff after they end a giveaway with no entries.', [], '✅ Ended. Nobody had entered.', '✅ Ended, no entries.', { colour: GOLD }),
+  say('giveaway.cmdNotFound', G, '/giveaway end: no such giveaway', 'Shown to staff when the number does not match a running giveaway.', [], '⚠️ I could not find a running giveaway with that number.', '⚠️ No running giveaway with that number.', { colour: GOLD }),
+  say('giveaway.cmdRerolled', G, '/giveaway reroll: done', 'Shown to staff after a reroll.', ['winners'], '✅ New winner(s): {winners}', '✅ {winners}', { colour: GOLD }),
+  say('giveaway.cmdNobodyElse', G, '/giveaway reroll: nobody else', 'Shown to staff when nobody else can win.', [], '⚠️ There is nobody else who can win.', '⚠️ Nobody else can win.', { colour: GOLD }),
+  say('giveaway.cmdRerollNotFound', G, '/giveaway reroll: no such giveaway', 'Shown to staff when the number does not match an ended giveaway.', [], '⚠️ I could not find an ended giveaway with that number.', '⚠️ No ended giveaway with that number.', { colour: GOLD }),
+  say('giveaway.cmdBadLength', G, '/giveaway start: length not understood', 'Shown to staff when the length cannot be used.', [], '⚠️ Use a length like `1h`, `2d` or `1w` (10 seconds to 60 days).', '⚠️ Use a length like `1h` or `2d`.', { colour: GOLD }),
+  say('giveaway.cmdBadStart', G, '/giveaway start: start time not understood', 'Shown to staff when the start time cannot be used.', [], '⚠️ I could not read when it should start. Try `30m` or `1d`.', '⚠️ Start time not understood. Try `30m`.', { colour: GOLD }),
+  say('giveaway.cmdCannotPost', G, '/giveaway start: cannot post there', 'Shown to staff when the bot cannot post in the chosen channel.', ['channel'], "⚠️ I can't post in {channel}. Give me **View Channel**, **Send Messages** and **Embed Links** there.", "⚠️ I can't post in {channel}.", { colour: GOLD }),
+  say('giveaway.cmdTooMany', G, '/giveaway start: too many running', 'Shown to staff when the server already has the most giveaways it can have.', ['limit'], '⚠️ There are already {limit} giveaways running or waiting. End one first.', '⚠️ {limit} giveaways already. End one first.', { colour: GOLD }),
+  say('giveaway.cmdLive', G, '/giveaway start: it is live', 'Shown to staff when a giveaway starts straight away.', ['id', 'channel'], '✅ Giveaway **{id}** is live in {channel}.', '✅ **{id}** is live in {channel}.', { colour: GOLD }),
+  say('giveaway.cmdScheduled', G, '/giveaway start: it will start later', 'Shown to staff when a giveaway is set to start later.', ['id', 'time', 'channel'], '✅ Giveaway **{id}** will start {time} in {channel}.', '✅ **{id}** starts {time} in {channel}.', { colour: GOLD }),
+
+  // ── Suggestions ─────────────────────────────────────────────────────────────
+  post('suggest.post', S, 'The suggestion post', 'The top of every suggestion. The status, votes and author are added under it.', ['id', 'text', 'status'], [
+    ['standard', 'Standard', 'Suggestion #{id}', '{text}'],
+    ['short', 'Short', '💡 #{id}', '{text}'],
+  ]),
+  post('suggest.dm', S, 'Message to the author about the decision', 'Sent privately to the person who made the suggestion when staff decide on it, if the server has that switched on. {reason} is empty when staff gave none.', ['server', 'id', 'status', 'reason'], [
+    ['standard', 'Standard', 'Your suggestion #{id}', 'Your suggestion #{id} in **{server}** was marked **{status}**.\n{reason}'],
+    ['short', 'Short', 'Suggestion #{id}', '**{status}**: your suggestion in **{server}**.\n{reason}'],
+  ]),
+  say('suggest.closed', S, 'Voting is closed', 'Sent when someone votes on a suggestion that has been decided.', [], 'Voting on this one is closed.', 'Voting is closed.'),
+  say('suggest.notSetUp', S, 'Suggestions are not set up', 'Sent when someone uses /suggest in a server that has not set it up.', [], 'Suggestions are not set up here yet. A server admin can do it in `/setup` > Community tools > Suggestions.', 'Suggestions are not set up here yet.'),
+  say('suggest.gone', S, 'The suggestions channel is gone', 'Sent when the chosen suggestions channel was deleted.', [], 'The suggestions channel is gone. A server admin has to pick one again.', 'The suggestions channel is gone.'),
+  say('suggest.posted', S, '/suggest: posted', 'Shown to the member after their suggestion is posted.', ['id', 'channel'], '✅ Posted as #{id} in {channel}.', '✅ Posted: #{id}.'),
+  say('suggest.cmdNotFound', S, '/suggestion: no such suggestion', 'Shown to staff when the number does not match.', [], 'I could not find that suggestion.', 'No such suggestion.'),
+  say('suggest.cmdBadStatus', S, '/suggestion: status not known', 'Shown to staff when the status is not one the bot knows.', [], 'That is not a status I know.', 'Unknown status.'),
+  say('suggest.cmdDone', S, '/suggestion: decision saved', 'Shown to staff after a decision.', ['id', 'status'], '✅ Suggestion {id} is now {status}.', '✅ {id}: {status}.'),
+
+  // ── Anti-nuke and lockdown ──────────────────────────────────────────────────
+  post('antinuke.alert', P, 'Anti-nuke alert', 'Posted to staff and sent to the server owner when someone passes a limit. {restored} is empty when nothing was put back.', ['user', 'count', 'what', 'limit', 'did', 'restored'], [
+    ['standard', 'Standard', 'Anti-nuke: limit passed', '{user} did **{count}** of "{what}" in a minute (limit {limit}).\nI {did}.\n{restored}\nIf this is a mistake, add them to the trusted list in /setup > Anti-nuke. In a real attack, use `/lockdown on`.'],
+    ['short', 'Short', 'Anti-nuke', '{user}: {count} x "{what}" in a minute (limit {limit}). I {did}.\n{restored}'],
+  ], { colour: RED }),
+  say('lockdown.on', P, '/lockdown on: done', 'Shown to staff when lockdown starts. {failed} is empty when every channel worked.', ['count', 'failed'], '🔒 Lockdown is on: {count} changed{failed}. Run `/lockdown off` when it is safe.', '🔒 Lockdown on: {count} changed{failed}.', { colour: RED }),
+  say('lockdown.off', P, '/lockdown off: done', 'Shown to staff when lockdown ends.', ['count', 'failed'], '🔓 Lockdown is off: {count} changed{failed}.', '🔓 Lockdown off: {count} changed{failed}.', { colour: RED }),
+  say('lockdown.already', P, '/lockdown on: already on', 'Shown to staff when lockdown is already on.', [], 'The server is already in lockdown.', 'Already in lockdown.', { colour: RED }),
+  say('lockdown.notOn', P, '/lockdown off: not on', 'Shown to staff when lockdown is not on.', [], 'The server is not in lockdown.', 'Not in lockdown.', { colour: RED }),
+
+  // ── Snapshots ───────────────────────────────────────────────────────────────
+  say('snapshot.saved', SN, '/snapshot take: saved', 'Shown to staff after a snapshot is saved.', ['roles', 'channels', 'keep'], '✅ Saved: {roles} roles and {channels} channels. I keep the newest {keep}.', '✅ Saved: {roles} roles, {channels} channels.'),
+  say('snapshot.none', SN, 'No such snapshot', 'Shown to staff when the snapshot number does not match.', [], '⚠️ I could not find that snapshot.', '⚠️ No such snapshot.'),
+  say('snapshot.preview', SN, '/snapshot preview', 'Shown to staff to say what a restore would add back. {roles} and {channels} already include the count and names.', ['id', 'time', 'roles', 'channels'], 'Snapshot {id} ({time}) would add back {roles} and {channels}.', 'Snapshot {id}: {roles}, {channels}.'),
+  say('snapshot.needPerms', SN, '/snapshot restore: missing permissions', 'Shown to staff when the bot cannot restore.', [], '⚠️ I need **Manage Channels** and **Manage Roles** to restore.', '⚠️ Missing Manage Channels or Manage Roles.'),
+  say('snapshot.restored', SN, '/snapshot restore: done', 'Shown to staff after a restore. {failed} is empty when everything worked.', ['roles', 'channels', 'failed'], '✅ Added back {roles} and {channels}.{failed}', '✅ Added back {roles}, {channels}.{failed}'),
+
+  // ── Digest and health ───────────────────────────────────────────────────────
+  post('digest.post', D, 'The weekly staff digest', 'The top of the weekly digest. The numbers are added under it.', ['server', 'days'], [
+    ['standard', 'Standard', '{server}: the last {days} days', 'Joins, leaves, moderation and voice for the last {days} days.'],
+    ['short', 'Short', '{server}: {days} days', 'The numbers for the last {days} days.'],
+  ]),
+  post('health.report', D, 'The server health report', 'The top of the /serverhealth report. The findings are added under it.', ['server', 'members', 'humans', 'bots'], [
+    ['standard', 'Standard', 'Server health: {server}', '{members} members ({humans} people, {bots} bots).'],
+    ['short', 'Short', 'Health: {server}', '{members} members.'],
+  ]),
+
+  // ── Staff log posts ─────────────────────────────────────────────────────────
+  post('staff.raidOn', L, 'Staff log: raid mode started', 'Posted to staff when raid mode starts. Empty lines are left out.', ['reason', 'mode', 'ends', 'invites', 'note'], [
+    ['standard', 'Standard', '🚨 Raid mode is ON', '**Why:** {reason}\n**What I am doing:** {mode}\n**Ends:** {ends}\n{invites}\n{note}'],
+    ['short', 'Short', '🚨 Raid mode on', '{reason}. {mode}.\nEnds: {ends}\n{note}'],
+  ], { colour: RED }),
+  post('staff.raidOff', L, 'Staff log: raid mode ended', 'Posted to staff when raid mode ends.', ['why', 'lasted', 'count', 'invites'], [
+    ['standard', 'Standard', '✅ Raid mode is OFF', '**Why:** {why}\nIt was on for {lasted} and dealt with **{count}** in total so far.\n{invites}'],
+    ['short', 'Short', '✅ Raid mode off', '{why}. On for {lasted}, {count} dealt with.\n{invites}'],
+  ], { colour: GREEN }),
+  post('staff.raidMaybe', L, 'Staff log: possible raid', 'Posted to staff when joins pass the limit and the server chose to be alerted only.', ['why'], [
+    ['standard', 'Standard', '🚨 Possible raid', '**{why}.**\nRaid mode was not started because you chose to be alerted only. Use `/raidmode on` to start it.'],
+    ['short', 'Short', '🚨 Possible raid', '{why}. Use `/raidmode on` if it is real.'],
+  ], { colour: RED }),
+  post('staff.verifyFailed', L, 'Staff log: wrong code too many times', 'Posted to staff when a member is locked out of verification.', ['user', 'count'], [
+    ['standard', 'Standard', '❌ Verification failed', '{user} entered the wrong code **{count}** times and is locked out for 10 minutes.'],
+    ['short', 'Short', '❌ Verification failed', '{user}: {count} wrong codes, locked out for 10 minutes.'],
+  ], { colour: RED }),
+  post('staff.verifyRemoved', L, 'Staff log: unverified member removed', 'Posted to staff when a member is removed for not verifying in time.', ['user', 'id', 'minutes'], [
+    ['standard', 'Standard', '👢 Unverified member removed', '**{user}** (`{id}`) did not verify within **{minutes}** minutes.'],
+    ['short', 'Short', '👢 Removed', '{user} did not verify in {minutes} minutes.'],
+  ], { colour: AMBER }),
+  post('staff.verifyRaid', L, 'Staff log: many joins in a minute', 'Posted to staff when many people join in one minute.', ['count', 'limit'], [
+    ['standard', 'Standard', '🚨 Possible raid', '**{count}** members joined in the last minute (alert threshold: {limit}). Consider turning on a higher Discord verification level or pausing invites.'],
+    ['short', 'Short', '🚨 Possible raid', '{count} joins in a minute (limit {limit}).'],
+  ], { colour: RED }),
+  post('staff.verifyAge', L, 'Staff log: account too new, needs approval', 'Posted to staff when a member with a very new account tries to verify.', ['user', 'age', 'days'], [
+    ['standard', 'Standard', '⏳ Staff approval needed', '{user} tried to verify but their account is **{age}** old (the minimum is **{days}** day(s)).'],
+    ['short', 'Short', '⏳ Needs approval', '{user}: account {age} old (minimum {days} day(s)).'],
+  ], { colour: AMBER }),
+
+  // ── Verification posts ──────────────────────────────────────────────────────
+  post('verify.prompt', V, 'The verification message', 'The message with the Verify button. Servers can also change the button text and colour in /setup > Verification.', ['server'], [
+    ['standard', 'Standard', 'Verify to join', 'Press **Verify** to get access to **{server}**. It only takes a few seconds.'],
+    ['short', 'Short', 'Verify', 'Press the button to get into **{server}**.'],
+    ['friendly', 'Friendly', 'One quick step', 'Welcome to **{server}**! Press the button below to prove you are a real person and get in.'],
+  ]),
+  post('verify.why', V, 'The "Why?" answer', 'Shown to someone who presses Why? on the verification message.', ['server'], [
+    ['standard', 'Standard', 'Why verify?', '**{server}** verifies new members to keep out spam accounts and raids.\n\n**Checked:** your account age and public profile, as Discord shows them.\n**Not collected:** your email, IP address or location.\n**Recorded:** when you joined and whether you verified. Server staff can see this.\n\nIf you are stuck, ask a moderator to approve you.'],
+    ['short', 'Short', 'Why verify?', '**{server}** checks new accounts to keep spam and raids out. Only what Discord shows about your account is looked at. Stuck? Ask a moderator.'],
+  ]),
+  post('verify.codeAsk', V, 'The code screen', 'Shown with the picture when a member does the human check.', [], [
+    ['standard', 'Standard', 'Enter the code', 'Type the **5 characters** shown in the image. Capital letters do not matter.'],
+    ['short', 'Short', 'Enter the code', 'Type the 5 characters in the picture.'],
+  ]),
+
+  // ── Onboarding ──────────────────────────────────────────────────────────────
+  post('onboarding.prompt', O, 'The onboarding message', 'The message with the Get started button. Every step after it is optional and switched on in /setup > Onboarding.', ['server'], [
+    ['standard', 'Standard', 'Welcome to {server}', 'Take a minute to get set up: read the rules, pick your roles and say hello. Press **Get started**.'],
+    ['short', 'Short', 'Get started', 'Press **Get started** to finish joining **{server}**.'],
+    ['friendly', 'Friendly', 'Glad you are here!', 'A few quick steps and you are all set in **{server}**. Press **Get started** whenever you are ready.'],
+  ]),
+  post('onboarding.rules', O, 'Step: the rules', 'Shown when a member starts onboarding and the server asks them to accept the rules. {rules} is the rules text the server wrote.', ['server', 'rules'], [
+    ['standard', 'Standard', 'The rules of {server}', '{rules}\n\nPress **I accept** to carry on.'],
+    ['short', 'Short', 'Rules', '{rules}'],
+  ]),
+  post('onboarding.roles', O, 'Step: pick your roles', 'Shown when the server lets members pick roles.', ['server'], [
+    ['standard', 'Standard', 'Pick your roles', 'Choose the roles you want in **{server}**. You can change them later. Pick none if you like.'],
+    ['short', 'Short', 'Roles', 'Pick any roles you want.'],
+  ]),
+  post('onboarding.intro', O, 'Step: say hello', 'Shown when the server lets members write a short introduction.', ['server'], [
+    ['standard', 'Standard', 'Say hello', 'Want to introduce yourself? Press **Write an intro**, or skip it.'],
+    ['short', 'Short', 'Intro', 'Introduce yourself, or skip.'],
+  ]),
+  post('onboarding.introPost', O, 'The introduction post', 'What is posted in the introductions channel. {intro} is what the member wrote.', ['user', 'intro'], [
+    ['standard', 'Standard', 'Meet {user}', '{intro}'],
+    ['short', 'Short', '{user}', '{intro}'],
+  ]),
+  say('onboarding.done', O, 'All set', 'Shown when a member finishes onboarding.', ['server'], "You are all set. Welcome to **{server}**!", "All set. Welcome!"),
+  say('onboarding.already', O, 'Already done', 'Shown when a member who has finished presses Get started again.', [], 'You have already finished this.', 'Already done.'),
+  say('onboarding.notSetUp', O, 'Onboarding is not set up', 'Shown when Get started is pressed in a server that has switched onboarding off.', [], 'Onboarding is not switched on here.', 'Onboarding is off.'),
+
+  // ── Events ──────────────────────────────────────────────────────────────────
+  say('event.reminder', E, 'Event reminder', 'Posted before an event starts. {people} mentions those who pressed Interested, and is empty if nobody did.', ['name', 'time', 'people', 'link'], '⏰ **{name}** starts {time}.\n{people}\n{link}', '⏰ **{name}** {time}.\n{link}'),
+
+  say('event.cmdNone', E, '/event list: nothing planned', 'Shown to staff when no events are planned.', [], 'No events planned.', 'Nothing planned.'),
+  say('event.cmdNotFound', E, '/event cancel: no such event', 'Shown to staff when the event cannot be found.', [], '⚠️ I could not find that event.', '⚠️ No such event.'),
+  say('event.cmdCancelled', E, '/event cancel: done', 'Shown to staff after an event is cancelled.', ['name'], '✅ Cancelled **{name}**.', '✅ Cancelled.'),
+  say('event.cmdBadStart', E, '/event create: start not understood', 'Shown to staff when the start time cannot be used.', [], '⚠️ I could not read when it starts. Try `2h`, `1d` or `3d12h`.', '⚠️ Start time not understood.'),
+  say('event.cmdNeedChannel', E, '/event create: a channel is needed', 'Shown to staff when a voice or stage event has no channel.', [], '⚠️ Pick the voice or stage channel for this event.', '⚠️ Pick a channel.'),
+  say('event.cmdNeedPerm', E, '/event create: missing permission', 'Shown to staff when the bot cannot make events.', [], '⚠️ I need the **Manage Events** permission for that.', '⚠️ Missing Manage Events.'),
+  say('event.cmdPlanned', E, '/event create: planned', 'Shown to staff after an event is made. {note} is a warning, only when there is one.', ['name', 'time', 'link', 'note'], '✅ Planned **{name}**, starting in {time}. {link}\n{note}', '✅ Planned **{name}**. {link}\n{note}'),
+  say('event.cmdNeedRemindChannel', E, 'A reminder channel is needed', 'Added to the reply when reminders were asked for but no channel is chosen.', [], '⚠️ Reminders need a channel: pick one in `/setup` > Community tools > Events.', '⚠️ Pick a reminder channel in `/setup` > Community tools > Events.'),
+  say('reply.off', 'Custom replies', 'Custom commands are switched off', 'Shown when someone runs /reply in a server that has custom commands off.', [], '⚠️ Custom commands are switched off here.', '⚠️ Custom commands are off.'),
+  say('reply.none', 'Custom replies', 'No custom command with that name', 'Shown when /reply gets a name that does not exist.', [], '⚠️ There is no custom command with that name.', '⚠️ No such command.'),
+  say('reply.notHere', 'Custom replies', 'Not allowed here', 'Shown when a custom command is limited to other roles or channels, or is cooling down.', [], '⚠️ You cannot use that here right now.', '⚠️ Not here, not now.'),
+
+  // ── Messages from the bot to a new server ───────────────────────────────────
+  post('join.thanks', SV, 'Thanks for adding the bot', 'Posted in a new server when the bot joins, so its admins know where to start.', ['server'], [
+    ['standard', 'Standard', '👋 Thanks for adding POW-Bot!', 'A server admin can set everything up in one place:\n\n**`/setup`**: voice panel, logs, welcome messages, verification, alerts and more, with a checklist and permission checks.\n**`/help`**: what every command does.\n\nMembers need nothing, the voice panel does the rest.\n\n**Tip:** drag my role near the top of the role list (Server Settings, Roles) and do not block it in channel settings, so I can manage roles and post everywhere I need to.'],
+    ['short', 'Short', '👋 Thanks for adding POW-Bot!', 'Admins: run **`/setup`** to get started, and **`/help`** to see the commands. Keep my role near the top of the role list.'],
+  ]),
+
+  // ── Notices to the bot owner ────────────────────────────────────────────────
+  post('owner.newServer', OW, 'A new server wants the bot', 'Sent to you when a server adds the bot while approval is on.', ['server', 'id', 'members', 'owner'], [
+    ['standard', 'Standard', 'A new server wants the bot', '**{server}**\n`{id}` · {members} members · owner {owner}\n\nIt can\'t use the bot until you approve it.'],
+    ['short', 'Short', 'New server', '**{server}** · {members} members · owner {owner}'],
+  ], { colour: AMBER, serverEditable: false }),
+];

@@ -91,8 +91,20 @@ function settings(guildId) {
     enabledAt:        Number(c.verifyEnabledAt) || 0,
     channelId:        c.verifyChannelId || null,
     messageId:        c.verifyMessageId || null,
+    buttonLabel:      String(c.verifyButtonLabel || '').slice(0, 80) || 'Verify',
+    buttonStyle:      BUTTON_STYLES[c.verifyButtonStyle] ? c.verifyButtonStyle : 'success',
+    colour:           Number.isInteger(c.verifyColour) ? c.verifyColour : ACCENT,
   };
 }
+
+/** How the verification message looks besides its words: the button text and colour, and the colour of the message. */
+const BUTTON_STYLES = { success: ButtonStyle.Success, primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, danger: ButtonStyle.Danger };
+const LOOKS = [   // ready-made looks: [id, name, button text, button colour, message colour]
+  ['classic', 'Classic', 'Verify', 'success', ACCENT],
+  ['human',   'I am human', 'I am human', 'primary', 0x5865F2],
+  ['letin',   'Let me in', 'Let me in', 'success', 0x57F287],
+  ['calm',    'Calm', 'Continue', 'secondary', 0x747F8D],
+];
 
 const isConfigured = (s) => !!s.roleId;
 
@@ -201,15 +213,23 @@ async function changeRole(member, roleId, add, reason) {
 // ── Prompt message (channel post and DM) ──────────────────────────────────────
 
 function buildPrompt(guild) {
+  const s = settings(guild.id), look = messages.render('verify.prompt', guild.id, { server: guild.name });
   const embed = new EmbedBuilder()
-    .setColor(ACCENT)
-    .setTitle('Verify to join')
-    .setDescription(`Press **Verify** to get access to **${guild.name}**. It only takes a few seconds.`);
+    .setColor(s.colour)
+    .setTitle(look.title)
+    .setDescription(look.description);
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`verify:start:${guild.id}`).setLabel('Verify').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`verify:start:${guild.id}`).setLabel(s.buttonLabel).setStyle(BUTTON_STYLES[s.buttonStyle]),
     new ButtonBuilder().setCustomId(`verify:why:${guild.id}`).setLabel('Why?').setStyle(ButtonStyle.Secondary),
   );
   return { embeds: [embed], components: [row] };
+}
+
+/** Change the posted verification message in place (after a wording or look change). false when it cannot be found: post it again. */
+async function updatePrompt(guild) {
+  const s = settings(guild.id); if (!s.channelId || !s.messageId) return false;
+  try { const ch = await guild.channels.fetch(s.channelId), m = await ch?.messages.fetch(s.messageId); if (!m) return false; await m.edit(buildPrompt(guild)); return true; }
+  catch { return false; }
 }
 
 /** Post (or replace) the verification message in a channel and remember it. */
@@ -269,11 +289,11 @@ function sweepSessions() {
 }
 
 function captchaMessage(guildId, session, note) {
-  const file = new AttachmentBuilder(session.image, { name: 'captcha.png' });
+  const file = new AttachmentBuilder(session.image, { name: 'captcha.png' }), look = messages.render('verify.codeAsk', guildId, {});
   const embed = new EmbedBuilder()
-    .setColor(ACCENT)
-    .setTitle('Enter the code')
-    .setDescription([note, 'Type the **5 characters** shown in the image. Capital letters do not matter.'].filter(Boolean).join('\n\n'))
+    .setColor(settings(guildId).colour)
+    .setTitle(look.title)
+    .setDescription([note, look.description].filter(Boolean).join('\n\n'))
     .setImage('attachment://captcha.png')
     .setFooter({ text: `Attempt ${session.attempts + 1} of ${MAX_ATTEMPTS} · expires in 5 minutes` });
   const row = new ActionRowBuilder().addComponents(
@@ -344,7 +364,7 @@ async function checkRaid(guild, s) {
   raidAlerted.set(guild.id, now);
   await memberLog.record(guild.id, '0', 'raid', { joins: recent.length });
   log('WARN', 'Possible raid: many joins in one minute', { guild: guild.name, joins: recent.length });
-  await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('🚨 Possible raid').setDescription(`**${recent.length}** members joined in the last minute (alert threshold: ${s.raidThreshold}). Consider turning on a higher Discord verification level or pausing invites.`)] });
+  await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRaid', guild.id, { count: recent.length, limit: s.raidThreshold })] });
   ownerFeed(`Possible raid — ${guild.name}`, [{ name: 'Joins in 60s', value: String(recent.length) }], 'WARN');
 }
 
@@ -419,7 +439,7 @@ async function handleStart(interaction, client, guildId) {
       await memberLog.record(guild.id, member.id, 'verify_blocked', { reason: 'account too new', ageDays: a.ageDays });
       log('INFO', 'Verification needs staff approval (new account)', { guild: guild.name, user: member.user.tag, age: ageText(a.ageDays) });
       const sent = await postStaffLog(guild, {
-        embeds: [new EmbedBuilder().setColor(0xFAA61A).setTitle('⏳ Staff approval needed').setDescription(`${member} tried to verify but their account is **${ageText(a.ageDays)}** old (the minimum is **${s.minAgeDays}** day(s)).`).setThumbnail(member.user.displayAvatarURL())],
+        embeds: [messages.embedOf('staff.verifyAge', guild.id, { user: `${member}`, age: ageText(a.ageDays), days: s.minAgeDays }).setThumbnail(member.user.displayAvatarURL())],
         components: [staffButtons(guild.id, member.id)],
       });
       trackLog(guild.id, member.id, sent);
@@ -474,7 +494,7 @@ async function handleModal(interaction, client, guildId, nonce) {
       lockouts.set(key, Date.now() + LOCKOUT_MS);
       await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
-      const sent = await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('❌ Verification failed').setDescription(`${member} entered the wrong code **${MAX_ATTEMPTS}** times and is locked out for 10 minutes.`)], components: [staffButtons(guild.id, member.id)] });
+      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], components: [staffButtons(guild.id, member.id)] });
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
     }
@@ -487,15 +507,7 @@ function handleWhy(interaction, guildId) {
   const name = interaction.guild?.name || interaction.client.guilds.cache.get(guildId)?.name || 'this server';
   return interaction.reply({
     flags: ephemeral,
-    embeds: [new EmbedBuilder().setColor(ACCENT).setTitle('Why verify?').setDescription([
-      `**${name}** verifies new members to keep out spam accounts and raids.`,
-      '',
-      '**Checked:** your account age and public profile, as Discord shows them.',
-      '**Not collected:** your email, IP address or location.',
-      '**Recorded:** when you joined and whether you verified. Server staff can see this.',
-      '',
-      'If you are stuck, ask a moderator to approve you.',
-    ].join('\n'))],
+    embeds: [messages.embedOf('verify.why', interaction.guild?.id || guildId, { server: name }).setColor(settings(interaction.guild?.id || guildId).colour)],
   });
 }
 
@@ -603,7 +615,7 @@ async function sweep(client) {
       await memberLog.record(guild.id, member.id, 'kicked_unverified', { minutes: s.kickMinutes });
       log('INFO', 'Unverified member removed', { guild: guild.name, user: member.user.tag, after: `${s.kickMinutes} min` });
       await closeLogs(guild, member.id, 'Removed: did not verify in time');
-      await postStaffLog(guild, { embeds: [new EmbedBuilder().setColor(0xFAA61A).setTitle('👢 Unverified member removed').setDescription(`**${member.user.tag}** (\`${member.id}\`) did not verify within **${s.kickMinutes}** minutes.`)] });
+      await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRemoved', guild.id, { user: member.user.tag, id: member.id, minutes: s.kickMinutes })] });
     }
   }
 }
@@ -617,7 +629,7 @@ function startSweeper(client) {
 function stopSweeper() { clearInterval(sweeper); sweeper = null; }
 
 module.exports = {
-  settings, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, makeCaptcha,
+  settings, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
   onMemberJoin, onMemberLeave, handleInteraction, sweep, startSweeper, stopSweeper,
   _sessions: sessions, _lockouts: lockouts,
 };

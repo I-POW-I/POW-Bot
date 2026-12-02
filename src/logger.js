@@ -136,6 +136,7 @@ function log(level, message, context = {}) {
   if (d && original !== 'HEART' && original !== 'AUDIT') d.addBreadcrumb(word.toLowerCase(), message);
   if (d && (word === 'ERROR' || word === 'FATAL')) d.noteError(message);
   if (d && word === 'WARN') d.bump('warnings');
+  if (d && context.guild && (word === 'WARN' || word === 'ERROR' || word === 'FATAL')) d.noteGuildProblem(context.guild, word, message);
 
   // Forward problems and changes to the alert channel/webhook/DM (no-op unless configured).
   if (original === 'ERROR' || original === 'FATAL' || original === 'WARN' || original === 'GHOST' || original === 'AUDIT') {

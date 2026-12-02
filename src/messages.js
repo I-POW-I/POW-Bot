@@ -27,7 +27,46 @@ const VARS = {
   command:  { label: 'The command, like /poll',             sample: '/poll' },
   days:     { label: 'A number of days, like 3 days',      sample: '3 days' },
   time:     { label: 'When, like in 10 minutes',           sample: 'in 10 minutes' },
+  by:       { label: 'Who did it',                         sample: 'Alex' },
+  date:     { label: 'A date, like 14 March',              sample: '14 March' },
   user:     { label: 'The member\'s name',                 sample: 'Sam' },
+  channel:  { label: 'The channel',                        sample: '#general' },
+  state:    { label: 'locked or unlocked',                 sample: 'locked' },
+  error:    { label: 'What Discord said went wrong',       sample: 'Missing Permissions' },
+  mode:     { label: 'What raid mode does',                sample: 'New members are kicked' },
+  prize:    { label: 'The prize',                          sample: 'A month of Discord Nitro' },
+  winners:  { label: 'The winners, mentioned',             sample: '@Alex @Sam' },
+  host:     { label: 'Who is running it',                  sample: '@Jordan' },
+  count:    { label: 'A number, like 3 winners',           sample: '2 winners' },
+  rules:    { label: 'The rules or entry rules',           sample: '• Account at least 7 days old' },
+  id:       { label: 'The number or ID',                   sample: '12' },
+  text:     { label: 'What the member wrote',              sample: 'Add a movie night channel' },
+  status:   { label: 'The status, like approved',          sample: 'approved' },
+  role:     { label: 'The role',                           sample: '@Members' },
+  minutes:  { label: 'A number of minutes',                sample: '10' },
+  have:     { label: 'What the member has so far',         sample: '12 minutes' },
+  what:     { label: 'What the person did',                sample: 'channels deleted' },
+  limit:    { label: 'The limit that was passed',          sample: '3' },
+  did:      { label: 'What the bot did about it',          sample: 'took away 1 powerful role' },
+  restored: { label: 'What was put back, if anything',     sample: 'Put back from the latest snapshot: 2 roles, 1 channel.' },
+  failed:   { label: 'A note about anything that failed',  sample: ', 2 I could not change' },
+  roles:    { label: 'Roles, with how many',               sample: '3 roles' },
+  channels: { label: 'Channels, with how many',            sample: '2 channels' },
+  keep:     { label: 'How many are kept',                  sample: '8' },
+  members:  { label: 'How many members',                   sample: '1,204' },
+  humans:   { label: 'How many people (not bots)',         sample: '1,180' },
+  bots:     { label: 'How many bots',                      sample: '24' },
+  ends:     { label: 'When it ends',                       sample: 'in 30 minutes' },
+  invites:  { label: 'A note about invites',               sample: 'Invites: paused.' },
+  note:     { label: 'A note, only when there is one',     sample: '' },
+  why:      { label: 'Why it happened',                    sample: 'The time you set ran out' },
+  lasted:   { label: 'How long it lasted',                 sample: '25 minutes' },
+  age:      { label: 'How old, like 2 days',               sample: '2 days' },
+  intro:    { label: 'What the member wrote about themselves', sample: 'Hi, I play a lot of Valorant.' },
+  people:   { label: 'The people to ping, only when there are some', sample: '@Alex @Sam' },
+  link:     { label: 'A link',                             sample: 'https://discord.gg/example' },
+  owner:    { label: 'The server owner',                   sample: '@Morgan' },
+  name:     { label: 'A name',                             sample: 'Movie night' },
 };
 
 // ── The messages ──────────────────────────────────────────────────────────────
@@ -46,6 +85,7 @@ const mod = (action, label, vars, standard, short) => ({
 const MOD_VARS = ['server', 'reason', 'case', 'duration'];
 
 const REGISTRY = [
+  ...require('./messageText'),
   {
     key: 'support.ask', serverEditable: false, area: 'Support', label: 'Message from the bot owner to a server owner', desc: 'The wrapper around what you type when you message a server owner from Support.',
     vars: ['server', 'message'], colour: 0x5865F2,
@@ -121,6 +161,72 @@ const REGISTRY = [
   { key: 'verify.processing', area: 'Verification replies', label: 'Already being checked', desc: 'Sent when someone presses verify twice quickly. Only the text is shown, the title is not.', vars: ['server'], colour: 0x5865F2, plain: true,
     presets: [{ id: 'standard', label: 'Standard', title: 'Already being checked', body: 'Your verification is already being processed. One moment.' },
       { id: 'short', label: 'Short', title: 'Short', body: 'One moment, still checking you.' }] },
+  { key: 'cmd.needChannels', area: 'Command replies', label: 'Needs Manage Channels', desc: 'Shown when a moderator uses /lock, /unlock or /slowmode and the bot lacks Manage Channels. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Needs Manage Channels', body: '⚠️ I need the **Manage Channels** permission for that.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Missing the Manage Channels permission.' }] },
+  { key: 'cmd.lockAlready', area: 'Command replies', label: 'Channel already locked', desc: 'Shown when /lock is used on a channel that is already locked. Only the text is shown, the title is not.', vars: ['channel'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Channel already locked', body: '⚠️ {channel} is already locked.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '{channel} is locked already.' }] },
+  { key: 'cmd.lockNot', area: 'Command replies', label: 'Channel was not locked', desc: 'Shown when /unlock is used on a channel the bot did not lock. Only the text is shown, the title is not.', vars: ['channel'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Channel was not locked', body: '⚠️ {channel} was not locked by me.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'I did not lock {channel}.' }] },
+  { key: 'cmd.refused', area: 'Command replies', label: 'Discord refused', desc: 'Shown when Discord refuses a lock, unlock or slowmode change. Only the text is shown, the title is not.', vars: ['error'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Discord refused', body: '⚠️ Discord refused: {error}' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Discord said no: {error}' }] },
+  { key: 'cmd.lockDone', area: 'Command replies', label: 'Lock or unlock done', desc: 'Shown to the moderator after /lock or /unlock works. Only the text is shown, the title is not.', vars: ['channel', 'state'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Lock or unlock done', body: '✅ {channel} is {state}.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Done: {channel} is {state}.' }] },
+  { key: 'cmd.lockPost', area: 'Command replies', label: 'Post in a locked channel', desc: 'Posted in the channel itself when it is locked. The reason, if given, is added under it. Only the text is shown, the title is not.', vars: ['channel'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Post in a locked channel', body: '🔒 This channel is locked.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '🔒 Locked.' }] },
+  { key: 'cmd.unlockPost', area: 'Command replies', label: 'Post in an unlocked channel', desc: 'Posted in the channel itself when it is unlocked. Only the text is shown, the title is not.', vars: ['channel'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Post in an unlocked channel', body: '🔓 This channel is unlocked.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '🔓 Unlocked.' }] },
+  { key: 'cmd.slowBad', area: 'Command replies', label: 'Slowmode length not understood', desc: 'Shown when /slowmode gets a length it cannot use. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Slowmode length not understood', body: '⚠️ Use a time like `10s`, `5m` or `1h` (up to 6 hours), or `off`.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Use a time like `10s`, `5m` or `1h`, or `off`.' }] },
+  { key: 'cmd.slowOn', area: 'Command replies', label: 'Slowmode on', desc: 'Shown after /slowmode sets a delay. Only the text is shown, the title is not.', vars: ['channel', 'duration'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Slowmode on', body: '✅ Slowmode in {channel}: one message every {duration}.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '✅ {channel}: one message every {duration}.' }] },
+  { key: 'cmd.slowOff', area: 'Command replies', label: 'Slowmode off', desc: 'Shown after /slowmode is turned off. Only the text is shown, the title is not.', vars: ['channel'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Slowmode off', body: '✅ Slowmode in {channel} is off.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '✅ Slowmode off in {channel}.' }] },
+  { key: 'cmd.raidAlready', area: 'Command replies', label: 'Raid mode already on', desc: 'Shown when /raidmode on is used while raid mode is on. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Raid mode already on', body: '⚠️ Raid mode is already on.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Raid mode is on already.' }] },
+  { key: 'cmd.raidNotOn', area: 'Command replies', label: 'Raid mode is not on', desc: 'Shown when /raidmode off is used while raid mode is off. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Raid mode is not on', body: '⚠️ Raid mode is not on.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Raid mode is not on.' }] },
+  { key: 'cmd.raidOn', area: 'Command replies', label: 'Raid mode started', desc: 'Shown after /raidmode on. When it ends is added under it. Only the text is shown, the title is not.', vars: ['mode'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Raid mode started', body: '🔴 **Raid mode is on.** {mode}.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '🔴 Raid mode on. {mode}.' }] },
+  { key: 'cmd.raidOff', area: 'Command replies', label: 'Raid mode ended', desc: 'Shown after /raidmode off. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Raid mode ended', body: '✅ **Raid mode is off.**' },
+      { id: 'short', label: 'Short', title: 'Short', body: '✅ Raid mode off.' }] },
+  { key: 'cmd.pollSame', area: 'Command replies', label: 'Poll choices repeat', desc: 'Shown when /poll gets two choices that are the same. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Poll choices repeat', body: '⚠️ Each choice has to be different.' },
+      { id: 'short', label: 'Short', title: 'Short', body: 'Every choice must be different.' }] },
+  { key: 'cmd.pollCannotPost', area: 'Command replies', label: 'Cannot post the poll', desc: 'Shown when the bot cannot post in the channel for /poll. Only the text is shown, the title is not.', vars: [], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Cannot post the poll', body: '⚠️ I can\'t post in this channel. Give me **View Channel** and **Send Messages** here.' },
+      { id: 'short', label: 'Short', title: 'Short', body: '⚠️ I can\'t post here.' }] },
+  { key: 'cmd.pollFailed', area: 'Command replies', label: 'Poll would not post', desc: 'Shown when Discord refuses the poll. Only the text is shown, the title is not.', vars: ['error'], colour: 0x5865F2, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Poll would not post', body: '⚠️ Discord would not post the poll: {error}' },
+      { id: 'short', label: 'Short', title: 'Short', body: '⚠️ Poll failed: {error}' }] },
+  { key: 'birthday.saved', area: 'Birthdays', label: 'Your birthday is saved', desc: 'Sent to a member who saves their own birthday. Only the text is shown, the title is not.', vars: ['server','date'], colour: 0xF5B642, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'Your birthday is saved', body: "Saved: your birthday is **{date}**. You can change it any time with `/birthday set`, or remove it with `/birthday remove`." },
+      { id: 'short', label: 'Short', title: 'Short', body: "Saved: **{date}**." }] },
+  { key: 'birthday.addedFor', area: 'Birthdays', label: 'You added a birthday for a friend', desc: 'Sent to someone who adds a birthday for a friend. Only the text is shown, the title is not.', vars: ['server','user','date'], colour: 0xF5B642, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'You added a birthday for a friend', body: "Saved: **{user}** has the birthday **{date}**. They have been told, and they can remove it or lock it." },
+      { id: 'short', label: 'Short', title: 'Short', body: "Saved **{user}**: {date}." }] },
+  { key: 'birthday.notice', area: 'Birthdays', label: 'A friend added your birthday', desc: 'Sent privately to a member when someone else adds their birthday. Only the text is shown, the title is not.', vars: ['server','by','date'], colour: 0xF5B642, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'A friend added your birthday', body: "**{by}** added your birthday in **{server}** as **{date}**. If that is wrong, fix it with `/birthday set`. To remove it use `/birthday remove`, and `/birthday lock` stops anyone else from changing it." },
+      { id: 'short', label: 'Short', title: 'Short', body: "**{by}** added your birthday in **{server}**: {date}. Change it with `/birthday set`, or `/birthday remove`." }] },
+  { key: 'birthday.removed', area: 'Birthdays', label: 'A birthday is removed', desc: 'Sent when a birthday is removed. Only the text is shown, the title is not.', vars: ['server','user'], colour: 0xF5B642, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'A birthday is removed', body: "Removed. The bot no longer has that birthday." },
+      { id: 'short', label: 'Short', title: 'Short', body: "Removed." }] },
+  { key: 'birthday.locked', area: 'Birthdays', label: 'A birthday is locked', desc: 'Sent when someone cannot change a birthday that its owner locked. Only the text is shown, the title is not.', vars: ['server','user'], colour: 0xF5B642, plain: true,
+    presets: [{ id: 'standard', label: 'Standard', title: 'A birthday is locked', body: "**{user}** has locked their birthday, so only they can change it." },
+      { id: 'short', label: 'Short', title: 'Short', body: "**{user}** locked their birthday." }] },
   {
     key: 'welcome.dm', area: 'Welcome', label: 'Welcome message to a new member', desc: 'The private message a new member gets when the server has it switched on, unless the server wrote its own in /setup > Welcome.',
     vars: ['server', 'user'], colour: 0x5865F2,
@@ -174,8 +280,8 @@ const REGISTRY = [
 
 /** Which messages are on the engine, and which are still worded in the code (shown in /owner > Messages). */
 const COVERAGE = {
-  on: ['Moderation messages to members', 'Security Check Point (warning, removal messages)', 'Verification replies to members', 'Welcome message to a new member', 'Switched off, blocked and waiting for approval', 'Message from the bot owner to a server owner'],
-  still: ['Welcome and leave posts (their own card designer in /setup)', 'Staff log posts (verification, raids, moderation logs)', 'Alert, restart and digest messages sent to the owner', 'Command replies such as polls, giveaways, tickets and reminders', 'Button and menu labels'],
+  on: ['Giveaways (posts, announcements, replies)', 'Suggestions (post, decision message, replies)', 'Anti-nuke alert, lockdown and snapshot replies', 'Digest and health report headers', 'Staff log posts for raids and verification', 'The verification message, Why? answer and code screen', 'Onboarding steps', 'Event reminders and /event, /reply replies', 'The thank-you posted in a new server', 'The new server notice to the bot owner', 'Birthday command replies', 'Moderation messages to members', 'Security Check Point (warning, removal messages)', 'Verification replies to members', 'Welcome message to a new member', 'Command replies for /lock, /unlock, /slowmode, /raidmode and /poll', 'Switched off, blocked and waiting for approval', 'Message from the bot owner to a server owner'],
+  still: ['Welcome and leave posts (their own card designer in /setup)', 'The layout of log entries (who, what, when fields), because they are built from live Discord data', 'Technical error and restart alerts to the owner, because they carry live error details', 'Button and menu labels'],
 };
 const BY_KEY = new Map(REGISTRY.map(m => [m.key, m]));
 const get = (key) => BY_KEY.get(key) || null;
@@ -231,7 +337,9 @@ function setServerText(guildId, key, title, body) {
 // ── Putting it together ───────────────────────────────────────────────────────
 
 /** Fill in {placeholders}. Unknown ones become empty rather than showing braces to members. */
-const fill = (text, vars) => String(text ?? '').replace(/\{(\w+)\}/g, (_, n) => vars[n] == null ? '' : String(vars[n]));
+const fill = (text, vars) => String(text ?? '').split('\n')
+  .filter(line => { const m = line.match(/^\s*\{(\w+)\}\s*$/); return !m || (vars[m[1]] != null && String(vars[m[1]]).trim() !== ''); })   // a line that is only an empty placeholder is left out
+  .join('\n').replace(/\{(\w+)\}/g, (_, n) => vars[n] == null ? '' : String(vars[n]));
 
 /** Which placeholders does this text use that this message does not offer? */
 function unknownVars(key, ...texts) {
@@ -247,6 +355,8 @@ function render(key, guildId, vars = {}) {
   const title = fill(pick.title, vars).trim() || fill(std.title, vars), description = fill(pick.body, vars).trim() || fill(std.body, vars);
   return { title: clip(title, TITLE_MAX), description: clip(description, 4000), colour: m.colour };
 }
+/** An embed built from a message: the title, the text and the colour the owner or server chose. */
+const embedOf = (key, guildId, vars = {}) => { const v = render(key, guildId, vars), { EmbedBuilder } = require('discord.js'); return new EmbedBuilder().setColor(v.colour ?? 0x5865F2).setTitle(v.title).setDescription(v.description); };
 const sampleVars = (key) => Object.fromEntries((get(key)?.vars || []).map(n => [n, VARS[n]?.sample ?? n]));
 
-module.exports = { COVERAGE, plain, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };
+module.exports = { COVERAGE, plain, embedOf, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };

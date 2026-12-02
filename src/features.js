@@ -20,10 +20,20 @@ const LIST = [
   { key: 'checkpoint',      label: 'Security Check Point',   desc: 'The trap channel',                                     commands: [] },
   { key: 'cardPanels',      label: 'Card panels',            desc: 'Pictures instead of embeds for the panel, cards and posts', commands: [], lockable: false },
   { key: 'welcome',         label: 'Welcome and leave',      desc: 'Welcome and leave posts, welcome DMs, join roles',     commands: [] },
+  { key: 'onboarding',      label: 'Onboarding',             desc: 'The Get started message: rules, roles, intro',        commands: [] },
   { key: 'verification',    label: 'Verification',           desc: 'Joining checks, the verified role, auto-kick',         commands: [] },
   { key: 'serverLogs',      label: 'Server logs',            desc: 'Voice, message, member and server logs',               commands: [] },
   { key: 'leaderboard',     label: 'Voice leaderboard',      desc: 'The leaderboard command and scheduled posts',          commands: ['leaderboard'] },
   { key: 'wrapped',         label: 'Wrapped',                desc: 'The December Server Wrapped post',                     commands: [] },
+  { key: 'birthdays',       label: 'Birthdays',              desc: 'The birthday command, posts and the birthday role',   commands: ['birthday'] },
+  { key: 'antiNuke',        label: 'Anti-nuke and snapshots', desc: 'Limits on mass deletes and bans, snapshots, panic lockdown', commands: ['lockdown', 'snapshot'] },
+  { key: 'serverHealth',    label: 'Server health and digest', desc: 'The health report and the weekly staff digest',  commands: ['serverhealth'] },
+  { key: 'giveaways',       label: 'Giveaways',              desc: 'The giveaway command and entry buttons',               commands: ['giveaway'] },
+  { key: 'suggestions',     label: 'Suggestions',            desc: 'Suggestion posts and voting',                          commands: ['suggest', 'suggestion'] },
+  { key: 'customReplies',   label: 'Custom replies',         desc: 'Custom commands and keyword replies',                  commands: ['reply'] },
+  { key: 'autoPosts',       label: 'Scheduled posts',        desc: 'Admin announcements on a schedule',                    commands: [] },
+  { key: 'statChannels',    label: 'Stat channels',          desc: 'Channels that show member counts and more',            commands: [] },
+  { key: 'events',          label: 'Events',                 desc: 'Server events, RSVP and reminders',                    commands: ['event'] },
   { key: 'tempVoice',       label: 'Join to create',         desc: 'Members get their own voice room',                     commands: [] },
   { key: 'polls',           label: 'Polls',                  desc: 'The poll command',                                     commands: ['poll'] },
   { key: 'moderationTools', label: 'Moderation commands',    desc: 'Ban, kick, timeout, warn, purge, slowmode and the rest', commands: MOD },
@@ -33,7 +43,7 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', verify: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
 

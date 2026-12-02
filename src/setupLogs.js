@@ -5,6 +5,7 @@
  *   type    one log: its channel, which kinds of event it records, and a test entry
  *   ignore  message logs: channels, roles, people and bots to leave out
  *   routes  server changes: send each kind to its own channel
+ *   audit   every log against what Discord can tell us: which have no channel, which kinds are off, what is left out on purpose
  *
  * customIds: setup:logs[:<action>[:<arg>]]
  */
@@ -59,9 +60,24 @@ function viewMain(guild, user, note) {
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
         .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
-      row(backButton('home', 'Back to setup')),
+      row(button('setup:logs:audit', 'Log audit', ButtonStyle.Primary), backButton('home', 'Back to setup')),
     ],
   };
+}
+
+/** The log audit: gaps first, each with a way to fill it. */
+function viewAudit(guild, user, note) {
+  const a = logs.audit(guild.id), noChannel = a.rows.filter(r => !r.channelId), offKinds = a.rows.flatMap(r => r.off.map(k => ({ ...k, log: r.type.label })));
+  const lines = a.rows.map(r => `${r.channelId && exists(guild, r.channelId) ? (r.off.length ? '🟡' : '✅') : '❌'} **${r.type.label}**: ${r.channelId && exists(guild, r.channelId) ? chan(r.channelId) : 'no channel'}${r.kinds.length ? ` · ${r.kinds.length - r.off.length} of ${r.kinds.length} kinds on` : ''}`);
+  const fields = [{ name: 'Every log', value: lines.join('\n').slice(0, 1024) }];
+  if (offKinds.length) fields.push({ name: `Switched off (${offKinds.length})`, value: offKinds.map(k => `${k.log}: ${k.label}`).join('\n').slice(0, 1024) });
+  fields.push({ name: 'Left out on purpose', value: logs.BY_DESIGN.map(([what, why]) => `**${what}**: ${why}`).join('\n') });
+  const rows = [];
+  if (offKinds.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:logs:auditon').setPlaceholder('Switch on kinds that are off…').setMinValues(1).setMaxValues(Math.min(25, offKinds.length))
+    .addOptions(offKinds.slice(0, 25).map(k => ({ label: `${k.log}: ${k.label}`.slice(0, 100), value: k.key, description: (k.desc || '').slice(0, 100) || undefined })))));
+  if (noChannel.length) rows.push(channelSelect('setup:logs:auditch', `One channel for the ${noChannel.length} log${noChannel.length === 1 ? '' : 's'} with none…`, null));
+  rows.push(row(button('setup:logs:auditall', 'Switch on every kind', ButtonStyle.Secondary, !offKinds.length), button('setup:logs:audit', 'Check again', ButtonStyle.Primary), backButton('logs', 'Back to Logs')));
+  return { embeds: [frame('Log audit', [note, a.gaps ? `**${a.gaps}** gap${a.gaps === 1 ? '' : 's'} found. Fill the ones you want below. Nothing is switched on for you.` : '**No gaps.** Everything Discord can tell the bot about is logged.'].filter(Boolean).join('\n\n'), fields)], components: rows };
 }
 
 function viewType(guild, user, type, note) {
@@ -152,6 +168,21 @@ async function handle(interaction, { guild, by, action, arg }) {
 
   if (!action) return main();
   if (action === 'type') return type(interaction.values?.[0] || arg);
+  if (action === 'audit') return respond(interaction, viewAudit(guild, by));
+  if (action === 'auditon') {
+    const offNow = new Set(logs.off(guild.id)); for (const k of interaction.values) offNow.delete(k);
+    setGuildConfig(guild.id, { logOff: [...offNow] }); done('log audit, kinds switched on', interaction.values.join(', '));
+    return respond(interaction, viewAudit(guild, by, noteGood(`Switched on ${interaction.values.length}. Remember a log also needs a channel.`)));
+  }
+  if (action === 'auditall') { setGuildConfig(guild.id, { logOff: [] }); done('log audit, every kind switched on'); return respond(interaction, viewAudit(guild, by, noteGood('Every kind is on.'))); }
+  if (action === 'auditch') {
+    const channel = interaction.channels.first(), missing = missingIn(channel, guild);
+    if (missing.length) return respond(interaction, viewAudit(guild, by, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+    const todo = logs.audit(guild.id).rows.filter(r => !r.channelId);
+    for (const r of todo) setLogChannel(guild.id, r.type.key, channel.id);
+    done('log audit, channel for unset logs', `#${channel.name}: ${todo.map(r => r.type.key).join(', ')}`);
+    return respond(interaction, viewAudit(guild, by, noteGood(`${todo.length} log${todo.length === 1 ? '' : 's'} now go to ${channel}.${todo.some(r => r.type.key === 'messages') ? ' Message logs keep new messages for 7 days so deleted and edited ones can be shown.' : ''}`)));
+  }
 
   if (action === 'set' && valid) {
     const channel = interaction.channels.first();

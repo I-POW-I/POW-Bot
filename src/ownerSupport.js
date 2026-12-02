@@ -38,7 +38,8 @@ async function viewServer(client, guildId, note) {
   const uses = require('./usageStats').guildUses(guild.id, 30);
   const recent = (cfg.audit || []).filter(r => r.guild === guild.name).slice(-4).reverse();
   const status = cfg.blacklist.guilds[guild.id] ? '⛔ blocked' : require('./approval').isPending(guild.id) ? '⏳ waiting for approval' : '✅ allowed';
-  const problems = [...notDone.map(i => `Not set up: ${require('./setup').PAGES?.find?.(p => p.value === i.key)?.label || i.key}`), ...missing.map(m => `Missing permission: ${m}`)];
+  const perm = await require('./setup').checkPermissions(guild).catch(() => ({ problems: [] })), seen = require('./diagnostics').getGuildProblems(guild.name);
+  const problems = [...perm.problems.slice(0, 6).map(p => p.replace(/\*\*/g, '')), ...notDone.map(i => `Not set up: ${require('./setup').PAGES?.find?.(p => p.value === i.key)?.label || i.key}`), ...missing.map(m => `Missing permission: ${m}`)];
   const embed = new EmbedBuilder().setColor(problems.length ? AMBER : GREEN).setTitle(clip(guild.name, 200)).setDescription([note,
     `\`${guild.id}\` · ${guild.memberCount} members · owner <@${guild.ownerId}> · added ${ts(guild.joinedTimestamp)}`].filter(Boolean).join('\n'))
     .addFields(
@@ -46,6 +47,7 @@ async function viewServer(client, guildId, note) {
       { name: 'Used in 30 days', value: `${uses} times`, inline: true },
       { name: 'Switched off for it', value: off.length ? off.map(features.label).join(', ').slice(0, 900) : 'nothing', inline: false },
       { name: 'What looks wrong', value: problems.length ? problems.join('\n').slice(0, 1000) : 'nothing found', inline: false },
+      { name: 'Recent warnings and errors', value: seen.length ? seen.map(r => `${ts(r.at)} ${r.level}: ${clip(r.text, 100)}`).join('\n').slice(0, 1000) : 'none since the bot last started', inline: false },
       { name: 'Recent changes', value: recent.length ? recent.map(r => `${ts(r.at)} ${r.action}${r.details ? ` · ${clip(r.details, 60)}` : ''}`).join('\n').slice(0, 1000) : 'none recorded', inline: false },
     );
   const last = askedAt.get(guild.id);

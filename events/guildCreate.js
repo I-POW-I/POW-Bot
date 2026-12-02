@@ -1,4 +1,4 @@
-const { Events, EmbedBuilder, ChannelType, PermissionFlagsBits } = require('discord.js');
+const { Events, ChannelType, PermissionFlagsBits } = require('discord.js');
 const { log }          = require('../src/logger');
 const { audit }        = require('../src/diagnostics');
 const globalConfig     = require('../src/globalConfig');
@@ -34,19 +34,7 @@ module.exports = {
       const channel = findPostableChannel(guild);
       if (!channel) return;
       await channel.send({
-        embeds: [new EmbedBuilder()
-          .setColor(0x5865F2)
-          .setTitle('👋 Thanks for adding POW-Bot!')
-          .setDescription([
-            'A server admin can set everything up in one place:',
-            '',
-            '**`/setup`** — voice panel, logs, welcome messages, verification, alerts and more, with a checklist and permission checks.',
-            '**`/help`** — what every command does.',
-            '',
-            'Members need nothing — the voice panel does the rest.',
-            '',
-            '**Tip:** drag my role near the top of the role list (Server Settings, Roles) and don\'t block it in channel settings, so I can manage roles and post everywhere I need to.',
-          ].join('\n'))],
+        embeds: [require('../src/messages').embedOf('join.thanks', guild.id, { server: guild.name })],
       });
     } catch (err) {
       log('WARN', 'Could not post the getting-started message', { guild: guild.name, err });

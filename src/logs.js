@@ -8,7 +8,7 @@
  */
 
 const { AuditLogEvent: A } = require('discord.js');
-const { getGuildConfig, getEventLogChannel } = require('./guildConfig');
+const { getGuildConfig, getEventLogChannel, getLogChannel } = require('./guildConfig');
 
 const LOG_TYPES = [
   { key: 'voice',    label: 'Voice activity',        desc: 'Joins, leaves and moves in voice channels' },
@@ -46,9 +46,28 @@ const EVENTS = {
     { key: 'webhooks',  label: 'Webhooks, bots and apps', desc: 'Added or removed',                              actions: [A.WebhookCreate, A.WebhookDelete, A.WebhookUpdate, A.BotAdd, A.IntegrationCreate, A.IntegrationDelete] },
     { key: 'server',    label: 'Server settings',       desc: 'Name, icon, verification level and so on',        actions: [A.GuildUpdate] },
     { key: 'automod',   label: 'AutoMod',               desc: "Discord's AutoMod rules changed or a message blocked", actions: [A.AutoModerationRuleCreate, A.AutoModerationRuleUpdate, A.AutoModerationRuleDelete, A.AutoModerationBlockMessage, A.AutoModerationFlagToChannel, A.AutoModerationUserCommunicationDisabled] },
+    { key: 'stages',    label: 'Stages',                desc: 'Stage channels started, changed, ended',            actions: [A.StageInstanceCreate, A.StageInstanceUpdate, A.StageInstanceDelete] },
+    { key: 'boosts',    label: 'Boosts',                desc: 'Someone boosts the server or stops',              actions: [] },
+    { key: 'profile',   label: 'Names and avatars',     desc: 'A member changes their username or avatar (off until you switch it on)', actions: [] },
     { key: 'events',    label: 'Scheduled events',      desc: 'Created, changed, cancelled',                     actions: [A.GuildScheduledEventCreate, A.GuildScheduledEventUpdate, A.GuildScheduledEventDelete] },
   ],
 };
+
+// Everything else Discord records in the audit log that has no kind of its own above. One switch, off until a server wants it.
+// (Bans, kicks and pruning are cases in the Moderation log, deleted messages are in the Message logs, voice moves are in the Voice log.)
+const ELSEWHERE = new Set([A.MemberBanAdd, A.MemberBanRemove, A.MemberKick, A.MemberPrune, A.MessageDelete, A.MessageBulkDelete, A.MemberMove, A.MemberDisconnect]);
+const coveredActions = new Set(EVENTS.server.flatMap(g => g.actions));
+const OTHER_ACTIONS = Object.values(A).filter(v => typeof v === 'number' && !coveredActions.has(v) && !ELSEWHERE.has(v));
+EVENTS.server.push({ key: 'other', label: 'Other changes', desc: 'Everything else Discord records: soundboard, onboarding, app permissions and more (off until you switch it on)', actions: OTHER_ACTIONS });
+const prettyAction = (action) => String(Object.keys(A).find(k => A[k] === action) || 'Audit event').replace(/([a-z])([A-Z])/g, '$1 $2');
+
+/** What Discord events are not logged on purpose, and why. */
+const BY_DESIGN = [
+  ['Who reacted to what', 'it would record what members like and read'],
+  ['Typing', 'it says nothing useful and would be very noisy'],
+  ['Status and activity changes', 'it follows what members do all day'],
+  ['Messages in direct messages', 'the bot cannot see them, and should not'],
+];
 
 const off = (guildId) => new Set(getGuildConfig(guildId).logOff || []);
 
@@ -93,6 +112,10 @@ function clarify() {
       setGuildConfig(id, { logsClarified: true });
     }
     // verification results used to share the member join/leave log: they now have their own, set to the same channel until staff change it
+    // username and avatar changes are personal, so that log starts switched off
+    if (!c.profileLogOff) setGuildConfig(id, { logOff: [...new Set([...(c.logOff || []), 'profile'])], profileLogOff: true });
+    // "other changes" is a catch-all for rarely used audit events: off until a server switches it on
+    if (!c.otherLogOff) setGuildConfig(id, { logOff: [...new Set([...(getGuildConfig(id).logOff || []), 'other'])], otherLogOff: true });
     if (!c.verifyLogSplit) {
       if (c.logChannels?.members && !c.logChannels?.verify) setLogChannel(id, 'verify', c.logChannels.members);
       setGuildConfig(id, { verifyLogSplit: true });
@@ -104,4 +127,16 @@ function clarify() {
 const routes = (guildId) => getGuildConfig(guildId).logRoutes || {};
 const serverRoute = (guildId, group) => routes(guildId)[group] || serverLogChannel(guildId);
 
-module.exports = { LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute };
+/**
+ * The log audit: every log with its channel and the kinds that are off, so gaps are easy to see and fill.
+ * Returns { rows: [{ type, channelId, kinds, off }], gaps: number } where gaps counts logs with no channel plus kinds that are off.
+ */
+function audit(guildId) {
+  const rows = LOG_TYPES.map(type => {
+    const kinds = EVENTS[type.key] || [];
+    return { type, channelId: getLogChannel(guildId, type.key) || null, kinds, off: kinds.filter(k => !enabled(guildId, k.key)) };
+  });
+  return { rows, gaps: rows.filter(r => !r.channelId).length + rows.reduce((n, r) => n + r.off.length, 0) };
+}
+
+module.exports = { BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute };

@@ -40,6 +40,9 @@ const LABELS = {
   [AuditLogEvent.AutoModerationBlockMessage]: { title: 'AutoMod blocked a message', colour: 0xFAA61A },
   [AuditLogEvent.AutoModerationFlagToChannel]: { title: 'AutoMod flagged a message', colour: 0xFAA61A },
   [AuditLogEvent.AutoModerationUserCommunicationDisabled]: { title: 'AutoMod timed someone out', colour: 0xFAA61A },
+  [AuditLogEvent.StageInstanceCreate]: { title: 'Stage started',          colour: 0x57F287 },
+  [AuditLogEvent.StageInstanceUpdate]: { title: 'Stage changed',          colour: 0x5865F2 },
+  [AuditLogEvent.StageInstanceDelete]: { title: 'Stage ended',            colour: 0xED4245 },
   [AuditLogEvent.GuildScheduledEventCreate]: { title: 'Event created',   colour: 0x57F287 },
   [AuditLogEvent.GuildScheduledEventUpdate]: { title: 'Event changed',   colour: 0x5865F2 },
   [AuditLogEvent.GuildScheduledEventDelete]: { title: 'Event cancelled', colour: 0xED4245 },
@@ -74,6 +77,7 @@ module.exports = {
   once: false,
   async execute(entry, guild) {
     await recordManualAction(entry, guild);
+    await require('../src/antinuke').onEntry(entry, guild).catch(err => log('WARN', 'Anti-nuke check failed', { guild: guild.name, err }));
     const group = groupOf(entry.action);
     if (!group || !enabled(guild.id, group)) return;
     if (entry.action === AuditLogEvent.MemberUpdate) {   // only nickname changes: timeouts are cases, and other member changes are not logged
@@ -84,7 +88,7 @@ module.exports = {
     try {
       const logChannel = await guild.channels.fetch(channelId);
       if (!logChannel?.isTextBased()) return;
-      const { title, colour } = LABELS[entry.action] || { title: 'Audit event', colour: 0x5865F2 };
+      const { title, colour } = LABELS[entry.action] || { title: require('../src/logs').prettyAction(entry.action), colour: 0x5865F2 };
       const executor = entry.executor ? `${entry.executor} — ${entry.executor.tag}` : 'Unknown';
       const embed = new EmbedBuilder().setColor(colour).setTitle(title);
       if (entry.executor) embed.setAuthor({ name: entry.executor.tag, iconURL: entry.executor.displayAvatarURL?.({ dynamic: true }) });

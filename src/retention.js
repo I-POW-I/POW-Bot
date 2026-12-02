@@ -26,13 +26,15 @@ const { log } = require('./logger');
 const DAY = 86_400_000;
 const KEEP = { memberEvents: 90 * DAY };
 const EVERY = 6 * 3_600_000;
-const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases'];
+const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'suggestions', 'autoposts', 'custom_replies'];
 
 // ── Removal ───────────────────────────────────────────────────────────────────
 
 /** Everything stored for one server. Called when the bot is removed from it. */
 async function purgeGuild(guildId) {
   const id = String(guildId);
+  await run('DELETE FROM giveaway_entries WHERE giveaway_id IN (SELECT id FROM giveaways WHERE guild_id = ?)', [id]);
+  await run('DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE guild_id = ?)', [id]);
   for (const table of GUILD_TABLES) await run(`DELETE FROM ${table} WHERE guild_id = ?`, [id]);
   deleteGuildConfig(id);
   globalConfig.update(s => { delete s.announce.lastChannels[id]; });
@@ -46,6 +48,10 @@ async function forgetUser(userId) {
   await run('DELETE FROM member_events WHERE user_id = ?', [id]);
   await run('DELETE FROM message_store WHERE author_id = ?', [id]);
   await run('DELETE FROM activity WHERE user_id = ?', [id]);
+  await run('DELETE FROM birthdays WHERE user_id = ?', [id]);
+  await run('DELETE FROM giveaway_entries WHERE user_id = ?', [id]);
+  await run('DELETE FROM suggestion_votes WHERE user_id = ?', [id]);
+  await run('DELETE FROM suggestions WHERE author_id = ?', [id]);
 }
 
 /** What is stored about one person, for the /privacy screen. */
@@ -58,6 +64,7 @@ async function userData(userId) {
     events:   await n('SELECT COUNT(*) AS n FROM member_events WHERE user_id = ?'),
     messages: await n('SELECT COUNT(*) AS n FROM message_store WHERE author_id = ?'),
     counts:   await n('SELECT COUNT(*) AS n FROM activity WHERE user_id = ?'),
+    birthdays: await n('SELECT COUNT(*) AS n FROM birthdays WHERE user_id = ?'),
   };
 }
 

@@ -15,12 +15,13 @@
  *   {user} display name   {username} account name   {mention} @mention   {server} server name
  *   {count} member count  {ordinal} "1,204th"       {accountage} how old the account is
  *   {joined} how long they were here (leave posts)  {rules} the server's rules channel
+ *   {age} {agenth} {date}  birthday posts: the age (when shown), "21st", and "14 March"
  */
 
 const { getGuildConfig } = require('./guildConfig');
 const { age } = require('./duration');
 
-const TYPES = ['welcome', 'leave'];
+const TYPES = ['welcome', 'leave', 'birthday'];
 const FORMATS = {
   card:  { label: 'Image card',          desc: 'The picture card with your message above it' },
   embed: { label: 'Rich embed',          desc: 'A title, text, avatar and footer in a coloured box' },
@@ -45,6 +46,10 @@ const DEFAULTS = {
     title: '{user}', subtitle: '{user} has left the server', message: '', accent: null,
     embedTitle: '{user} left', embedText: '{user} has left {server} after {joined}.', embedFooter: '{count} members',
   },
+};
+DEFAULTS.birthday = {
+  title: '{user}', subtitle: 'Happy birthday!', message: '🎂 Happy birthday {mention}!', accent: '#F5B642',
+  embedTitle: 'Happy birthday, {user}!', embedText: '{mention} is celebrating today. Wish them a great day.', embedFooter: '{date}',
 };
 const DM_DEFAULT = 'Welcome to **{server}**, {user}! Have a look around and say hello.';
 const LIMITS = { title: 40, subtitle: 60, message: 300, embedTitle: 100, embedText: 1000, embedFooter: 100, dm: 1000 };
@@ -110,6 +115,9 @@ function fill(text, ctx) {
     .replace(/\{ordinal\}/gi, ctx.ordinal ?? String(ctx.count))
     .replace(/\{accountage\}/gi, ctx.accountage ?? '')
     .replace(/\{joined\}/gi, ctx.joined ?? '')
+    .replace(/\{age\}/gi, ctx.age ?? '')
+    .replace(/\{agenth\}/gi, ctx.agenth ?? '')
+    .replace(/\{date\}/gi, ctx.date ?? '')
     .replace(/\{rules\}/gi, ctx.rules ?? 'the rules');
 }
 

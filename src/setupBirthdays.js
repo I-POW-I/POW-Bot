@@ -1,0 +1,173 @@
+/**
+ * /setup > Birthdays (engine: src/birthdays.js, look and wording: src/cards.js type 'birthday').
+ *
+ *   main   channel (pick one or let the bot make it), on/off, who can add for others, post time, time zone, ages, the way into the rest
+ *   post   how the post looks: format, card style, avatar shape, message, embed, preview
+ *   role   the birthday role for 24 hours
+ *
+ * customIds: setup:birthdays[:<action>[:<arg>]]
+ */
+
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const kit = require('./setupKit');
+const cards = require('./cards');
+const b = require('./birthdays');
+const { audit } = require('./diagnostics');
+const { log } = require('./logger');
+
+const { BLUE, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, roleSelect, respond, missingIn, POST_PERMS } = kit;
+const PAGES = ['birthdays'];
+const owns = (page) => PAGES.includes(page);
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+const short = (v, n = 40) => (v ? `\`${v.length > n ? v.slice(0, n - 1) + '…' : v}\`` : '*none*');
+const TYPE = 'birthday';
+const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
+
+// ── Main ──────────────────────────────────────────────────────────────────────
+
+async function viewMain(guild, user, note) {
+  const s = b.settings(guild.id), n = await b.count(guild.id), o = cards.options(guild.id, TYPE);
+  const lacking = s.channelId ? missingIn(guild.channels.cache.get(s.channelId) || { permissionsFor: () => null }, guild, [...POST_PERMS, 'AttachFiles']) : [];
+  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthdays').setDescription([note,
+    'Members save their birthday with `/birthday set`, and friends can add one with `/birthday add`. On the day the bot posts in the channel below and mentions them.', '',
+    `**Channel:** ${chan(s.channelId)} · ${onOff(s.enabled)}`,
+    `**Posts at:** ${hourText(s.hour)} in the **${s.tz}** time zone (a member can set their own zone)`,
+    `**Who can add for others:** ${b.WHO[s.who]}`,
+    `**Ages:** ${s.showAge ? 'shown when the member gave a year' : 'never shown'}`,
+    `**Birthday role:** ${s.roleOn ? `${role(s.roleId)} for 24 hours` : 'off'}`,
+    `**The post:** ${cards.FORMATS[o.format].label}${o.card ? ` · ${cards.STYLES[o.style].label} style` : ''}`,
+    `**Saved here:** ${n} birthday${n === 1 ? '' : 's'}`,
+    !s.channelId ? '\nNo channel yet. Pick one, or press **Make the channel for me**.' : null,
+    lacking.length ? `\n⚠️ I am missing **${lacking.join(', ')}** in that channel.` : null].filter(v => v != null && v !== undefined).join('\n'));
+  return { embeds: [embed], components: [
+    channelSelect('setup:birthdays:chn', 'Which channel for birthday posts?', s.channelId),
+    row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:who').setPlaceholder('Who can add a birthday for someone else?').addOptions(Object.entries(b.WHO).map(([value, label]) => ({ label: label.slice(0, 100), value, default: s.who === value })))),
+    row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:hour').setPlaceholder('What time should the post go out?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: hourText(h), value: String(h), default: s.hour === h })))),
+    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:tg', s.enabled ? 'Posts on' : 'Posts off', s.enabled ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone…')),
+    row(button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`), button('setup:birthdays:pv', 'Preview', ButtonStyle.Success), backButton('home', 'Back to setup')),
+  ] };
+}
+
+// ── The post ──────────────────────────────────────────────────────────────────
+
+function viewPost(guild, note) {
+  const o = cards.options(guild.id, TYPE), hasEmbed = o.format === 'embed' || o.format === 'both';
+  const lines = [note,
+    `**Format:** ${cards.FORMATS[o.format].label}`,
+    o.card ? `**Card:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
+    `**Message above:** ${short(o.message, 60)}`,
+    hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
+    '', '**Placeholders:** `{user}` name · `{username}` · `{mention}` · `{server}` · `{date}` (14 March) · `{age}` (when shown) · `{agenth}` (21st) · `{count}` (how many share the day)'];
+  const formatMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:fmt').setPlaceholder('How should it look?').addOptions(Object.entries(cards.FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc, default: o.format === value })));
+  const styleMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:sty').setPlaceholder(o.card ? 'Card style' : 'Card style (pick a format with the card to use it)').setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
+  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('The birthday post').setDescription(lines.filter(v => v != null).join('\n'))], components: [
+    row(formatMenu), row(styleMenu),
+    row(button('setup:birthdays:ct', 'Edit message & card'), button('setup:birthdays:et', 'Edit embed', ButtonStyle.Secondary, !hasEmbed), button('setup:birthdays:shp', `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card), button('setup:birthdays:ava', `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, o.format !== 'embed')),
+    row(button('setup:birthdays:pv:p', 'Preview', ButtonStyle.Success), button('setup:birthdays:rs', 'Reset to defaults', ButtonStyle.Danger), backButton('birthdays', 'Back')),
+  ] };
+}
+
+const input = (id, label, style, value, max, placeholder, required = false) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
+const messageModal = (guild) => { const o = cards.options(guild.id, TYPE); return new ModalBuilder().setCustomId('setup:birthdays:ctm').setTitle('Birthday: message and card').addComponents(
+  input('message', 'Message above (blank = none)', TextInputStyle.Paragraph, o.message, cards.LIMITS.message, '🎂 Happy birthday {mention}!'),
+  input('title', 'Card title', TextInputStyle.Short, o.title, cards.LIMITS.title, '{user}'),
+  input('subtitle', 'Card subtitle (blank = none)', TextInputStyle.Short, o.subtitle, cards.LIMITS.subtitle, 'Happy birthday! {agenth}'),
+  input('accent', 'Accent colour (hex, blank = default)', TextInputStyle.Short, o.accent, 7, '#F5B642')); };
+const embedModal = (guild) => { const o = cards.options(guild.id, TYPE); return new ModalBuilder().setCustomId('setup:birthdays:etm').setTitle('Birthday: embed').addComponents(
+  input('title', 'Embed title', TextInputStyle.Short, o.embedTitle, cards.LIMITS.embedTitle, 'Happy birthday, {user}!'),
+  input('text', 'Embed text', TextInputStyle.Paragraph, o.embedText, cards.LIMITS.embedText, '{mention} is celebrating today.'),
+  input('footer', 'Footer (blank = none)', TextInputStyle.Short, o.embedFooter, cards.LIMITS.embedFooter, '{date}')); };
+const zoneModal = (guild) => new ModalBuilder().setCustomId('setup:birthdays:tzm').setTitle('Server time zone').addComponents(
+  input('zone', 'Time zone name', TextInputStyle.Short, b.settings(guild.id).tz, 60, 'Europe/London or America/New_York', true));
+
+// ── Role ──────────────────────────────────────────────────────────────────────
+
+function viewRole(guild, note) {
+  const s = b.settings(guild.id), c = require('./guildConfig').getGuildConfig(guild.id);
+  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthday role').setDescription([note,
+    'The bot gives this role when it posts a birthday and takes it back 24 hours later. Use it for a coloured name or a perk for the day.', '',
+    `**Role:** ${role(c.birthdayRoleId)}`, `**Gives the role:** ${onOff(s.roleOn)}`,
+    !guild.members.me.permissions.has('ManageRoles') ? '\n⚠️ I need the **Manage Roles** permission, and my role has to sit above the birthday role.' : null].filter(v => v != null && v !== undefined).join('\n'));
+  return { embeds: [embed], components: [roleSelect('setup:birthdays:role', 'Pick the birthday role', c.birthdayRoleId), row(button('setup:birthdays:rt', s.roleOn ? 'Role on' : 'Role off', s.roleOn ? ButtonStyle.Success : ButtonStyle.Secondary, !c.birthdayRoleId), backButton('birthdays', 'Back'))] };
+}
+
+const VIEWS = { birthdays: (guild, user, note) => viewMain(guild, user, note) };
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+
+async function preview(interaction, guild) {
+  await interaction.deferReply({ flags: kit.ephemeral });
+  try {
+    const member = interaction.member, now = new Date(), s = b.settings(guild.id);
+    const sample = { guild_id: guild.id, user_id: member.id, month: now.getUTCMonth() + 1, day: now.getUTCDate(), year: now.getFullYear() - 21 };
+    const payload = await b.buildPost(guild, [{ member, row: sample }], { mention: false });
+    payload.content = [`**Preview**, exactly what will be posted${s.showAge ? '' : ' (ages are off, so no age shows)'}:`, payload.content].filter(Boolean).join('\n\n');
+    await interaction.editReply(payload);
+  } catch (err) { log('ERROR', 'Birthday preview failed', { guild: guild.name, err }); await interaction.editReply({ content: 'Could not make the preview. The bot owner has been notified.' }); }
+}
+
+async function handle(interaction, { guild, by, action, arg }) {
+  const done = (what, details) => audit({ action: `Setup: birthdays, ${what}`, actor: by, guild, details });
+  const main = async (note) => respond(interaction, await viewMain(guild, by, note));
+  const post = (note) => respond(interaction, viewPost(guild, note));
+  const roleView = (note) => respond(interaction, viewRole(guild, note));
+  const patch = (obj) => b.save(guild.id, obj);
+  const k = cards.keys(TYPE), text = (id) => interaction.fields.getTextInputValue(id).trim();
+
+  if (!action) return main();
+  if (action === 'ps') return post();
+  if (action === 'rl') return roleView();
+  if (action === 'chn') {
+    await interaction.deferUpdate();
+    const channel = interaction.channels.first(), missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
+    if (missing.length) return main(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    patch({ birthdayChannelId: channel.id, birthdayEnabled: true }); done('channel set', `#${channel.name}`);
+    return main(noteGood(`Birthday posts go to ${channel}.`));
+  }
+  if (action === 'mk') {
+    await interaction.deferUpdate();
+    try { const channel = await b.createChannel(guild, by); patch({ birthdayChannelId: channel.id, birthdayEnabled: true }); done('channel made', `#${channel.name}`); return main(noteGood(`Made ${channel}. Everyone can read it and only I can post there.`)); }
+    catch (err) { return main(noteBad(err.message)); }
+  }
+  if (action === 'tg') { await interaction.deferUpdate(); const now = b.settings(guild.id).enabled; patch({ birthdayEnabled: !now }); done(`posts ${!now ? 'on' : 'off'}`); return main(); }
+  if (action === 'ag') { await interaction.deferUpdate(); const now = b.settings(guild.id).showAge; patch({ birthdayShowAge: !now }); done(`ages ${!now ? 'shown' : 'hidden'}`); return main(noteGood(!now ? 'Ages show on a post when the member gave a year.' : 'Ages are never shown.')); }
+  if (action === 'who') { await interaction.deferUpdate(); const v = interaction.values[0]; if (b.WHO[v]) { patch({ birthdayWho: v }); done('who can add', v); } return main(noteGood('Saved.')); }
+  if (action === 'hour') { await interaction.deferUpdate(); const h = Number(interaction.values[0]); if (Number.isInteger(h) && h >= 0 && h <= 23) { patch({ birthdayHour: h }); done('post time', hourText(h)); } return main(noteGood(`Posts go out at ${hourText(h)}.`)); }
+  if (action === 'tz') return interaction.showModal(zoneModal(guild)), true;
+  if (action === 'tzm') {
+    const zone = text('zone');
+    if (!b.validZone(zone)) return main(noteBad(`\`${zone}\` is not a time zone I know. Use a name like \`Europe/London\` or \`America/New_York\`.`));
+    patch({ birthdayTz: zone }); done('time zone', zone); return main(noteGood(`The server time zone is **${zone}**.`));
+  }
+  if (action === 'pv') { await preview(interaction, guild); return true; }
+
+  // The post
+  if (action === 'fmt') { await interaction.deferUpdate(); patch({ [k.format]: interaction.values[0], [k.card]: ['card', 'both'].includes(interaction.values[0]) }); done('post format', interaction.values[0]); return post(noteGood('Saved. Press **Preview** to see it.')); }
+  if (action === 'sty') { await interaction.deferUpdate(); patch({ [k.style]: interaction.values[0] }); done('post style', interaction.values[0]); return post(noteGood('Saved. Press **Preview** to see it.')); }
+  if (action === 'shp') { await interaction.deferUpdate(); patch({ [k.shape]: cards.options(guild.id, TYPE).shape === 'circle' ? 'rounded' : 'circle' }); return post(); }
+  if (action === 'ava') { await interaction.deferUpdate(); patch({ [k.avatar]: !cards.options(guild.id, TYPE).avatar }); return post(); }
+  if (action === 'ct') return interaction.showModal(messageModal(guild)), true;
+  if (action === 'et') return interaction.showModal(embedModal(guild)), true;
+  if (action === 'rs') { await interaction.deferUpdate(); patch(Object.fromEntries(cards.resetKeys(TYPE).map(key => [key, null]))); done('post reset to defaults'); return post(noteGood('Back to the defaults.')); }
+  if (action === 'ctm') {
+    const rawAccent = text('accent'), accent = rawAccent ? cards.parseColour(rawAccent) : null;
+    if (rawAccent && !accent) return post(noteBad('That is not a colour. Use a hex code such as `#F5B642`.'));
+    patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent }); done('post message and card');
+    return post(noteGood('Saved. Press **Preview** to see it.'));
+  }
+  if (action === 'etm') { patch({ [k.embedTitle]: text('title'), [k.embedText]: text('text'), [k.embedFooter]: text('footer') }); done('post embed'); return post(noteGood('Saved. Press **Preview** to see it.')); }
+
+  // Role
+  if (action === 'role') {
+    await interaction.deferUpdate();
+    const picked = interaction.roles.first();
+    if (!picked) { patch({ birthdayRoleId: null, birthdayRoleOn: false }); done('role cleared'); return roleView(noteGood('Cleared.')); }
+    if (picked.managed || picked.id === guild.id || !picked.editable) return roleView(noteBad(`I can't give ${picked.name}: it is a bot role, @everyone, or above my role.`));
+    patch({ birthdayRoleId: picked.id, birthdayRoleOn: true }); done('role set', picked.name); return roleView(noteGood(`${picked} is given for 24 hours on each birthday.`));
+  }
+  if (action === 'rt') { await interaction.deferUpdate(); const now = b.settings(guild.id).roleOn; patch({ birthdayRoleOn: !now }); done(`role ${!now ? 'on' : 'off'}`); return roleView(); }
+  return false;
+}
+
+module.exports = { PAGES, owns, handle, VIEWS };

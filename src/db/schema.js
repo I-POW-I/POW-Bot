@@ -15,6 +15,14 @@ const TABLES = [
   { name: 'message_store',          key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'author_id', 'author_tag', 'content', 'attachments', 'created_at', 'edited_at', 'author_bot'], sum: 'created_at' },
   { name: 'streamer_subscriptions', key: ['id'],   cols: ['id', 'guild_id', 'platform', 'username', 'display_name', 'discord_channel_id', 'role_id', 'is_live', 'last_message_id', 'last_went_live', 'last_stream_title', 'last_updated_at'], sum: 'last_went_live' },
   { name: 'game_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'app_id', 'game_name', 'channel_id', 'role_id', 'last_post_id', 'color'], sum: 'id' },
+  { name: 'birthdays',              key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'month', 'day', 'year', 'tz', 'set_by', 'locked', 'last_year', 'role_until', 'created_at'], sum: 'created_at' },
+  { name: 'snapshots',              key: ['id'],   cols: ['id', 'guild_id', 'taken_at', 'reason', 'data'], sum: 'taken_at' },
+  { name: 'giveaways',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'prize', 'winners', 'ends_at', 'host_id', 'status', 'start_at', 'req_role', 'req_voice_min', 'req_age_days', 'winner_ids'], sum: 'ends_at' },
+  { name: 'giveaway_entries',       key: ['giveaway_id', 'user_id'], cols: ['giveaway_id', 'user_id', 'at'], sum: 'at' },
+  { name: 'suggestions',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'thread_id', 'author_id', 'text', 'status', 'reason', 'decided_by', 'created_at'], sum: 'created_at' },
+  { name: 'suggestion_votes',       key: ['suggestion_id', 'user_id'], cols: ['suggestion_id', 'user_id', 'vote'], sum: 'vote' },
+  { name: 'autoposts',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'name', 'content', 'embed_title', 'embed_text', 'colour', 'kind', 'time_min', 'weekday', 'monthday', 'once_at', 'next_at', 'last_at', 'paused', 'created_by'], sum: 'next_at' },
+  { name: 'custom_replies',         key: ['id'],   cols: ['id', 'guild_id', 'kind', 'trigger', 'reply', 'embed_title', 'cooldown_s', 'role_ids', 'channel_ids', 'uses', 'created_by'], sum: 'uses' },
   { name: 'activity',               key: ['guild_id', 'user_id', 'day', 'hour', 'channel_id'], cols: ['guild_id', 'user_id', 'day', 'hour', 'channel_id', 'messages', 'reactions'], sum: 'messages' },
 ];
 
@@ -83,6 +91,32 @@ function migrations(dialect) {
       sql: [
         `CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at ${INT} NOT NULL)`,
         'CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)',
+      ],
+    },
+    {
+      // Birthdays: day and month, an optional year and time zone, one row per member per server
+      id: 5, name: 'birthdays',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS birthdays (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, month ${INT} NOT NULL, day ${INT} NOT NULL, year ${INT}, tz TEXT, set_by TEXT, locked ${INT} NOT NULL DEFAULT 0, last_year ${INT}, role_until ${INT}, created_at ${INT} NOT NULL, PRIMARY KEY (guild_id, user_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_birthdays_day ON birthdays (guild_id, month, day)',
+      ],
+    },
+    {
+      // Stage 7: snapshots (anti-nuke, restore), giveaways, suggestions, scheduled posts and custom replies
+      id: 6, name: 'community',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS snapshots (id ${ID}, guild_id TEXT NOT NULL, taken_at ${INT} NOT NULL, reason TEXT, data TEXT NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_snapshots_guild ON snapshots (guild_id, taken_at)',
+        `CREATE TABLE IF NOT EXISTS giveaways (id ${ID}, guild_id TEXT NOT NULL, channel_id TEXT, message_id TEXT, prize TEXT NOT NULL, winners ${INT} NOT NULL DEFAULT 1, ends_at ${INT} NOT NULL, host_id TEXT, status TEXT NOT NULL DEFAULT 'running', start_at ${INT}, req_role TEXT, req_voice_min ${INT}, req_age_days ${INT}, winner_ids TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_giveaways_guild ON giveaways (guild_id, status)',
+        `CREATE TABLE IF NOT EXISTS giveaway_entries (giveaway_id ${INT} NOT NULL, user_id TEXT NOT NULL, at ${INT} NOT NULL, PRIMARY KEY (giveaway_id, user_id))`,
+        `CREATE TABLE IF NOT EXISTS suggestions (id ${ID}, guild_id TEXT NOT NULL, channel_id TEXT, message_id TEXT, thread_id TEXT, author_id TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', reason TEXT, decided_by TEXT, created_at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_suggestions_guild ON suggestions (guild_id)',
+        `CREATE TABLE IF NOT EXISTS suggestion_votes (suggestion_id ${INT} NOT NULL, user_id TEXT NOT NULL, vote ${INT} NOT NULL, PRIMARY KEY (suggestion_id, user_id))`,
+        `CREATE TABLE IF NOT EXISTS autoposts (id ${ID}, guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, name TEXT NOT NULL, content TEXT, embed_title TEXT, embed_text TEXT, colour TEXT, kind TEXT NOT NULL, time_min ${INT}, weekday ${INT}, monthday ${INT}, once_at ${INT}, next_at ${INT}, last_at ${INT}, paused ${INT} NOT NULL DEFAULT 0, created_by TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_autoposts_guild ON autoposts (guild_id)',
+        `CREATE TABLE IF NOT EXISTS custom_replies (id ${ID}, guild_id TEXT NOT NULL, kind TEXT NOT NULL, trigger TEXT NOT NULL, reply TEXT NOT NULL, embed_title TEXT, cooldown_s ${INT} NOT NULL DEFAULT 5, role_ids TEXT, channel_ids TEXT, uses ${INT} NOT NULL DEFAULT 0, created_by TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_custom_guild ON custom_replies (guild_id, kind)',
       ],
     },
   ];

@@ -35,9 +35,14 @@ const displayKit = require('./setupDisplay');
 const wrappedKit = require('./setupWrapped');
 const rolesKit = require('./setupRoles');
 const tempVoiceKit = require('./setupTempVoice');
+const birthdaysKit = require('./setupBirthdays');
+const safetyKit = require('./setupSafety');
+const communityKit = require('./setupCommunity');
 const wordingKit = require('./setupWording');
+const onboardingKit = require('./setupOnboarding');
+const verifyLookKit = require('./setupVerifyLook');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, wordingKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, verifyLookKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -51,6 +56,7 @@ const PAGES = [
   { value: 'logs',      label: 'Logs',                       emoji: '📜', desc: 'Voice, messages, members, server changes, moderation, commands',},
   { value: 'welcome',   label: 'Welcome & leave',            emoji: '👋', desc: 'Welcome and leave posts, extras',},
   { value: 'verify',    label: 'Verification',               emoji: '🔐', desc: 'Verified role, human check, quarantine, auto-kick',},
+  { value: 'onboarding', label: 'Onboarding',               emoji: '🚪', desc: 'A Get started message: rules, roles, intro',},
   { value: 'control',   label: 'Bot control role',           emoji: '🛡️', desc: 'Who may make the bot join / leave',},
   { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts',},
   { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS',},
@@ -62,6 +68,10 @@ const PAGES = [
   { value: 'automod',   label: 'AutoMod',                    emoji: '🤖', desc: 'Invites, scam links, spam, mentions, words, strikes',},
   { value: 'roles',     label: 'Role menus',                 emoji: '🏷️', desc: 'Let members pick their own roles from a menu',},
   { value: 'tempvoice', label: 'Join to create',             emoji: '➕', desc: 'Members get their own voice room when they join a hub',},
+  { value: 'birthdays', label: 'Birthdays',                  emoji: '🎂', desc: 'Birthday posts, who can add one, the role and the look',},
+  { value: 'antinuke',  label: 'Anti-nuke',                  emoji: '🛡️', desc: 'Limits, snapshots, panic lockdown',  },
+  { value: 'digest',    label: 'Staff digest',               emoji: '📋', desc: 'A weekly summary for staff',          },
+  { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events',},
   { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post',},
   { value: 'wording',   label: 'Message wording',            emoji: '✏️', desc: 'Word some of the bot\'s messages your own way',},
   { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Cards or classic embeds, for everything or one area',},
@@ -85,6 +95,7 @@ async function summary(guild) {
   const rds       = require('./raid').settings(guild.id);
   const ams       = require('./automod').settings(guild.id);
   const amFilters = Object.values(ams.filters).filter(f => f.on).length;
+  const sg = require('./suggestions'), cr = require('./customReplies'), sc = require('./statChannels');
   const logsSet   = LOG_TYPES.filter(t => getLogChannel(guild.id, t.key)).length;
 
   return [
@@ -92,6 +103,7 @@ async function summary(guild) {
     { key: 'logs',    core: true,  done: logsSet > 0,                              text: `${logsSet} of ${LOG_TYPES.length} log channels set` },
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
     { key: 'verify',  core: true,  done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Pick the verified role' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
+    { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
     { key: 'control', core: false, done: !!c.botControlRoleId,                     text: c.botControlRoleId ? role(c.botControlRoleId) : 'Only the server owner can control the bot' },
     { key: 'streamers', core: false, done: streamers > 0,                          text: streamers ? `${streamers} streamer(s) watched` : 'None yet' },
     { key: 'updates', core: false, done: games > 0,                                text: games ? `${games} game(s) watched` : 'None yet' },
@@ -103,6 +115,10 @@ async function summary(guild) {
     { key: 'automod', core: false, done: ams.enabled && amFilters > 0, text: ams.enabled ? `On · ${amFilters} filter${amFilters === 1 ? '' : 's'}` : 'Off. Invite, scam, spam and word filters' },
     { key: 'roles', core: false, done: require('./roleMenus').menus(guild.id).length > 0, text: require('./roleMenus').menus(guild.id).length ? `${require('./roleMenus').menus(guild.id).length} role menu${require('./roleMenus').menus(guild.id).length === 1 ? '' : 's'}` : 'No role menus yet' },
     { key: 'tempvoice', core: false, done: !!require('./tempVoice').settings(guild.id).hubId, text: require('./tempVoice').settings(guild.id).hubId ? 'Join to create is on' : 'Off' },
+    { key: 'birthdays', core: false, done: !!c.birthdayChannelId && c.birthdayEnabled !== false, text: c.birthdayChannelId ? `On · ${chan(c.birthdayChannelId)}` : 'Off. Birthday posts and a birthday role' },
+    { key: 'antinuke', core: false, done: require('./antinuke').settings(guild.id).enabled, text: require('./antinuke').settings(guild.id).enabled ? `On · ${require('./antinuke').settings(guild.id).level} level` : 'Off. Stops mass deletes and bans' },
+    { key: 'digest', core: false, done: require('./health').settings(guild.id).on, text: require('./health').settings(guild.id).on ? `On · ${chan(require('./health').settings(guild.id).channelId)}` : 'Off. A weekly summary for staff' },
+    { key: 'community', core: false, done: !!(sg.settings(guild.id).on || cr.settings(guild.id).on || sc.list(guild.id).length), text: [sg.settings(guild.id).on && 'suggestions', cr.settings(guild.id).on && 'custom replies', sc.list(guild.id).length && 'stat channels'].filter(Boolean).join(', ') || 'Off. Giveaways, suggestions, replies and more' },
     { key: 'wrapped', core: false, done: require('./activity').settings(guild.id).counting, text: require('./activity').settings(guild.id).counting ? `Counting on${require('./activity').settings(guild.id).autoPost ? ' · December post on' : ''}` : 'Voice only. Switch counting on for messages' },
     { key: 'announce', core: false, done: !!c.announceChannelId,                   text: c.announceChannelId ? chan(c.announceChannelId) : 'Not set (falls back to another channel)' },
   ];
@@ -280,6 +296,7 @@ function viewVerify(guild, note) {
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Rules…').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('setup:verify:dm').setLabel(`DM prompt ${s.dmOnJoin ? 'ON' : 'OFF'}`).setStyle(s.dmOnJoin ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:verifylook').setLabel('Look and wording…').setStyle(ButtonStyle.Secondary),
         backButton(),
       ),
     ],

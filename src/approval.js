@@ -47,8 +47,7 @@ async function onJoin(guild, client) {
     const channel = require('../events/guildCreate').findPostableChannel?.(guild);
     if (channel) await channel.send({ embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] });
   } catch (err) { log('WARN', 'Could not post the waiting message', { guild: guild.name, err }); }
-  const embed = new EmbedBuilder().setColor(0xFAA61A).setTitle('A new server wants the bot')
-    .setDescription(`**${guild.name}**\n\`${guild.id}\` · ${guild.memberCount} members · owner <@${guild.ownerId}>\n\nIt can't use the bot until you approve it.`);
+  const embed = messages.embedOf('owner.newServer', null, { server: guild.name, id: guild.id, members: guild.memberCount, owner: `<@${guild.ownerId}>` });
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`owner:ap_ok:${guild.id}`).setLabel('Approve').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`owner:ap_no:${guild.id}`).setLabel('Block and leave').setStyle(ButtonStyle.Danger));

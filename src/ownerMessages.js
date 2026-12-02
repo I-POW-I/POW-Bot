@@ -53,6 +53,7 @@ function viewMessage(key, note) {
   const rows = [row(presetMenu), row(...buttons)];
   const extra = [];
   if (key === 'checkpoint.warning') extra.push(btn('owner:msg_push', 'Update posted warnings'));
+  if (key === 'verify.prompt' || key === 'onboarding.prompt') extra.push(btn(`owner:msg_pushmsg:${key}`, 'Update posted messages'));
   extra.push(btn(`owner:msg_back:${key}`, 'Back'));
   rows.push(row(...extra));
   return { embeds: [info, preview], components: rows };
@@ -73,6 +74,18 @@ async function pushWarnings(client) {
     const guild = client.guilds.cache.get(id), s = guild && cp.settings(id);
     if (!s?.enabled || !s.channelId || !s.messageId) continue;
     try { const ch = await client.channels.fetch(s.channelId).catch(() => null); if (ch) { await cp.postWarning(guild, ch, s); done++; } else failed++; } catch { failed++; }
+  }
+  return { done, failed };
+}
+
+/** Change the verification or onboarding message in place in every server that has posted one. */
+async function pushPrompts(client, key) {
+  const { listGuildIds } = require('./guildConfig'); let done = 0, failed = 0;
+  for (const id of listGuildIds()) {
+    const guild = client.guilds.cache.get(id); if (!guild) continue;
+    const mod = key === 'verify.prompt' ? require('./verification') : require('./onboarding'), s = mod.settings(id);
+    if (!s.channelId || !s.messageId) continue;
+    (await mod.updatePrompt(guild).catch(() => false)) ? done++ : failed++;
   }
   return { done, failed };
 }
@@ -114,6 +127,12 @@ async function handle(interaction, client) {
       return go(viewMessage(key, on ? 'Servers can change this message again.' : 'Locked. Servers use your wording.'));
     }
     case 'msg_reset': messages.reset(key); audit({ action: 'Message reset', actor: by, details: messages.get(key).label }); return go(viewMessage(key, 'Back to the first preset.'));
+    case 'msg_pushmsg': {
+      await interaction.deferUpdate();
+      const r = await pushPrompts(client, key);
+      audit({ action: 'Posted messages updated', actor: by, details: `${messages.get(key).label}: ${r.done} updated, ${r.failed} failed` });
+      return go(viewMessage(key, `Updated the posted message in ${r.done} server${r.done === 1 ? '' : 's'}${r.failed ? `, ${r.failed} could not be reached` : ''}.`));
+    }
     case 'msg_push': {
       await interaction.deferUpdate();
       const r = await pushWarnings(client);

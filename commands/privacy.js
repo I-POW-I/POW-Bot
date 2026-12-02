@@ -7,7 +7,7 @@ const BLUE = 0x5865F2, RED = 0xED4245;
 const n = (v) => v.toLocaleString('en-GB');
 
 async function viewHome(userId) {
-  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts);
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -21,6 +21,8 @@ async function viewHome(userId) {
     `*Only held for servers that use the deleted and edited message logs. Kept for ${retention.messageDays} days.*`,
     `**Message and reaction counts:** ${n(d.counts)}`,
     '*Only numbers, never what you wrote: how many messages and reactions you sent per day, hour and channel. Only kept in servers that turned on Wrapped counting.*',
+    `**Birthdays:** ${n(d.birthdays)}`,
+    '*Day and month, and a year or time zone only if one was added. One per server where you or a friend added it. Kept until you remove it or the bot leaves the server.*',
   ].join('\n'));
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('privacy:ask').setLabel('Delete my data').setStyle(ButtonStyle.Danger).setDisabled(empty));

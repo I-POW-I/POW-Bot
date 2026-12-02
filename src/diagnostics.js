@@ -55,6 +55,16 @@ const noteError = (text) => {
   try { require('./usageStats').record('errors'); } catch { /* counting must never cause an error */ }
 };
 const getRecentErrors = () => recentErrors.slice().reverse();
+
+/** The last few warnings and errors per server (by name), for the owner's server inspector. Configuration and bot problems only: the text is the log line, never anything a member wrote. */
+const guildProblems = new Map();
+const noteGuildProblem = (guild, level, text) => {
+  const name = typeof guild === 'string' ? guild : guild?.name; if (!name) return;
+  const list = guildProblems.get(name) || []; list.push({ at: Date.now(), level, text: String(text ?? '').slice(0, 160) });
+  guildProblems.set(name, list.slice(-5));
+  if (guildProblems.size > 300) guildProblems.delete(guildProblems.keys().next().value);
+};
+const getGuildProblems = (name) => (guildProblems.get(name) || []).slice().reverse();
 const getLastError = () => lastError;
 
 // ── Trigger context (what is the bot handling right now?) ─────────────────────
@@ -212,5 +222,5 @@ module.exports = {
   addBreadcrumb, recentBreadcrumbs, formatBreadcrumbs,
   runWithContext, currentContext, interactionContext, describeContext,
   describeError, projectFrames, consoleLines, audit, auditActorId,
-  bump, getCounters, noteError, getLastError, getRecentErrors,
+  noteGuildProblem, getGuildProblems, bump, getCounters, noteError, getLastError, getRecentErrors,
 };

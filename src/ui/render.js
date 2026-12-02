@@ -63,6 +63,12 @@ async function fetchImage(url) {
     let res = await get(url);
     // a changing value added to the address (to get the newest picture) is refused by some picture hosts: ask again without it
     if (!res.ok && /[?&]pb=\d+/.test(url)) res = await get(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, ''));
+    // Kick's picture server turns away hosting companies' addresses. A free public picture relay fetches the (public) stream picture for us instead.
+    if (!res.ok && (res.status === 403 || res.status === 401) && /(^|\.)kick\.com$/i.test(new URL(url).hostname)) {
+      const via = `https://wsrv.nl/?url=${encodeURIComponent(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, '').replace(/^https?:\/\//, ''))}&output=jpg&w=1280`;
+      const relayed = await fetch(via, { signal: ctl.signal, headers: pictureHeaders(via) }).catch(() => null);
+      if (relayed?.ok) res = relayed;
+    }
     clearTimeout(timer);
     if (!res.ok) { noteBadPicture(url, `answered ${res.status}`); return remember(url, null, MISS_MS); }
     return remember(url, await loadImage(Buffer.from(await res.arrayBuffer())), ttl);

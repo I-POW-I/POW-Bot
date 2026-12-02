@@ -45,11 +45,12 @@ const SOURCES = {
 // Pages for the "beta" sources: where the list of articles is, and which links are patch notes.
 const PAGES = {
   'riot:lol':      { name: 'League of Legends', listing: 'https://www.leagueoflegends.com/en-us/news/tags/patch-notes/', re: /\/en-us\/news\/game-updates\/league-of-legends-patch-[a-z0-9-]*\/?$/i },
-  'riot:tft':      { name: 'Teamfight Tactics', listing: 'https://www.leagueoflegends.com/en-us/news/tags/patch-notes/', re: /\/en-us\/news\/game-updates\/teamfight-tactics-patch-[a-z0-9-]*\/?$/i },
+  'riot:tft':      { name: 'Teamfight Tactics', listing: 'https://teamfighttactics.leagueoflegends.com/en-us/news/tags/patch-notes/', re: /\/en-us\/news\/game-updates\/teamfight-tactics-patch-[a-z0-9-]*\/?$/i },
   'riot:valorant': { name: 'VALORANT',          listing: 'https://playvalorant.com/en-us/news/tags/patch-notes/',        re: /\/en-us\/news\/game-updates\/valorant-patch-notes-[a-z0-9-]*\/?$/i },
 };
 
 const FN_NEWS = 'https://www.fortnite.com/news';
+const FN_TAGS = { all: 'https://www.fortnite.com/news/tag/all-news', battle: 'https://www.fortnite.com/news/tag/battle-royale' };
 const FN_ARTICLE = /^https:\/\/www\.fortnite\.com\/news\/[a-z0-9][a-z0-9-]*\/?$/i;
 const FN_PATCH = /patch|update|hotfix|release-notes|\bv?\d{1,2}[.-]\d{1,2}\b/i;
 
@@ -64,11 +65,18 @@ function fortniteLinks(html) {
 
 /** The newest article on fortnite.com/news (the newest patch or update article for 'patch-notes'). */
 async function fortniteLatest(value, name) {
-  const html = await page.fetchText(`${FN_NEWS}?lang=en-US`);
-  let links = fortniteLinks(html);
-  if (value === 'patch-notes') links = links.filter(l => FN_PATCH.test(l.split('/').pop()));
-  if (!links.length) throw new Error(`Couldn't find any ${value === 'patch-notes' ? 'update articles' : 'articles'} on fortnite.com. The page may have changed, or it may be blocking the bot.`);
-  const url = links[0], art = await page.fetchText(url), m = page.pageMeta(art);
+  // the "all news" and "battle royale" tag pages list the articles; the main news page is the fallback
+  const lists = value === 'patch-notes' ? [FN_TAGS.battle, FN_TAGS.all, FN_NEWS] : [FN_TAGS.all, FN_NEWS];
+  let links = [], blocked = null;
+  for (const list of lists) {
+    try {
+      let found = fortniteLinks(await page.fetchText(`${list}?lang=en-US`, { browser: true }));
+      if (value === 'patch-notes') found = found.filter(l => FN_PATCH.test(l.split('/').pop()));
+      if (found.length) { links = found; break; }
+    } catch (err) { blocked = err; }
+  }
+  if (!links.length) throw new Error(blocked ? `fortnite.com would not let the bot in (${blocked.message}). Fortnite may be blocking this server.` : `Couldn't find any ${value === 'patch-notes' ? 'update articles' : 'articles'} on fortnite.com. The page may have changed.`);
+  const url = links[0], art = await page.fetchText(url, { browser: true }), m = page.pageMeta(art);
   const title = (m.title || '').replace(/\s*[|–-]\s*Fortnite\s*$/i, '').trim() || 'Fortnite news';
   return { id: url, title, url, body: page.mainContent(art), bodyKind: 'html', image: m.image || null, icon: null, date: Date.parse(m.published || '') || null, version: verFrom(title), game: name || 'Fortnite', source: 'Fortnite', buttons: [{ label: 'Read on fortnite.com', url }] };
 }

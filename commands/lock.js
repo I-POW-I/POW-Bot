@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits, ChannelType, InteractionContextType } = require('discord.js');
 const { getGuildConfig, setGuildConfig } = require('../src/guildConfig');
 const mod = require('../src/moderation');
+const messages = require('../src/messages');
 
 const P = PermissionFlagsBits;
 const TEXT = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -17,7 +18,8 @@ async function setLocked(interaction, lock) {
   const channel = interaction.options.getChannel('channel') || interaction.channel;
   const reason = (interaction.options.getString('reason') || '').trim();
   const { guild } = interaction;
-  if (!guild.members.me.permissions.has(P.ManageChannels)) return interaction.reply({ content: '⚠️ I need the **Manage Channels** permission for that.', flags: [MessageFlags.Ephemeral] });
+  const say = (key, vars = {}) => messages.plain(key, guild.id, { server: guild.name, channel: `${channel}`, ...vars });
+  if (!guild.members.me.permissions.has(P.ManageChannels)) return interaction.reply({ content: say('cmd.needChannels'), flags: [MessageFlags.Ephemeral] });
   await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
   const everyone = guild.roles.everyone;
@@ -27,26 +29,26 @@ async function setLocked(interaction, lock) {
 
   try {
     if (lock) {
-      if (lockedBefore(guild.id, channel.id) !== undefined) return interaction.editReply({ content: `⚠️ ${channel} is already locked.` });
+      if (lockedBefore(guild.id, channel.id) !== undefined) return interaction.editReply({ content: say('cmd.lockAlready') });
       remember(guild.id, channel.id, { send: sendNow, threads: threadsNow });
       await channel.permissionOverwrites.edit(everyone, { SendMessages: false, SendMessagesInThreads: false }, { reason: `${mod.tagOf(interaction.user)}: lock${reason ? ` (${reason})` : ''}` });
     } else {
       const before = lockedBefore(guild.id, channel.id);
-      if (before === undefined) return interaction.editReply({ content: `⚠️ ${channel} was not locked by me.` });
+      if (before === undefined) return interaction.editReply({ content: say('cmd.lockNot') });
       await channel.permissionOverwrites.edit(everyone, { SendMessages: before.send, SendMessagesInThreads: before.threads }, { reason: `${mod.tagOf(interaction.user)}: unlock` });
       remember(guild.id, channel.id, undefined);
     }
   } catch (err) {
-    return interaction.editReply({ content: `⚠️ Discord refused: ${err.message}` });
+    return interaction.editReply({ content: say('cmd.refused', { error: err.message }) });
   }
 
   // A short notice in the channel itself, so members know why they can't type
   await channel.send({ embeds: [new EmbedBuilder().setColor(lock ? 0xED4245 : 0x57F287).setDescription(lock
-    ? `🔒 This channel is locked.${reason ? `\n${reason}` : ''}` : '🔓 This channel is unlocked.')] }).catch(() => {});
+    ? `${say('cmd.lockPost')}${reason ? `\n${reason}` : ''}` : say('cmd.unlockPost'))] }).catch(() => {});
   await mod.sendLog(guild, new EmbedBuilder().setColor(lock ? 0xED4245 : 0x57F287).setTitle(lock ? 'Channel locked' : 'Channel unlocked')
     .addFields({ name: 'Channel', value: `${channel}`, inline: true }, { name: 'Moderator', value: `${interaction.user}`, inline: true },
       ...(reason ? [{ name: 'Reason', value: reason.slice(0, 1000), inline: false }] : [])));
-  return interaction.editReply({ content: `✅ ${channel} is ${lock ? 'locked' : 'unlocked'}.` });
+  return interaction.editReply({ content: say('cmd.lockDone', { state: lock ? 'locked' : 'unlocked' }) });
 }
 
 const channelOption = (o) => o.setName('channel').setDescription('Which channel (default: this one)').addChannelTypes(...TEXT);
