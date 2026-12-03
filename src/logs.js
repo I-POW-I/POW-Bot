@@ -83,6 +83,7 @@ const EVENTS = {
     { key: 'stages',    label: 'Stages',                desc: 'Stage channels started, changed, ended',            actions: [A.StageInstanceCreate, A.StageInstanceUpdate, A.StageInstanceDelete] },
     { key: 'boosts',    label: 'Boosts',                desc: 'Someone boosts the server or stops',              actions: [] },
     { key: 'profile',   label: 'Names and avatars',     desc: 'A member changes their username or avatar (off until you switch it on)', actions: [] },
+    { key: 'botOwn',    label: "This bot's own changes", desc: 'Stat channel names, temporary voice rooms made and deleted (off until you switch it on)', actions: [] },
     { key: 'events',    label: 'Scheduled events',      desc: 'Created, changed, cancelled',                     actions: [A.GuildScheduledEventCreate, A.GuildScheduledEventUpdate, A.GuildScheduledEventDelete] },
   ],
 };
@@ -117,6 +118,7 @@ const OFF = {
   memberroles: 'You will not see roles given to or taken from members.', nicknames: 'Nickname changes are not shown.', emoji: 'Emoji and sticker changes are not shown.', invites: 'You will not see who made or deleted invites.',
   threads: 'Thread changes are not shown.', webhooks: 'New webhooks, bots and apps are not shown. A webhook is a common way for raiders to post, so most servers keep this on.', server: 'Changes to the server name, icon and safety settings are not shown.',
   automod: 'AutoMod changes and blocked messages are not shown.', stages: 'Stage channel changes are not shown.', boosts: 'Boosts are not shown.', profile: 'Name and avatar changes are not shown.', events: 'Scheduled event changes are not shown.',
+  botOwn: 'Nothing the bot changes itself is shown (stat channel names, temporary voice rooms being made and deleted). That is how most servers want it, because they change all the time.',
   other: 'The rarely used Discord actions (soundboard, onboarding, app permissions and more) are not shown.',
 };
 for (const list of Object.values(EVENTS)) for (const k of list) k.off = OFF[k.key] || '';
@@ -134,7 +136,18 @@ const BY_DESIGN = [
 /** Does the server log include changes made by this bot itself? Off by default: stat channels and temporary voice channels change all the time. */
 const includesOwn = (guildId) => getGuildConfig(guildId).logIncludeOwn === true;
 
-const off = (guildId) => new Set(getGuildConfig(guildId).logOff || []);
+const off = (guildId) => {
+  const c = getGuildConfig(guildId), s = new Set(c.logOff || []);
+  if (c.logIncludeOwn !== true) s.add('botOwn');   // the bot's own changes are a kind like any other, but start switched off
+  return s;
+};
+
+/** Save the list of kinds that are off. The bot's own changes live in their own setting, so they are split out here. */
+function saveOff(guildId, list) {
+  const { setGuildConfig } = require('./guildConfig');
+  const s = new Set(list), own = !s.has('botOwn'); s.delete('botOwn');
+  setGuildConfig(guildId, { logOff: [...s], logIncludeOwn: own });
+}
 
 /** Is this kind of event being logged? (Everything is on until staff switch it off.) */
 const enabled = (guildId, key) => !off(guildId).has(key);
@@ -245,7 +258,7 @@ const SETS = [
 /** The kinds a set turns off. */
 function setOff(set) {
   if (set.on === 'all') return [];
-  if (set.on) return ALL_KINDS.filter(k => !set.on.includes(k));
+  if (set.on) return ALL_KINDS.filter(k => k !== 'botOwn' && !set.on.includes(k));   // a set never touches the bot's own changes
   return [...set.off];
 }
 
@@ -295,10 +308,11 @@ const serverRoute = (guildId, group) => routes(guildId)[group] || serverLogChann
 function audit(guildId) {
   const rows = LOG_TYPES.map(type => {
     const kinds = EVENTS[type.key] || [];
-    return { type, channelId: getLogChannel(guildId, type.key) || null, kinds, off: kinds.filter(k => !enabled(guildId, k.key)) };
+    const shown = kinds.filter(k => k.key !== 'botOwn');   // off on purpose, so it is not a gap
+    return { type, channelId: getLogChannel(guildId, type.key) || null, kinds: shown, off: shown.filter(k => !enabled(guildId, k.key)) };
   });
   return { rows, gaps: rows.filter(r => !r.channelId).length + rows.reduce((n, r) => n + r.off.length, 0) };
 }
 
 module.exports = { includesOwn, BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute,
-  KIND_TYPE, ALL_KINDS, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff };
+  KIND_TYPE, ALL_KINDS, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff, saveOff };

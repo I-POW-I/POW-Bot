@@ -34,12 +34,12 @@ const back = row(backButton('community', 'Back to community tools'));
 async function viewCommunity(guild, user, note) {
   const s = sg.settings(guild.id), r = cr.settings(guild.id), posts = await ap.all(guild.id), replies = await cr.all(guild.id), running = await gw.list(guild.id), stats = sc.list(guild.id), ev = se.settings(guild.id);
   const embed = embedOf('Community tools', [note, 'Pick a tool to set it up.', '',
-    `🎁 **Giveaways:** ${running.length} running · run \`/giveaway start\` (no setup needed)`,
+    `🎁 **Giveaways:** ${running.length} running · run \`/giveaway\` (no setup needed)`,
     `💡 **Suggestions:** ${s.on && s.channelId ? `on in ${chan(s.channelId)}` : 'off'}`,
     `💬 **Custom replies:** ${r.on ? `on · ${replies.length} saved` : 'off'}`,
     `📣 **Scheduled posts:** ${posts.length} saved${posts.some(p => p.paused) ? ` (${posts.filter(p => p.paused).length} paused)` : ''}`,
     `📊 **Stat channels:** ${stats.length} of ${sc.MAX}`,
-    `📅 **Events:** reminders ${ev.channelId ? `go to ${chan(ev.channelId)}` : 'have no channel yet'} · run \`/event create\``]);
+    `📅 **Events:** reminders ${ev.channelId ? `go to ${chan(ev.channelId)}` : 'have no channel yet'} · run \`/event\``]);
   return { embeds: [embed], components: [row(new StringSelectMenuBuilder().setCustomId('setup:community:go').setPlaceholder('Set up a tool').addOptions(
     { label: 'Suggestions', value: 'suggest', emoji: '💡', description: 'A channel where members post ideas and vote' }, { label: 'Custom replies', value: 'replies', emoji: '💬', description: 'Your own commands and keyword replies' },
     { label: 'Scheduled posts', value: 'autopost', emoji: '📣', description: 'Announcements once, daily, weekly or monthly' }, { label: 'Stat channels', value: 'statchan', emoji: '📊', description: 'Channels that show member counts and more' },
@@ -135,7 +135,7 @@ function viewStatchan(guild, user, note, selected = null) {
 
 function viewEvents(guild, user, note) {
   const ev = se.settings(guild.id), n = Object.keys(se.plans(guild.id)).length;
-  return { embeds: [embedOf('Events', [note, 'Plan events with `/event create` (voice, stage or somewhere else). People press **Interested** on the event to RSVP. The bot can remind them before the start and make the next one when it repeats.', '', `**Reminders go to:** ${chan(ev.channelId)}`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
+  return { embeds: [embedOf('Events', [note, 'Plan events with `/event` (voice, stage or somewhere else). People press **Interested** on the event to RSVP. The bot can remind them before the start and make the next one when it repeats.', '', `**Reminders go to:** ${chan(ev.channelId)}`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
     components: [channelSelect('setup:events:chn', 'Channel for event reminders', ev.channelId), row(button('setup:events:clr', 'No reminders channel', ButtonStyle.Secondary, !ev.channelId)), back] };
 }
 

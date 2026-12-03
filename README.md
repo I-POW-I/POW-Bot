@@ -9,7 +9,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Joins a voice channel and stays connected, with automatic rejoin after a restart or a dropped connection
 - Live voice control panel with Join, Move and Leave (with pickers and confirmations), My card, busy times, a weekly recap, the leaderboard and Wrapped (a personal and a server year in review, with optional message counting and a December auto-post)
 - Voice leaderboard (all time, 30 days, 7 days) with optional role rewards and an optional weekly or monthly post
-- Logs for voice activity, deleted and edited messages, members and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it). Every log can be switched on and off by kind of event (44 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer, game update and free game posts are dark picture cards; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is a classic Discord embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
+- Logs for voice activity, deleted and edited messages, members and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it). Every log can be switched on and off by kind of event (45 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer, game update and free game posts are dark picture cards; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is a classic Discord embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
 - Welcome and leave posts: image card, rich embed or both, five card styles, welcome-back for returning members, welcome message and roles for new members
 - Human verification with staff approval, quarantine and auto-removal
 - Role menus (members pick their own roles), join-to-create voice rooms and polls
@@ -42,15 +42,15 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/warn` `/timeout` `/untimeout` `/kick` `/softban` `/ban` `/unban` | Moderation actions. Each one is a numbered case, recorded in the mod log, and the member is sent the reason | Matching Discord permission |
 | `/case`, `/history` | Look up a case, or a member's whole record | Timeout Members |
 | `/lock` `/unlock` `/slowmode` | Control a channel | Manage Channels |
-| `/poll` | Post a poll (Discord's own, with live votes) | Manage Messages |
+| `/poll` | Opens a panel to post a poll (Discord's own, with live votes) | Manage Messages |
 | `/purge` | Delete up to 100 messages | Manage Messages |
 | `/raidmode` | Turn raid mode on or off, or see its state | Manage Server |
-| `/birthday` | Save, show and manage birthdays | Everyone |
+| `/birthday` | Opens a panel to save, show and manage birthdays | Everyone |
 | `/suggest` | Post a suggestion for everyone to vote on | Everyone |
 | `/reply` | Run one of the server's custom commands | Everyone |
-| `/giveaway` | Start, end, re-roll and list giveaways | Manage Server |
-| `/suggestion` | Decide what happens to a suggestion | Manage Server |
-| `/event` | Plan server events with reminders | Manage Events |
+| `/giveaway` | Opens a panel to start, end, re-roll and list giveaways | Manage Server |
+| `/suggestion` | Opens a panel to decide what happens to a suggestion | Manage Server |
+| `/event` | Opens a panel to plan server events with reminders | Manage Events |
 | `/serverhealth` | A check-up of the server | Manage Server |
 | `/snapshot` | Save or restore a copy of the roles and channels | Administrator |
 | `/lockdown` | Stop everyone sending messages in every channel | Manage Server |

@@ -1,5 +1,5 @@
 /**
- * Giveaways: /giveaway start | end | reroll | list.
+ * Giveaways, run from the /giveaway panel (start, end, reroll, rules).
  * Members press Enter. Optional rules: a role, voice time on this server, account age. A start time can be set for later.
  * A check every 30 seconds starts scheduled ones and ends finished ones. Winners are drawn from people who still meet the rules.
  */

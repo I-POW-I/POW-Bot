@@ -70,6 +70,25 @@ const STYLES = {
     },
     kind: 'changelog',
   },
+  sections: {
+    label: 'Changelog (sections)', emoji: '🗂️', desc: 'A card with Added, Improved, Fixed and Removed boxes, like a patch note',
+    fields: [
+      field('title', 'Title', { max: 80, placeholder: 'POW-Bot 5.15 update' }),
+      field('added', '✨ Added (one per line)', { long: true, required: false, max: 1000 }),
+      field('improved', '🔧 Improved (one per line)', { long: true, required: false, max: 1000 }),
+      field('fixed', '🐛 Fixed (one per line)', { long: true, required: false, max: 1000 }),
+      field('removed', '🗑️ Removed (one per line)', { long: true, required: false, max: 1000 }),
+    ],
+    render(v) {
+      const box = (name, text, mark) => { const l = lines(text).map(x => `${mark} ${safe(x)}`); return l.length ? { name, value: ['```diff', ...l, '```'].join('\n') } : null; };
+      const fields = [box('✨ Added', v.added, '+'), box('🔧 Improved', v.improved, '+'), box('🐛 Fixed', v.fixed, '+'), box('🗑️ Removed', v.removed, '-')].filter(Boolean);
+      if (!fields.length) return { error: 'Fill in at least one box.' };
+      const long = fields.find(x => x.value.length > 1024);
+      if (long) return { error: `The "${long.name}" box is too long for Discord (${long.value.length} of 1024 characters with the formatting). Shorten it or move some lines to another box.` };
+      return { embeds: [new EmbedBuilder().setColor(COLOURS.update).setTitle(v.title).addFields(fields).setFooter({ text: 'POW-Bot' })] };
+    },
+    kind: 'changelog',
+  },
   update: {
     label: 'Update', emoji: '📣', desc: 'A general announcement about the bot',
     fields: [field('title', 'Title', { max: 100 }), field('body', 'Message', { long: true, max: 1500 })],
@@ -155,7 +174,7 @@ async function record({ style, title, payload, by, servers }) {
 const recent = async (limit = 10) => await selectAll('SELECT id, style, title, sent_at, servers FROM announcements ORDER BY sent_at DESC LIMIT ?', [limit]);
 
 /** Changelogs and updates, newest first (what members see in /changelog). */
-const publicEntries = async (limit = 10) => await selectAll("SELECT id, style, title, sent_at FROM announcements WHERE style IN ('changelog', 'update') ORDER BY sent_at DESC LIMIT ?", [limit]);
+const publicEntries = async (limit = 10) => await selectAll("SELECT id, style, title, sent_at FROM announcements WHERE style IN ('changelog', 'sections', 'update') ORDER BY sent_at DESC LIMIT ?", [limit]);
 
 async function entry(id) {
   const row = await selectOne('SELECT * FROM announcements WHERE id = ?', [id]);

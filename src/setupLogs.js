@@ -44,21 +44,38 @@ const exists = (guild, id) => guild.channels.cache.has(id);
 const list = (items, fn) => items.length ? items.map(fn).join(' ') : '*none*';
 
 function viewMain(guild, user, note) {
-  const c = getGuildConfig(guild.id);
   const fields = logs.LOG_TYPES.map(t => {
     const own = getLogChannel(guild.id, t.key);
-    const off = (logs.EVENTS[t.key] || []).filter(e => !logs.enabled(guild.id, e.key)).length;
-    const where = own ? chan(own) : '*not set*';
-    return { name: t.label, value: `${where}${off ? ` · ${off} kind${off === 1 ? '' : 's'} off` : ''}\n-# ${t.desc}`, inline: false };
+    const kinds = (logs.EVENTS[t.key] || []).filter(e => e.key !== 'botOwn');
+    const on = kinds.filter(e => logs.enabled(guild.id, e.key)).length;
+    const count = kinds.length ? ` · ${on} of ${kinds.length} kinds on` : '';
+    return { name: t.label, value: `${own ? chan(own) : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
   });
+  return {
+    embeds: [frame('Logs', [lockNote(guild, user), note, 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under **More options**.'].filter(Boolean).join('\n\n'), fields)],
+    components: [
+      row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
+        .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
+      row(button('setup:logs:more', 'More options', ButtonStyle.Primary), backButton('home', 'Back to setup')),
+    ],
+  };
+}
+
+/** The less common log settings, in one place. */
+function viewMore(guild, user, note) {
+  const c = getGuildConfig(guild.id);
   const ig = { ch: logs.ignoredChannels(guild.id).filter(id => exists(guild, id)).length, ro: logs.ignoredRoles(guild.id).length, us: logs.ignoredUsers(guild.id).length };
   const routed = Object.keys(logs.routes(guild.id)).filter(k => KINDS[k]).length;
   const who = logs.whoOff(guild.id);
-  fields.push({ name: 'Who it records', value: [...logs.WHO.map(w => `${who.has(w.key) ? '⬜' : '✅'} ${w.label}`), `${logs.includesOwn(guild.id) ? '✅' : '⬜'} This bot`].join(' · '), inline: false });
-  fields.push({ name: 'Ignore lists', value: ig.ch + ig.ro + ig.us ? `${ig.ch} channel${ig.ch === 1 ? '' : 's'} · ${ig.ro} role${ig.ro === 1 ? '' : 's'} · ${ig.us} people or bots` : 'nothing', inline: true });
-  fields.push({ name: 'Own channels', value: routed ? `${routed} kind${routed === 1 ? '' : 's'} have their own channel` : 'every kind uses its log\'s channel', inline: true });
-  fields.push({ name: 'Other bots\' deleted messages', value: onOff(c.logBotMessages === true), inline: true });
-  // the other features that write to a log channel, and where each one actually goes
+  const fields = [
+    { name: 'Ready-made sets', value: 'Switch many kinds on or off in one go, with a preview and undo.' },
+    { name: 'Who it records', value: [...logs.WHO.map(w => `${who.has(w.key) ? '⬜' : '✅'} ${w.label}`), `${logs.includesOwn(guild.id) ? '✅' : '⬜'} This bot`].join(' · ') },
+    { name: 'Ignore lists', value: ig.ch + ig.ro + ig.us ? `${ig.ch} channel${ig.ch === 1 ? '' : 's'} · ${ig.ro} role${ig.ro === 1 ? '' : 's'} · ${ig.us} people or bots` : 'nothing ignored', inline: true },
+    { name: 'Own channels', value: routed ? `${routed} kind${routed === 1 ? '' : 's'} have their own channel` : 'every kind uses its log\'s channel', inline: true },
+    { name: 'Other bots\' deleted messages', value: onOff(c.logBotMessages === true), inline: true },
+    { name: 'Create log channels', value: 'Make a private Logs category with one channel per log.' },
+    { name: 'Log audit', value: 'A list of every gap: logs with no channel and kinds that are switched off.' },
+  ];
   const modlog = getLogChannel(guild.id, 'modlog');
   const where = (own, fallback) => own ? `${chan(own)} *(its own channel)*` : fallback ? `${chan(fallback)} *(Moderation actions log)*` : '*nowhere yet*';
   const am = require('./automod').settings(guild.id), rd = require('./raid').settings(guild.id), cp = require('./checkpoint').settings(guild.id);
@@ -66,14 +83,12 @@ function viewMain(guild, user, note) {
     `AutoMod: ${am.enabled ? where(am.logChannelId, modlog) : 'off'}`,
     `Raid protection: ${rd.enabled ? where(rd.alertChannelId, modlog) : 'off'}`,
     `Security Check Point: ${cp.enabled ? where(cp.logChannelId, modlog) : 'off'}`,
-  ].join('\n') + '\n-# These use the Moderation actions log unless you give them their own channel on their own setup page.', inline: false });
+  ].join('\n') + '\n-# These use the Moderation actions log unless you give them their own channel on their own setup page.' });
   return {
-    embeds: [frame('Logs', [lockNote(guild, user), note, 'Every log has a channel, set here. Choose a log below to set its channel, switch kinds of event on or off, and send a test entry. The buttons set who it records, what to ignore, ready-made sets, and make the channels for you.'].filter(Boolean).join('\n\n'), fields)],
+    embeds: [frame('Logs: more options', [lockNote(guild, user), note].filter(Boolean).join('\n\n') || null, fields)],
     components: [
-      row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
-        .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
       row(button('setup:logs:sets', 'Ready-made sets', ButtonStyle.Primary), button('setup:logs:who', 'Who it records'), button('setup:logs:ig', 'Ignore lists'), button('setup:logs:make', 'Create log channels'), button('setup:logs:audit', 'Log audit')),
-      row(backButton('home', 'Back to setup')),
+      row(backButton('logs', 'Back to Logs')),
     ],
   };
 }
@@ -92,7 +107,7 @@ function viewAudit(guild, user, note) {
   if (offKinds.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:logs:auditon').setPlaceholder('Switch on kinds that are off…').setMinValues(1).setMaxValues(Math.min(25, offKinds.length))
     .addOptions(offKinds.slice(0, 25).map(k => ({ label: `${k.log}: ${k.label}`.slice(0, 100), value: k.key, description: (k.desc || '').slice(0, 100) || undefined })))));
   if (noChannel.length) rows.push(channelSelect('setup:logs:auditch', `One channel for the ${noChannel.length} log${noChannel.length === 1 ? '' : 's'} with none…`, null));
-  rows.push(row(button('setup:logs:auditall', 'Switch on every kind', ButtonStyle.Secondary, !offKinds.length), button('setup:logs:audit', 'Check again', ButtonStyle.Primary), backButton('logs', 'Back to Logs')));
+  rows.push(row(button('setup:logs:auditall', 'Switch on every kind', ButtonStyle.Secondary, !offKinds.length), button('setup:logs:audit', 'Check again', ButtonStyle.Primary), backButton('logs:more', 'Back')));
   return { embeds: [frame('Log audit', [note, a.gaps ? `**${a.gaps}** gap${a.gaps === 1 ? '' : 's'} found. Fill the ones you want below. Nothing is switched on for you.` : '**No gaps.** Everything Discord can tell the bot about is logged.'].filter(Boolean).join('\n\n'), fields)], components: rows };
 }
 
@@ -107,7 +122,10 @@ function viewType(guild, user, type, note) {
     if (own && !guild.members.me.permissions.has('ViewAuditLog')) lines.push('⚠️ I need the **View Audit Log** permission to see these changes.');
   }
   const fields = [{ name: 'Channel', value: chan(own), inline: true }];
-  if (events.length) fields.push({ name: 'Recorded', value: events.map(e => `${logs.enabled(guild.id, e.key) ? '✅' : '⬜'} ${e.label}`).join('\n'), inline: true });
+  if (events.length) {
+    const full = events.map(e => `${logs.enabled(guild.id, e.key) ? '✅' : '⬜'} **${e.label}**: ${e.desc}`).join('\n');
+    fields.push({ name: 'Kinds of event (tick the ones to record in the menu below)', value: full.length <= 1020 ? full : events.map(e => `${logs.enabled(guild.id, e.key) ? '✅' : '⬜'} ${e.label}`).join('\n').slice(0, 1020) });
+  }
   if (type === 'messages') {
     const c = getGuildConfig(guild.id);
     fields.push({ name: 'Ignored', value: `${logs.ignoredChannels(guild.id).filter(id => exists(guild, id)).length} channels · ${logs.ignoredRoles(guild.id).length} roles · ${logs.ignoredUsers(guild.id).length} people or bots`, inline: true });
@@ -118,14 +136,12 @@ function viewType(guild, user, type, note) {
     fields.push({ name: 'Own channels', value: routed.length ? routed.map(([k, id]) => `${KINDS[k].label} → ${chan(id)}`).join('\n') : 'every kind goes to the channel above', inline: true });
   }
 
-  const rows = [row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose another log…')
-    .addOptions(logs.LOG_TYPES.map(x => ({ label: x.label, value: x.key, description: x.desc.slice(0, 90), default: x.key === type })))),
-  channelSelect(`setup:logs:set:${type}`, `Channel for: ${t.label}`, own)];
+  const rows = [channelSelect(`setup:logs:set:${type}`, `Channel for: ${t.label}`, own)];
   if (events.length) rows.push(row(new StringSelectMenuBuilder().setCustomId(`setup:logs:ev:${type}`).setPlaceholder('Kinds of event to record').setMinValues(0).setMaxValues(events.length)
     .addOptions(events.map(e => ({ label: e.label, value: e.key, description: (e.desc || '').slice(0, 100) || undefined, default: logs.enabled(guild.id, e.key) })))));
   rows.push(row(button(`setup:logs:test:${type}`, 'Send a test entry', ButtonStyle.Primary, !own), button(`setup:logs:clear:${type}`, 'Clear this log', ButtonStyle.Danger, !own),
     ...(type !== 'server' && logs.FILTERED.has(type) ? [button('setup:logs:ig', 'Ignore lists…')] : []),
-    ...(type === 'server' ? [button(`setup:logs:own:server`, `This bot's own changes: ${logs.includesOwn(guild.id) ? 'logged' : 'left out'}`, ButtonStyle.Secondary)] : []), backButton('logs', 'Back')));
+    backButton('logs', 'Back')));
   if (events.length) rows.push(row(button(`setup:logs:info:${type}`, 'What each kind does', ButtonStyle.Primary), ...(events.length > 1 ? [button(`setup:logs:rt:${type}`, 'Own channel per kind…')] : [])));
   return { embeds: [frame(t.label, lines.filter(Boolean).join('\n\n'), fields)], components: rows };
 }
@@ -152,7 +168,7 @@ function viewIgnore(guild, user, note) {
       { name: 'Other bots\' deleted messages', value: `${onOff(c.logBotMessages === true)}${c.logBotMessages === true ? ' · pick a bot above to leave just that one out' : ''}`, inline: false },
     ])],
     components: [row(ch), row(ro), row(us),
-      row(button('setup:logs:bots:messages', `Other bots' deleted messages: ${onOff(c.logBotMessages === true)}`), button('setup:logs:igx:messages', 'Clear all ignores', ButtonStyle.Danger, !(channels.length + roles.length + users.length)), backButton('logs', 'Back to Logs'))],
+      row(button('setup:logs:bots:messages', `Other bots' deleted messages: ${onOff(c.logBotMessages === true)}`), button('setup:logs:igx:messages', 'Clear all ignores', ButtonStyle.Danger, !(channels.length + roles.length + users.length)), backButton('logs:more', 'Back'))],
   };
 }
 
@@ -192,13 +208,13 @@ function viewWho(guild, user, note) {
   const toggle = (key, label, on) => button(`setup:logs:whot:${key}`, `${label}: ${on ? 'recorded' : 'left out'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
   return {
     embeds: [frame('Who it records', [lockNote(guild, user), note, 'Choose whose actions end up in the logs. Switch someone off and their actions are left out of the voice, message, leave, server change and command logs. Moderation actions and Verification always record everything.'].filter(Boolean).join('\n\n'), fields)],
-    components: [row(...logs.WHO.map(w => toggle(w.key, w.label, !off.has(w.key))), toggle('self', 'This bot', own)), row(button('setup:logs:ig', 'Ignore lists…'), backButton('logs', 'Back to Logs'))],
+    components: [row(...logs.WHO.map(w => toggle(w.key, w.label, !off.has(w.key))), toggle('self', 'This bot', own)), row(button('setup:logs:ig', 'Ignore lists…'), backButton('logs:more', 'Back'))],
   };
 }
 
 /** Ready-made sets: pick one, see what it would change, apply it, undo it. */
 function viewSets(guild, user, pick, note) {
-  const current = logs.off(guild.id), all = logs.ALL_KINDS;
+  const current = logs.off(guild.id), all = logs.ALL_KINDS.filter(k => k !== 'botOwn');
   const chosen = SETS[pick] || null;
   const fields = logs.SETS.map(x => ({ name: x.label, value: `${x.desc}\n-# ${all.length - logs.setOff(x).length} of ${all.length} kinds on`, inline: false }));
   let preview = null, means = null;
@@ -213,7 +229,7 @@ function viewSets(guild, user, pick, note) {
     embeds: [frame('Ready-made sets', [lockNote(guild, user), note, 'A set switches kinds of event on or off in one go. It never changes channels, ignore lists or who is recorded, and you can undo it.'].filter(Boolean).join('\n\n'), preview ? [...fields, preview, ...(means ? [means] : [])] : fields)],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:setpick').setPlaceholder('Choose a set to preview…').addOptions(logs.SETS.map(x => ({ label: x.label, value: x.id, description: x.desc.slice(0, 100), default: x.id === pick })))),
-      row(button(`setup:logs:setapply:${pick || 'none'}`, chosen ? `Apply ${chosen.label}` : 'Apply', ButtonStyle.Primary, !chosen), button('setup:logs:setundo', 'Undo the last set', ButtonStyle.Secondary, !hasUndo), backButton('logs', 'Back to Logs')),
+      row(button(`setup:logs:setapply:${pick || 'none'}`, chosen ? `Apply ${chosen.label}` : 'Apply', ButtonStyle.Primary, !chosen), button('setup:logs:setundo', 'Undo the last set', ButtonStyle.Secondary, !hasUndo), backButton('logs:more', 'Back')),
     ],
   };
 }
@@ -245,7 +261,7 @@ function viewMake(guild, user, note) {
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:mktypes').setPlaceholder('Which logs to create channels for…').setMinValues(0).setMaxValues(logs.LOG_TYPES.length)
         .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: getLogChannel(guild.id, t.key) ? 'Already has a channel: this replaces it' : 'No channel yet', default: st.types.includes(t.key) })))),
       row(rs),
-      row(button('setup:logs:mkgo', `Create ${st.types.length} channel${st.types.length === 1 ? '' : 's'}`, ButtonStyle.Success, !st.types.length), backButton('logs', 'Back to Logs')),
+      row(button('setup:logs:mkgo', `Create ${st.types.length} channel${st.types.length === 1 ? '' : 's'}`, ButtonStyle.Success, !st.types.length), backButton('logs:more', 'Back')),
     ],
   };
 }
@@ -277,14 +293,15 @@ async function handle(interaction, { guild, by, action, arg }) {
     return main(note);
   }
   if (action === 'type') return type(interaction.values?.[0] || arg);
+  if (action === 'more') return respond(interaction, viewMore(guild, by));
   if (action === 'audit') return respond(interaction, viewAudit(guild, by));
   if (action === 'info' && valid) return respond(interaction, viewInfo(guild, by, arg));
   if (action === 'auditon') {
     const offNow = new Set(logs.off(guild.id)); for (const k of interaction.values) offNow.delete(k);
-    setGuildConfig(guild.id, { logOff: [...offNow] }); done('log audit, kinds switched on', interaction.values.join(', '));
+    logs.saveOff(guild.id, [...offNow]); done('log audit, kinds switched on', interaction.values.join(', '));
     return respond(interaction, viewAudit(guild, by, noteGood(`Switched on ${interaction.values.length}. Remember a log also needs a channel.`)));
   }
-  if (action === 'auditall') { setGuildConfig(guild.id, { logOff: [] }); done('log audit, every kind switched on'); return respond(interaction, viewAudit(guild, by, noteGood('Every kind is on.'))); }
+  if (action === 'auditall') { logs.saveOff(guild.id, logs.off(guild.id).has('botOwn') ? ['botOwn'] : []); done('log audit, every kind switched on'); return respond(interaction, viewAudit(guild, by, noteGood('Every kind is on.'))); }
   if (action === 'auditch') {
     const channel = interaction.channels.first(), missing = missingIn(channel, guild);
     if (missing.length) return respond(interaction, viewAudit(guild, by, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
@@ -313,7 +330,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     const keys = (logs.EVENTS[arg] || []).map(e => e.key), chosen = new Set(interaction.values);
     const offNow = new Set(logs.off(guild.id)), wasOff = new Set(offNow);
     for (const k of keys) chosen.has(k) ? offNow.delete(k) : offNow.add(k);
-    setGuildConfig(guild.id, { logOff: [...offNow] });
+    logs.saveOff(guild.id, [...offNow]);
     done(`kinds of event (${arg})`, `on: ${[...chosen].join(', ') || 'none'}`);
     const nowOff = keys.filter(k => offNow.has(k) && !wasOff.has(k));
     const warn = nowOff.length ? '\n' + nowOff.map(k => `⚠️ **${KINDS[k].label}** is off. ${KINDS[k].off}`).join('\n') : '';
@@ -393,14 +410,15 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'setpick') return sets(interaction.values[0]);
   if (action === 'setapply' && SETS[arg]) {
     const before = [...logs.off(guild.id)];
-    setGuildConfig(guild.id, { logOffBefore: before, logOff: logs.setOff(SETS[arg]) });
-    done(`ready-made set (${arg})`, `${logs.ALL_KINDS.length - logs.setOff(SETS[arg]).length} kinds on`);
+    const next = logs.setOff(SETS[arg]).filter(k => k !== 'botOwn'); if (logs.off(guild.id).has('botOwn')) next.push('botOwn');   // a set never changes the bot's own changes
+    setGuildConfig(guild.id, { logOffBefore: before }); logs.saveOff(guild.id, next);
+    done(`ready-made set (${arg})`, `${logs.ALL_KINDS.length - 1 - logs.setOff(SETS[arg]).length} kinds on`);
     return sets(null, noteGood(`**${SETS[arg].label}** is applied. Use Undo if that is not what you wanted.`));
   }
   if (action === 'setundo') {
     const prev = getGuildConfig(guild.id).logOffBefore;
     if (!Array.isArray(prev)) return sets(null, noteBad('There is nothing to undo.'));
-    setGuildConfig(guild.id, { logOff: prev, logOffBefore: null }); done('ready-made set undone');
+    logs.saveOff(guild.id, prev); setGuildConfig(guild.id, { logOffBefore: null }); done('ready-made set undone');
     return sets(null, noteGood('Put back the way it was before the last set.'));
   }
 

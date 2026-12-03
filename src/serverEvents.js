@@ -1,5 +1,5 @@
 /**
- * Server events: Discord's own scheduled events (voice, stage or somewhere else), made with /event create.
+ * Server events: Discord's own scheduled events (voice, stage or somewhere else), made with /event.
  * People press Interested on the event (that is the RSVP). The bot can remind them before the start and make the next
  * one when a repeating event is over. Plans are kept in the server config: eventPlans: { [eventId]: { ... } } (up to 10).
  */

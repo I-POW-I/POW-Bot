@@ -30,7 +30,7 @@ async function viewMain(guild, user, note) {
   const s = b.settings(guild.id), n = await b.count(guild.id), o = cards.options(guild.id, TYPE);
   const lacking = s.channelId ? missingIn(guild.channels.cache.get(s.channelId) || { permissionsFor: () => null }, guild, [...POST_PERMS, 'AttachFiles']) : [];
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthdays').setDescription([note,
-    'Members save their birthday with `/birthday set`, and friends can add one with `/birthday add`. On the day the bot posts in the channel below and mentions them.', '',
+    'Members save their birthday with `/birthday`, and friends can add one there too. On the day the bot posts in the channel below and mentions them.', '',
     `**Channel:** ${chan(s.channelId)} · ${onOff(s.enabled)}`,
     `**Posts at:** ${hourText(s.hour)} in the **${s.tz}** time zone (a member can set their own zone)`,
     `**Who can add for others:** ${b.WHO[s.who]}`,

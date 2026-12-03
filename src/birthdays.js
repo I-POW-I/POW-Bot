@@ -149,7 +149,7 @@ async function createChannel(guild, by) {
   const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === 'birthdays');
   if (existing) return existing;
   return guild.channels.create({
-    name: 'birthdays', type: ChannelType.GuildText, topic: 'Birthdays of the people here. Add yours with /birthday set.', reason: `Birthdays channel${by ? `: ${by.tag || by.username}` : ''}`,
+    name: 'birthdays', type: ChannelType.GuildText, topic: 'Birthdays of the people here. Add yours with /birthday.', reason: `Birthdays channel${by ? `: ${by.tag || by.username}` : ''}`,
     permissionOverwrites: [
       { id: guild.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
       { id: me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.MentionEveryone] },
