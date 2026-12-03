@@ -87,6 +87,10 @@ async function setReason(guildId, number, reason) {
 
 const when = (ms) => `<t:${Math.floor(ms / 1000)}:f> (<t:${Math.floor(ms / 1000)}:R>)`;
 
+/** Which kind of Moderation log entry an embed is, so each can be switched off or sent to its own channel. */
+const caseKinds = new WeakMap();
+const CASE_KIND = { ban: 'caseBan', softban: 'caseSoftban', unban: 'caseUnban', kick: 'caseKick', timeout: 'caseTimeout', untimeout: 'caseUntimeout', warn: 'caseWarn' };
+
 function caseEmbed(c, { user = null } = {}) {
   const a = ACTIONS[c.action] || { label: c.action, colour: 0x5865F2 };
   const embed = new EmbedBuilder().setColor(a.colour).setTitle(`Case #${c.number} · ${a.label}`)
@@ -94,6 +98,7 @@ function caseEmbed(c, { user = null } = {}) {
       { name: 'Member', value: `<@${c.user_id}>${c.user_tag ? ` · \`${c.user_tag}\`` : ''}\nID \`${c.user_id}\``, inline: true },
       { name: 'Moderator', value: c.mod_id ? `<@${c.mod_id}>` : '*Unknown*', inline: true },
     );
+  caseKinds.set(embed, CASE_KIND[c.action] || 'caseOther');
   if (c.duration_ms) embed.addFields({ name: 'Length', value: duration(c.duration_ms), inline: true });
   embed.addFields({ name: 'Reason', value: (c.reason || 'No reason given').slice(0, 1000), inline: false }, { name: 'When', value: when(c.created_at), inline: false });
   if (user?.displayAvatarURL) embed.setThumbnail(user.displayAvatarURL());
@@ -104,7 +109,7 @@ function caseEmbed(c, { user = null } = {}) {
 const caseLine = (c) => `**#${c.number}** · ${(ACTIONS[c.action] || { label: c.action }).label} · <t:${Math.floor(c.created_at / 1000)}:d>${c.duration_ms ? ` · ${duration(c.duration_ms)}` : ''}\n${(c.reason || 'No reason given').slice(0, 120)}`;
 
 async function sendLog(guild, embed) {
-  const id = getLogChannel(guild.id, 'modlog');
+  const id = require('./logs').dest(guild, caseKinds.get(embed) || 'caseOther');
   const channel = id ? guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null) : null;
   if (channel?.isTextBased()) await channel.send({ embeds: [embed] }).catch(err => log('WARN', 'Moderation: could not write the mod log', { guild: guild.name, err }));
 }

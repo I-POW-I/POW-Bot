@@ -1,5 +1,5 @@
 const { Events, EmbedBuilder } = require('discord.js');
-const { enabled, serverRoute } = require('../src/logs');
+const { dest } = require('../src/logs');
 const { log } = require('../src/logger');
 
 /** Boost log: someone starts or stops boosting. Everything else about a member is logged from the audit log. */
@@ -9,8 +9,7 @@ module.exports = {
     try {
       const guild = newMember.guild, before = oldMember.premiumSinceTimestamp || null, after = newMember.premiumSinceTimestamp || null;
       if (oldMember.partial || (!before) === (!after)) return;
-      if (!enabled(guild.id, 'server') || !enabled(guild.id, 'boosts')) return;
-      const id = serverRoute(guild.id, 'boosts'), ch = id ? await guild.channels.fetch(id).catch(() => null) : null;
+      const id = dest(guild, 'boosts', { userId: newMember.id, member: newMember }), ch = id ? await guild.channels.fetch(id).catch(() => null) : null;
       if (!ch?.isTextBased()) return;
       const on = !!after;
       await ch.send({ embeds: [new EmbedBuilder().setColor(on ? 0xF47FFF : 0xFF7043).setTitle(on ? 'Server boosted' : 'Boost ended').setAuthor({ name: newMember.user.tag, iconURL: newMember.user.displayAvatarURL?.() })

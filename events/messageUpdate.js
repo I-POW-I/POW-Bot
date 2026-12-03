@@ -17,12 +17,13 @@ module.exports = {
     require('../src/automod').handleMessage(newMessage, { edited: true }).catch(err => log('WARN', 'AutoMod error', { err }));
 
     const guild     = newMessage.guild;
-    const channelId = getEventLogChannel(guild.id, 'messages');
-    if (!channelId) return;
     const L = require('../src/logs');
+    if (!L.channelOf(guild.id, 'msgEdit')) return;
     if (!L.enabled(guild.id, 'msgEdit') || L.isIgnored(guild.id, newMessage.channelId)) { await store.updateContent(newMessage, newMessage.content || ''); return; }
 
     if (L.authorIgnored(guild, newMessage.author?.id, newMessage.member)) { await store.remove(newMessage.id); return; }
+    const channelId = L.dest(guild, 'msgEdit', { userId: newMessage.author?.id, member: newMessage.member, user: newMessage.author, channelId: newMessage.channelId });
+    if (!channelId) { await store.updateContent(newMessage, newMessage.content || ''); return; }   // the who-caused filter left this one out
 
     // "Before" = the cached old message, or else the copy kept in the database
     const stored     = await store.get(newMessage.id);

@@ -166,34 +166,73 @@ const headingCase = (text) => {
 
 const sameTitle = (a, b) => { const n = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); return !!n(a) && (n(a) === n(b) || n(b).includes(n(a))); };
 
+/** Split one long line at a sentence end (or a space) so nothing is ever cut off, only continued on the next line. */
+function splitLong(text, max) {
+  const parts = [];
+  let rest = String(text);
+  while (rest.length > max) {
+    const win = rest.slice(0, max);
+    let cut = Math.max(win.lastIndexOf('. '), win.lastIndexOf('! '), win.lastIndexOf('? '));
+    if (cut < max * 0.4) cut = win.lastIndexOf(' ');
+    else cut += 1;
+    if (cut < 1) cut = max;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
 /**
- * Blocks → Discord markdown: "##" for main sections, "###" for sub-headings, "-" bullets.
- * Stops before BODY_LIMIT and says how many changes were left out.
+ * Blocks → lines of Discord markdown: "##" for main sections, "###" for sub-headings, "-" bullets.
+ * Nothing is shortened. A very long bullet or paragraph is continued on the next line instead.
  */
-function renderBody(blocks, title) {
+function renderLines(blocks, title) {
   const list = blocks.slice();
   while (list[0] && (list[0].t === 'hr' || (list[0].t === 'h' && list[0].level === 1 && sameTitle(list[0].text, title)))) list.shift();
 
   const levels = [...new Set(list.filter(b => b.t === 'h').map(b => b.level))].sort((a, b) => a - b);
   const mark = (level) => (level === levels[0] ? '##' : '###');
 
-  const out = [];
-  let used = 0, left = 0, full = false;
+  const lines = [];   // { text, gap, item }
   for (const b of list) {
     if (b.t === 'hr') continue;
-    let line;
-    if (b.t === 'h') line = `${mark(b.level)} ${truncate(headingCase(b.text), 100)}`;
-    else if (b.t === 'li') line = `${'  '.repeat(Math.min(b.depth || 0, 2))}${b.ordered && b.n ? `${b.n}.` : '-'} ${truncate(b.text, 220)}`;
-    else line = truncate(b.text, 300);
-
-    const gap = b.t === 'h' && out.length ? '\n' : '';
-    if (full || used + line.length + gap.length + 1 > BODY_LIMIT) { full = true; if (b.t === 'li') left++; continue; }
-    if (gap) out.push('');
-    out.push(line); used += line.length + gap.length + 1;
+    if (b.t === 'h') { lines.push({ text: `${mark(b.level)} ${truncate(headingCase(b.text), 100)}`, gap: lines.length > 0, head: true }); continue; }
+    const pad = b.t === 'li' ? '  '.repeat(Math.min(b.depth || 0, 2)) : '';
+    const bullet = b.t === 'li' ? (b.ordered && b.n ? `${b.n}. ` : '- ') : '';
+    const pieces = splitLong(b.text, 900);
+    pieces.forEach((piece, i) => lines.push({ text: i === 0 ? `${pad}${bullet}${piece}` : `${pad}${' '.repeat(bullet.length)}${piece}`, item: b.t === 'li' && i === 0 }));
   }
-  while (out.length && (/^#{2,3} /.test(out[out.length - 1]) || out[out.length - 1] === '')) out.pop();   // never end on a bare heading
-  if (left) out.push('', `*…and ${left} more in the full notes*`);
-  return out.join('\n');
+  return lines;
+}
+
+/** Lines → pages that each fit one embed description. Returns { pages, left } where left counts bullets that did not fit. */
+function renderPages(blocks, title, limits = [BODY_LIMIT]) {
+  const lines = renderLines(blocks, title);
+  const pages = [];
+  let cur = [], used = 0, n = 0, left = 0;
+  const close = () => {
+    while (cur.length && (cur[cur.length - 1].head)) cur.pop();   // never end a page on a bare heading
+    if (cur.length) pages.push(cur.map(l => (l.gap && cur.indexOf(l) > 0 ? '\n' : '') + l.text).join('\n'));
+    cur = []; used = 0;
+  };
+  for (const l of lines) {
+    const size = l.text.length + (l.gap ? 2 : 1);
+    const limit = limits[Math.min(pages.length, limits.length - 1)];
+    if (used + size > limit && cur.length) { close(); }
+    if (pages.length >= limits.length) { if (l.item) left++; continue; }
+    const lim = limits[Math.min(pages.length, limits.length - 1)];
+    if (size > lim) continue;   // cannot happen: lines are at most 900 long
+    cur.push(l); used += size; n++;
+  }
+  if (pages.length < limits.length) close();
+  return { pages, left };
+}
+
+/** First page only, kept for callers that want one string. */
+function renderBody(blocks, title) {
+  const { pages, left } = renderPages(blocks, title, [BODY_LIMIT]);
+  return (pages[0] || '') + (left ? `\n\n*…and ${left} more in the full notes*` : '');
 }
 
 /**
@@ -208,13 +247,16 @@ function buildUpdateCard(u) {
   const embed = new EmbedBuilder().setColor(Number.isInteger(u.colour) ? u.colour : ORANGE).setAuthor({ name: truncate(u.game || u.source || 'Game update', 250) });
   if (u.title) embed.setTitle(truncate(u.title, 250));
   if (u.url) embed.setURL(u.url);
-  embed.setDescription(renderBody(blocks, u.title) || '*Open the full notes to read this update.*');
+  const { pages, left } = renderPages(blocks, u.title, [3600, 1800]);   // two embeds keep the whole post for normal updates; both together stay under Discord's 6000 limit
+  if (left && pages.length) pages[pages.length - 1] += `\n\n*…and ${left} more in the full notes*`;
+  embed.setDescription(pages[0] || '*Open the full notes to read this update.*');
   if (thumb) embed.setThumbnail(thumb);
 
   const buttons = [];
   if (u.url) buttons.push(new ButtonBuilder().setLabel('Read full notes').setStyle(ButtonStyle.Link).setURL(u.url));
   for (const b of (u.buttons || []).slice(0, 4)) buttons.push(new ButtonBuilder().setLabel(b.label).setStyle(ButtonStyle.Link).setURL(b.url));
-  return { embeds: [embed], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [] };
+  const more = pages.slice(1).map(text => new EmbedBuilder().setColor(embed.data.color).setDescription(text));
+  return { embeds: [embed, ...more], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [] };
 }
 
-module.exports = { decode, truncate, bbcodeToHtml, htmlToBlocks, toBlocks, renderBody, buildUpdateCard };
+module.exports = { decode, truncate, bbcodeToHtml, htmlToBlocks, toBlocks, renderBody, renderPages, buildUpdateCard };

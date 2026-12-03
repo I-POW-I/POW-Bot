@@ -37,7 +37,7 @@ function viewLook(guild, user, note) {
     .addOptions(verification.LOOKS.map(([id, name, label, style, colour]) => ({ label: name, value: id, description: `Button "${label}", ${STYLE_NAMES[style]}, ${hex(colour)}`, default: current?.[0] === id })));
   return { embeds: [info, preview], components: [
     row(menu),
-    row(button('setup:verifylook:own', 'Button and colours…', ButtonStyle.Primary, lock), button('setup:wording:go:verify.prompt', 'Wording…'), button('setup:wording:go:verify.why', '"Why?" wording…'), button('setup:wording:go:verify.codeAsk', 'Code screen wording…')),
+    row(button('setup:verifylook:own', 'Button and colours…', ButtonStyle.Primary, lock), button('setup:wording:go:verify.prompt', 'Wording…')),
     row(button('setup:verifylook:upd', 'Update the posted message', ButtonStyle.Success, !s.messageId), button('setup:verifylook:repost', 'Post it again', ButtonStyle.Secondary, !s.channelId), button('setup:verifylook:reset', 'Reset the look', ButtonStyle.Danger, lock), backButton('verify', 'Back to Verification')),
   ] };
 }

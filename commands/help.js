@@ -76,6 +76,31 @@ const CATEGORIES = [
     ],
   },
   {
+    id: 'community', label: 'Community tools',
+    text: [
+      'Set these up in **`/setup` > Community tools**, **Onboarding** and **Birthdays**. Each one can be switched off by the bot owner for a server.',
+      '**Birthdays**: members save theirs with **`/birthday set`**, friends can add one with **`/birthday add`**, and the bot posts on the day (with an optional birthday role). **`/birthday show`**, **`upcoming`**, **`lock`**, **`timezone`** and **`remove`** do what they say.',
+      '**Giveaways**: **`/giveaway start`** with a prize, a time, the number of winners and optional rules (a role, voice time or account age). **`end`**, **`reroll`** and **`list`** manage them. *(Manage Server)*',
+      '**Suggestions**: members post with **`/suggest`** and everyone votes with buttons. Staff decide with **`/suggestion`** and give a reason. Each one can get its own discussion thread.',
+      '**Events**: **`/event create`** plans a Discord event (voice, stage or somewhere else). The bot can remind people and make the next one when it repeats. *(Manage Events)*',
+      '**Custom replies**: your own commands and keyword replies. Members run commands with **`/reply`**.',
+      '**Scheduled posts**: a message sent once, daily, weekly or monthly. **Stat channels**: locked voice channels whose name shows a number, such as members, people online or people in voice.',
+      '**Onboarding**: a Get started message with optional steps for new members: accept the rules, pick roles, write an intro. It can give a role at the end.',
+      '',
+      'Most of the wording the bot uses can be changed in **`/setup` > Message wording**: pick a ready-made version, edit one, or write your own, and reset it any time.',
+    ],
+  },
+  {
+    id: 'protect', label: 'Safety and protection',
+    text: [
+      '**Anti-nuke**: **`/setup` > Anti-nuke**. Watches for someone deleting lots of channels or roles, or banning and kicking in bulk, and alerts staff, takes their powerful roles away, kicks or bans them. The first deleted channel or role saves a snapshot straight away, so the server can be put back.',
+      '**Snapshots**: **`/snapshot save`** and **`restore`** keep a copy of the server\'s roles and channels. They can also be taken on a schedule. Restoring takes a safety copy first. *(Administrator)*',
+      '**`/lockdown`**: the panic button. Stops everyone from sending messages in every channel until you lift it. *(Manage Server)*',
+      '**`/serverhealth`**: a check-up with inactive members, unused roles, powerful roles, permission problems, logs that are not set up and staff activity.',
+      '**Staff digest**: a weekly summary of joins, leaves and moderation for staff, set in **`/setup` > Staff digest**.',
+    ],
+  },
+  {
     id: 'info', label: 'Information',
     text: [
       'Server staff can turn on **role rewards** for voice time in **`/setup` > Voice leaderboard**: pick a ladder (or make your own) and I create the roles. You can also have the leaderboard posted weekly or monthly.',
@@ -98,6 +123,7 @@ const OWNER_CATEGORY = {
     '**Alerts**: where errors and changes go, mute, console digest, memory restart.',
     '**Bot status**: add, edit, reorder and remove the rotating status line.',
     '**Announcements**, **Maintenance and features**, **Blocked users and servers**, **Recent changes**.',
+    '**Messages**: reword anything the bot says, or lock a message so servers cannot change it. **Scheduled tasks**, **Server inspector** (one server\'s settings, permission problems and recent warnings) and **Restore from backup** are in the same menu.',
     'On the home screen: **Restart bot**, **Console logs** and **Send digest**. In Alerts, **Digest and memory** sets how often the digest is sent and whether it goes to your webhook, your DMs or both.',
   ],
 };

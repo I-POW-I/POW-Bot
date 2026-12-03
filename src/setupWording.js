@@ -15,20 +15,23 @@ const PAGES = ['wording'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const clip = (t, n) => String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t);
-const areas = () => [...new Set(messages.REGISTRY.map(m => m.area))];
+const isOpen = (m) => messages.setting(m.key).serversMayChange;
+/** Servers only see the groups that hold something they may change. */
+const areas = () => [...new Set(messages.REGISTRY.filter(isOpen).map(m => m.area))];
 const mine = (guildId, key) => !!messages.serverText(guildId, key);
 
 function viewAreas(guild, note) {
   const list = areas();
-  const lines = list.map(a => { const all = messages.REGISTRY.filter(m => m.area === a), open = all.filter(m => messages.setting(m.key).serversMayChange), own = all.filter(m => mine(guild.id, m.key)); return `**${a}**: ${open.length} of ${all.length} open to you${own.length ? `, ${own.length} worded by you` : ''}`; });
+  const lines = list.map(a => { const open = messages.REGISTRY.filter(m => m.area === a && isOpen(m)), own = open.filter(m => mine(guild.id, m.key)); return `**${a}**: ${open.length} you can change${own.length ? `, ${own.length} worded by you` : ''}`; });
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Message wording' }).setTitle('Message wording')
-    .setDescription([note, 'Change how the bot words some of its messages in this server. Anything you leave alone uses the bot owner\'s wording. Only some messages can be changed here. The rest are fixed by the bot owner and show as locked.', '', ...lines].filter(Boolean).join('\n'));
+    .setDescription([note, 'Change how the bot words the messages listed here in this server. Anything you leave alone uses the bot owner\'s wording. All other messages are set by the bot owner.', '', ...(lines.length ? lines : ['Nothing can be changed here right now.'])].filter(Boolean).join('\n'));
+  if (!list.length) return { embeds: [embed], components: [row(backButton('home'))] };
   const menu = new StringSelectMenuBuilder().setCustomId('setup:wording:area').setPlaceholder('Pick a group of messages…').addOptions(list.map(a => ({ label: clip(a, 100), value: a })));
   return { embeds: [embed], components: [row(menu), row(backButton('home'))] };
 }
 
 function viewArea(guild, area, note) {
-  const list = messages.REGISTRY.filter(m => m.area === area);
+  const list = messages.REGISTRY.filter(m => m.area === area && isOpen(m));
   if (!list.length) return viewAreas(guild, noteBad('That group does not exist.'));
   const lines = list.map(m => `${messages.setting(m.key).serversMayChange ? (mine(guild.id, m.key) ? '✏️' : '▫️') : '🔒'} ${clip(m.label, 70)}${messages.setting(m.key).serversMayChange ? (mine(guild.id, m.key) ? ': your wording' : ': bot owner\'s wording') : ': locked by the bot owner'}`);
   const open = list.filter(m => messages.setting(m.key).serversMayChange);

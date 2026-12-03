@@ -51,9 +51,8 @@ async function handle(interaction, client) {
       });
 
       // Post to command log channel if configured
-      const { getEventLogChannel } = require('../src/guildConfig');
       // the bot owner's own /owner screens are never written to a server's log
-      const cmdLogId = interaction.guild && interaction.commandName !== 'owner' ? getEventLogChannel(interaction.guild.id, 'commands') : null;
+      const cmdLogId = interaction.guild && interaction.commandName !== 'owner' ? require('../src/logs').dest(interaction.guild, 'cmdSlash', { userId: interaction.user.id, member: interaction.member, user: interaction.user, channelId: interaction.channelId }) : null;
       if (cmdLogId) {
         try {
           const cmdCh = await client.channels.fetch(cmdLogId).catch(() => null);
@@ -120,9 +119,8 @@ async function handle(interaction, client) {
       });
       if (interaction.guild) {
         try {
-          const { getLogChannel: _glc } = require('../src/guildConfig');
           const { EmbedBuilder: _EB2 } = require('discord.js');
-          const btnLogId = String(interaction.customId).startsWith('owner:') ? null : _glc(interaction.guild.id, 'commands');
+          const btnLogId = String(interaction.customId).startsWith('owner:') ? null : require('../src/logs').dest(interaction.guild, 'cmdButton', { userId: interaction.user.id, member: interaction.member, user: interaction.user, channelId: interaction.channelId });
           if (btnLogId) {
             const btnCh = await client.channels.fetch(btnLogId).catch(() => null);
             if (btnCh?.isTextBased()) {

@@ -33,7 +33,7 @@ module.exports = {
     await require('../src/welcome').onLeave(member);
 
     // ── 2. Admin log embed ────────────────────────────────────────────────────
-    const logChannelId = getEventLogChannel(guild.id, 'members');
+    const logChannelId = require('../src/logs').dest(guild, kick ? 'memberKick' : 'memberLeave', { userId: member.id, member, user: member.user });
     if (!logChannelId) return;
 
     try {

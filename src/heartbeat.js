@@ -92,6 +92,7 @@ function startHeartbeat(client) {
 // joinVoiceChannel() hands back the SAME connection object when the bot is already in
 // that guild, so without this guard every re-join stacked another set of handlers on it.
 const handledConnections = new WeakSet();
+const recovering = new WeakSet();
 
 function attachDisconnectHandler(connection, guildName, channelName) {
   if (handledConnections.has(connection)) return;
@@ -114,7 +115,17 @@ function attachDisconnectHandler(connection, guildName, channelName) {
   connection.on('error', (err) => {
     // Discord's voice servers sometimes drop a connection (522/502/503/504, resets). The hourly check rejoins, so this is a warning, not an error.
     const transient = /\b(52[0-9]|50[234])\b|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket hang up|timed out/i.test(String(err?.message || err));
-    if (transient) log('WARN', 'Voice connection hiccup, will rejoin if needed', { guild: guildName, channel: channelName, error: err?.message });
+    if (transient) {
+      log('WARN', 'Voice connection hiccup, will rejoin if needed', { guild: guildName, channel: channelName, error: err?.message });
+      // say how it ended: back within 30 seconds, or left for the next check
+      if (!recovering.has(connection)) {
+        recovering.add(connection);
+        entersState(connection, VoiceConnectionStatus.Ready, 30_000)
+          .then(() => log('VOICE', 'Voice connection is working again', { guild: guildName, channel: channelName }))
+          .catch(() => log('WARN', 'Voice connection did not come back, the next check will rejoin it', { guild: guildName, channel: channelName }))
+          .finally(() => recovering.delete(connection));
+      }
+    }
     else log('ERROR', 'Voice connection error', { guild: guildName, channel: channelName, err });
   });
 }

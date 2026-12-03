@@ -92,7 +92,6 @@ async function viewStreamerRemove(guild) {
 function streamerModal() {
   return new ModalBuilder().setCustomId('setup:streamers:addmodal').setTitle('Add a streamer').addComponents(
     new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('url').setLabel('Channel link').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(200).setPlaceholder('https://twitch.tv/name · https://kick.com/name · https://youtube.com/@handle')),
-    new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('name').setLabel('Display name (optional)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(50)),
   );
 }
 
@@ -150,7 +149,7 @@ async function handleStreamers(interaction, { guild, by, action }) {
   }
   if (action === 'addmodal') {
     await interaction.deferUpdate();
-    const res = await addStreamer(guild, by, d, interaction.fields.getTextInputValue('url'), interaction.fields.getTextInputValue('name').trim());
+    const res = await addStreamer(guild, by, d, interaction.fields.getTextInputValue('url'));
     return await show(res.ok ? noteGood(res.text) : noteBad(res.text));
   }
   if (action === 'rm') return respond(interaction, await viewStreamerRemove(guild));

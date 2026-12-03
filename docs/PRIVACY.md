@@ -1,7 +1,7 @@
 
 # POW-Bot privacy policy
 
-Last updated: 25 November 2026
+Last updated: 2 December 2026
 
 This explains what POW-Bot stores, why, for how long, and how to have it removed. It is written to be read, so it is short.
 
@@ -17,6 +17,11 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Message and reaction counts**: your user ID, the server, the channel, the day and hour, and how many messages and reactions you sent. Never the text, the content or what you reacted to. Bots are not counted | Only in servers whose staff switched on counting in `/setup` > Wrapped. Used for My Server Time Wrapped and Server Wrapped | Until the bot is removed from the server, or staff erase them. A server's yearly reset removes the previous year |
 | **Moderation cases**: the member's user ID and tag, the moderator, the action, the reason and the time | The server's moderation record (`/case`, `/history`) | Until the bot is removed from the server. They are the server's records, so `/privacy` does not remove them. Ask the server's staff |
 | **Watched streamers, games and feeds** | Alerts | Until the server removes them or the bot leaves |
+| **Birthdays**: your user ID, the day and month, the year only if you gave it, and a time zone if you set one | Posting on your birthday and giving the birthday role, in servers that switched Birthdays on | Until you remove it, you use `/privacy`, or the bot is removed from the server |
+| **Giveaway entries**: your user ID and the giveaway you entered | Picking winners | Until you use `/privacy`, or the bot is removed from the server |
+| **Suggestions and votes**: the suggestion text, who wrote it, its status and reason, and who voted | The server's suggestion channel | Until you use `/privacy`, or the bot is removed from the server |
+| **Finished onboarding**: a line in your join and leave history saying you finished it. What you write as an intro is posted in the channel and is not stored by the bot | So a member is not asked twice | 90 days |
+| **Saved copies of the server (snapshots)**: the names, order and permissions of roles and channels. No messages and no member details | Putting the server back after a mistake or an attack | The newest few, until the bot is removed from the server |
 
 Server staff can also see what the verification feature shows about an account: its age, avatar and public badges. Nothing else is collected for that.
 
@@ -26,7 +31,7 @@ If a server turns on the Security Check Point, anyone who posts in its trap chan
 
 ## What the bot does not store
 
-Email addresses, IP addresses, locations, direct messages, voice audio, or message text from servers that have not turned on message logs. Message counting never stores what a message says. The bot stays silent in voice channels and never records audio.
+Email addresses, IP addresses, locations, direct messages, voice audio, or message text from servers that have not turned on message logs. Message counting never stores what a message says. The "people online" stat channel uses Discord's presence information only to count members who are not offline. The count is shown in the channel name. Who is online, and what they are doing, is not stored. The bot stays silent in voice channels and never records audio.
 
 ## Backups
 
@@ -42,7 +47,7 @@ Data is not sold, shared for advertising, or used to train models.
 
 ## Your choices
 
-- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, join and leave history, stored messages and message and reaction counts in every server. Your voice time on leaderboards starts again from zero.
+- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, join and leave history, stored messages, message and reaction counts, birthday, giveaway entries, and the suggestions and votes you made, in every server. Your voice time on leaderboards starts again from zero.
 - **Server removal**: when the bot is removed from a server, everything stored for that server is deleted straight away.
 - **Anything else**: ask in the support server or contact [CONTACT: your email or support server link].
 

@@ -31,11 +31,14 @@ function base(member, colour, title, kind) {
     .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
     .setTitle(title);
   if (kind) kinds.set(embed, kind);
+  actors.set(embed, member);
   return embed;
 }
 
 /** Which kind of voice event an embed is, so staff can switch kinds off. */
 const kinds = new WeakMap();
+/** Who an embed is about, so the who-caused filter and the ignore lists can be applied. */
+const actors = new WeakMap();
 
 const formatDuration = (ms) => duration(ms, { seconds: true });
 
@@ -69,10 +72,9 @@ async function getDisconnectMod(guild, windowMs = 5000) {
 }
 
 async function sendLog(guild, embed) {
-  const channelId = getEventLogChannel(guild.id, 'voice');
+  const kind = kinds.get(embed), who = actors.get(embed);
+  const channelId = kind ? require('../src/logs').dest(guild, kind, { userId: who?.id, member: who, channelId: who?.voice?.channelId }) : getEventLogChannel(guild.id, 'voice');
   if (!channelId) return;
-  const kind = kinds.get(embed);
-  if (kind && !require('../src/logs').enabled(guild.id, kind)) return;
   try {
     const ch = await guild.channels.fetch(channelId);
     if (ch?.isTextBased()) await ch.send({ embeds: [embed] });
@@ -167,7 +169,7 @@ module.exports = {
       const disconnectedBy = await getDisconnectMod(guild);
 
       if (disconnectedBy) {
-        await sendLog(guild, base(member, C.forceLeave, '🔌 Member disconnected by moderator', 'vcLeave')
+        await sendLog(guild, base(member, C.forceLeave, '🔌 Member disconnected by moderator', 'vcKick')
           .addFields(
             { name: 'Channel',         value: `<#${oldChannel.id}>`, inline: true },
             { name: 'Was in',          value: duration || 'Unknown',  inline: true },
@@ -193,7 +195,7 @@ module.exports = {
       const movedBy = await getMoveMod(guild, newChannel.id);
       const embed   = base(member,
         movedBy ? C.modMove : C.move,
-        movedBy ? 'Member moved by moderator' : 'Member changed channel', 'vcMove')
+        movedBy ? 'Member moved by moderator' : 'Member changed channel', movedBy ? 'vcModMove' : 'vcMove')
         .addFields(
           { name: 'From',    value: `<#${oldChannel.id}>`, inline: true },
           { name: 'To',      value: `<#${newChannel.id}>`, inline: true },
@@ -224,7 +226,7 @@ module.exports = {
       const mod = await getMuteDeafMod(guild, member.id);
       await sendLog(guild, base(member,
         newState.serverDeaf ? C.serverDeafen : C.serverUndeafen,
-        newState.serverDeaf ? 'Member server deafened' : 'Member server undeafened', 'vcMute')
+        newState.serverDeaf ? 'Member server deafened' : 'Member server undeafened', 'vcDeafen')
         .addFields(
           { name: 'Channel',   value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },
           { name: 'Action by', value: mod || 'Unknown',                          inline: true },
@@ -238,7 +240,7 @@ module.exports = {
       if (newState.streaming) {
         streamTimes.set(key, Date.now());
         await startStreamSession(member.id, guild.id);
-        await sendLog(guild, base(member, C.streamStart, '📡 Member started streaming', 'vcStream')
+        await sendLog(guild, base(member, C.streamStart, '📡 Member started streaming', 'vcStreamStart')
           .addFields(
             { name: 'Channel', value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },
             { name: '\u200b',  value: '\u200b',                                  inline: true },
@@ -250,7 +252,7 @@ module.exports = {
           : null;
         streamTimes.delete(key);
         await endStreamSession(member.id, guild.id);
-        await sendLog(guild, base(member, C.streamStop, '⏹️ Member stopped streaming', 'vcStream')
+        await sendLog(guild, base(member, C.streamStop, '⏹️ Member stopped streaming', 'vcStreamStop')
           .addFields(
             { name: 'Channel',      value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },
             { name: 'Streamed for', value: duration || 'Unknown',                     inline: true },

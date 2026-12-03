@@ -33,7 +33,7 @@ const roundRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y,
 // and icons never change under the same address, so they are kept for an hour.
 const cache = new Map();   // key → { val, until }
 const KEEP_MS = 60 * 60_000, FRESH_MS = 60_000, MISS_MS = 15_000;
-const STATIC_HOSTS = /^(cdn\.discordapp\.com|media\.discordapp\.net|static\.twitchcdn\.net|www\.youtube\.com|kick\.com)$/;
+const STATIC_HOSTS = /^(cdn\.discordapp\.com|media\.discordapp\.net|static\.twitchcdn\.net|www\.twitch\.tv|www\.youtube\.com|kick\.com|www\.google\.com)$/;
 const remember = (key, val, ttl = KEEP_MS) => { cache.set(key, { val, until: Date.now() + ttl }); if (cache.size > 40) cache.delete(cache.keys().next().value); return val; };
 const recall = (key) => { const e = cache.get(key); if (!e) return undefined; if (e.until < Date.now()) { cache.delete(key); return undefined; } return e.val; };
 
@@ -46,11 +46,11 @@ function pictureHeaders(u) {
 const badSeen = new Map();
 /** A picture that will not load used to vanish without a word. Say so once an hour per host. */
 function noteBadPicture(url, why) {
-  let host = 'unknown'; try { host = new URL(url).hostname; } catch { /* keep unknown */ }
+  let host = 'unknown', where = ''; try { const u = new URL(url); host = u.hostname; where = u.pathname.slice(0, 60); } catch { /* keep unknown */ }
   const key = `${host}:${why}`, last = badSeen.get(key) || 0;
   if (Date.now() - last < 3_600_000) return;
   badSeen.set(key, Date.now());
-  require('../logger').log('WARN', `A card picture could not be loaded from ${host} (${why})`, { tag: 'UI' });
+  require('../logger').log('WARN', `A card picture could not be loaded from ${host}${where} (${why})`, { tag: 'UI' });
 }
 
 async function fetchImage(url) {
@@ -65,7 +65,7 @@ async function fetchImage(url) {
     if (!res.ok && /[?&]pb=\d+/.test(url)) res = await get(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, ''));
     // Kick's picture server turns away hosting companies' addresses. A free public picture relay fetches the (public) stream picture for us instead.
     if (!res.ok && (res.status === 403 || res.status === 401) && /(^|\.)kick\.com$/i.test(new URL(url).hostname)) {
-      const via = `https://wsrv.nl/?url=${encodeURIComponent(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, '').replace(/^https?:\/\//, ''))}&output=jpg&w=1280`;
+      const via = `https://wsrv.nl/?url=${encodeURIComponent(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, '').replace(/^https?:\/\//, ''))}&output=jpg&w=1280&v=${Math.floor(Date.now() / 60_000)}`;   // the relay remembers a picture by its address, so a value that changes each minute gets the newest one
       const relayed = await fetch(via, { signal: ctl.signal, headers: pictureHeaders(via) }).catch(() => null);
       if (relayed?.ok) res = relayed;
     }

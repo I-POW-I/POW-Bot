@@ -71,13 +71,14 @@ module.exports = {
     const ownMessage = (message.author?.id || stored?.author_id) === message.client?.user?.id;
     if (fromBot && !(ownMessage ? store.isLogChannel(guild.id, message.channelId) : store.botLoggingOn(guild.id))) { if (stored) await store.remove(message.id); return; }
 
-    const channelId = getEventLogChannel(guild.id, 'messages');
-    if (!channelId) return;
     const L = require('../src/logs');
+    if (!L.channelOf(guild.id, 'msgDelete')) return;
     if (!L.enabled(guild.id, 'msgDelete') || L.isIgnored(guild.id, message.channelId)) { await store.remove(message.id); return; }
 
     const authorId = message.author?.id || stored?.author_id;
     if (!ownMessage && L.authorIgnored(guild, authorId, message.member)) { await store.remove(message.id); return; }
+    const channelId = L.dest(guild, 'msgDelete', { userId: ownMessage ? null : authorId, member: message.member, user: message.author, channelId: message.channelId });
+    if (!channelId) { await store.remove(message.id); return; }   // the who-caused filter left this one out
     const content  = message.content || (fromBot ? store.describe(message) : '') || stored?.content || null;
     const attachments = message.attachments?.size
       ? [...message.attachments.values()].map(a => ({ name: a.name, url: a.url, type: a.contentType }))

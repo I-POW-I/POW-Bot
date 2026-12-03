@@ -10,10 +10,10 @@ module.exports = {
     const guild = firstMessage?.guild;
     if (!guild) return;
 
-    const logChannelId = getEventLogChannel(guild.id, 'messages');
-    if (!logChannelId) return;
     const L = require('../src/logs');
-    if (!L.enabled(guild.id, 'msgBulk') || L.isIgnored(guild.id, firstMessage.channelId)) { for (const msg of messages.values()) await store.remove(msg.id); return; }
+    if (!L.channelOf(guild.id, 'msgBulk')) return;
+    const logChannelId = L.dest(guild, 'msgBulk', { channelId: firstMessage.channelId });
+    if (!logChannelId) { for (const msg of messages.values()) await store.remove(msg.id); return; }
     const logChannel = guild.channels.cache.get(logChannelId);
     if (!logChannel) return;
 

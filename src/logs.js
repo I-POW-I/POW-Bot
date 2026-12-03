@@ -1,10 +1,16 @@
 /**
  * What the server logs, and what each log is made of.
  *
- * A log is on when a channel is chosen for it (src/guildConfig.js: logChannels). Some logs are made of several
- * kinds of event, and staff can switch each kind off. Message logs can also ignore chosen channels.
+ * A log is on when a channel is chosen for it (src/guildConfig.js: logChannels). Every log is made of kinds of event,
+ * and staff can switch each kind off or send it to a channel of its own.
  *
- * Stored in the server's config:  logOff: ['roles', ...]  ·  logIgnoreChannelIds: [...]
+ * Every entry passes through dest(): it says where an entry goes, or null when it should not be written. It checks, in order:
+ * the kind is on, it has a channel, who caused it is allowed (members, staff, other bots, this bot), and the person,
+ * their roles or the channel are not on the ignore lists.
+ *
+ * Stored in the server's config:  logOff: ['roles', ...]  ·  logRoutes: { kind: channelId }  ·  logWhoOff: ['bots', ...]
+ *                                 logIgnoreChannelIds / logIgnoreRoleIds / logIgnoreUserIds  ·  logOffBefore (for Undo)
+ * Stored for the whole bot (the owner): globalConfig logLocks { all, guilds: { id: true } }
  */
 
 const { AuditLogEvent: A } = require('discord.js');
@@ -13,7 +19,7 @@ const { getGuildConfig, getEventLogChannel, getLogChannel } = require('./guildCo
 const LOG_TYPES = [
   { key: 'voice',    label: 'Voice activity',        desc: 'Joins, leaves and moves in voice channels' },
   { key: 'messages', label: 'Message logs',          desc: 'Deleted and edited messages (text is kept 7 days so this works)' },
-  { key: 'members',  label: 'Member join/leave',     desc: 'Detailed join and leave log (staff only)' },
+  { key: 'members',  label: 'Member join/leave',     desc: 'Leaves and kicks, with how long they stayed (staff only)' },
   { key: 'verify',   label: 'Verification',          desc: 'Who passed or failed verification, and why (staff only)' },
   { key: 'server',   label: 'Server changes',        desc: 'Channels, roles, emoji, invites, threads, AutoMod, who did it' },
   { key: 'modlog',   label: 'Moderation actions',    desc: 'Cases: kicks, bans, timeouts, warnings' },
@@ -23,17 +29,45 @@ const LOG_TYPES = [
 /** The kinds of event inside a log that staff can switch off. */
 const EVENTS = {
   voice: [
-    { key: 'vcJoin',   label: 'Joins',                   desc: 'Someone joins a voice channel' },
-    { key: 'vcLeave',  label: 'Leaves',                  desc: 'Someone leaves, or is disconnected by a moderator' },
-    { key: 'vcMove',   label: 'Moves',                   desc: 'Someone changes channel, or is moved by a moderator' },
-    { key: 'vcMute',   label: 'Server mutes and deafens', desc: 'A moderator mutes or deafens someone' },
-    { key: 'vcStream', label: 'Streams',                 desc: 'Someone starts or stops streaming' },
-    { key: 'vcBot',    label: 'Bot dragged out',         desc: 'When someone drags this bot out of its channel' },
+    { key: 'vcJoin',        label: 'Joins',                     desc: 'Someone joins a voice channel' },
+    { key: 'vcLeave',       label: 'Leaves',                    desc: 'Someone leaves a voice channel, with how long they were in' },
+    { key: 'vcKick',        label: 'Disconnected by a moderator', desc: 'A moderator disconnects someone from voice' },
+    { key: 'vcMove',        label: 'Moves',                     desc: 'Someone changes voice channel themselves' },
+    { key: 'vcModMove',     label: 'Moved by a moderator',      desc: 'A moderator drags someone to another channel' },
+    { key: 'vcMute',        label: 'Server mutes',              desc: 'A moderator server-mutes or unmutes someone' },
+    { key: 'vcDeafen',      label: 'Server deafens',            desc: 'A moderator server-deafens or undeafens someone' },
+    { key: 'vcStreamStart', label: 'Stream started',            desc: 'Someone starts streaming or sharing their screen' },
+    { key: 'vcStreamStop',  label: 'Stream stopped',            desc: 'Someone stops streaming, with how long they streamed' },
+    { key: 'vcBot',         label: 'Bot dragged out',           desc: 'When someone drags this bot out of its channel' },
   ],
   messages: [
-    { key: 'msgDelete', label: 'Deleted messages' },
-    { key: 'msgEdit',   label: 'Edited messages' },
-    { key: 'msgBulk',   label: 'Bulk deletes (purge)' },
+    { key: 'msgDelete', label: 'Deleted messages',      desc: 'A message is deleted, with its text and who deleted it' },
+    { key: 'msgEdit',   label: 'Edited messages',       desc: 'A message is edited, before and after' },
+    { key: 'msgBulk',   label: 'Bulk deletes (purge)',  desc: 'Many messages deleted at once, with a transcript file' },
+  ],
+  members: [
+    { key: 'memberLeave', label: 'Leaves',  desc: 'Someone leaves, with how long they stayed and their roles' },
+    { key: 'memberKick',  label: 'Kicks',   desc: 'Someone is kicked, with who did it and why' },
+  ],
+  verify: [
+    { key: 'verifyJoin', label: 'New members',             desc: 'Someone joins and is checked, with their risk flags' },
+    { key: 'verifyPass', label: 'Passed',                  desc: 'Someone is verified, and how' },
+    { key: 'verifyFail', label: 'Failed, held or removed', desc: 'Too many wrong codes, account too new, removed for not verifying' },
+    { key: 'verifyRaid', label: 'Raid warnings',           desc: 'Many members joined in one minute' },
+  ],
+  modlog: [
+    { key: 'caseBan',       label: 'Bans',            desc: 'A member is banned' },
+    { key: 'caseSoftban',   label: 'Softbans',        desc: 'Banned and unbanned at once to clear their messages' },
+    { key: 'caseUnban',     label: 'Unbans',          desc: 'A ban is removed' },
+    { key: 'caseKick',      label: 'Kicks',           desc: 'A member is kicked' },
+    { key: 'caseTimeout',   label: 'Timeouts',        desc: 'A member is timed out' },
+    { key: 'caseUntimeout', label: 'Timeouts removed', desc: 'A timeout is lifted early' },
+    { key: 'caseWarn',      label: 'Warnings',        desc: 'A member is warned' },
+    { key: 'caseOther',     label: 'Channel locks and slowmode', desc: 'A channel is locked, unlocked or put on slowmode' },
+  ],
+  commands: [
+    { key: 'cmdSlash',  label: 'Commands used',   desc: 'Every slash command, with its options and who used it' },
+    { key: 'cmdButton', label: 'Buttons pressed', desc: "Every press of one of this bot's buttons" },
   ],
   server: [
     { key: 'channels',  label: 'Channels',              desc: 'Created, deleted, renamed, permissions changed', actions: [A.ChannelCreate, A.ChannelDelete, A.ChannelUpdate, A.ChannelOverwriteCreate, A.ChannelOverwriteUpdate, A.ChannelOverwriteDelete] },
@@ -58,7 +92,35 @@ const EVENTS = {
 const ELSEWHERE = new Set([A.MemberBanAdd, A.MemberBanRemove, A.MemberKick, A.MemberPrune, A.MessageDelete, A.MessageBulkDelete, A.MemberMove, A.MemberDisconnect]);
 const coveredActions = new Set(EVENTS.server.flatMap(g => g.actions));
 const OTHER_ACTIONS = Object.values(A).filter(v => typeof v === 'number' && !coveredActions.has(v) && !ELSEWHERE.has(v));
-EVENTS.server.push({ key: 'other', label: 'Other changes', desc: 'Everything else Discord records: soundboard, onboarding, app permissions and more (off until you switch it on)', actions: OTHER_ACTIONS });
+EVENTS.server.push({ key: 'other', label: 'Other changes', desc: 'Rare Discord actions: soundboard, onboarding, app permissions and more (off until switched on)', actions: OTHER_ACTIONS });
+
+/**
+ * What happens if a kind is switched off. Shown on the setup page, before and after a change, so nobody switches something off without knowing.
+ */
+const OFF = {
+  vcJoin: 'You will not see who joined a voice channel or when.', vcLeave: 'You will not see who left or how long they were in. Voice time on the leaderboard is still counted.',
+  vcKick: 'A moderator disconnecting someone leaves no trace here, so you cannot tell who did it.', vcMove: 'Members changing channel are not shown.', vcModMove: 'A moderator dragging someone is not shown, so you cannot tell who did it.',
+  vcMute: 'Server mutes by moderators are not shown, so you cannot tell who muted someone.', vcDeafen: 'Server deafens by moderators are not shown.',
+  vcStreamStart: 'You will not see when someone starts streaming. Leave the stopped kind on if you only want the length.', vcStreamStop: 'You will not see how long a stream lasted. Streams are still counted for the leaderboard.',
+  vcBot: 'You will not be told when someone drags this bot out of its voice channel (it still goes back by itself).',
+  msgDelete: 'Deleted messages cannot be recovered or attributed. This is the log most servers want for rule-breaking and scams.', msgEdit: 'Edits are not shown, so someone can post something, then change it to something harmless.',
+  msgBulk: 'Purges are not recorded and there is no transcript of what was removed.',
+  memberLeave: 'You will not see who left or how long they stayed.', memberKick: 'Kicks done with Discord\'s own tools are not shown here. (Kicks done with /kick still appear in Moderation actions.)',
+  verifyJoin: 'New members are not announced to staff with their risk flags.', verifyPass: 'You will not see who passed verification or how.',
+  verifyFail: 'Members held for staff, or that failed, are not posted, and the Approve and Deny buttons that come with those posts are not shown. Leave this on if staff approve people from the log.',
+  verifyRaid: 'You will not get the warning when many people join in a minute.',
+  caseBan: 'Bans made with /ban or in Discord are not shown in the mod log (they are still saved as cases).', caseSoftban: 'Softbans are not shown in the mod log (still saved as cases).', caseUnban: 'Unbans are not shown in the mod log (still saved as cases).',
+  caseKick: 'Kicks are not shown in the mod log (still saved as cases).', caseTimeout: 'Timeouts are not shown in the mod log (still saved as cases).', caseUntimeout: 'Lifted timeouts are not shown in the mod log (still saved as cases).',
+  caseWarn: 'Warnings are not shown in the mod log (still saved as cases).', caseOther: 'Channel locks and slowmode are not shown.',
+  cmdSlash: 'You will not see who used which command.', cmdButton: 'You will not see button presses. This log is very busy, so most servers keep it off.',
+  channels: 'Channel creation, deletion and permission changes are not shown, so you cannot tell who changed what.', roles: 'Role changes are not shown. Someone giving a role more power would go unnoticed.',
+  memberroles: 'You will not see roles given to or taken from members.', nicknames: 'Nickname changes are not shown.', emoji: 'Emoji and sticker changes are not shown.', invites: 'You will not see who made or deleted invites.',
+  threads: 'Thread changes are not shown.', webhooks: 'New webhooks, bots and apps are not shown. A webhook is a common way for raiders to post, so most servers keep this on.', server: 'Changes to the server name, icon and safety settings are not shown.',
+  automod: 'AutoMod changes and blocked messages are not shown.', stages: 'Stage channel changes are not shown.', boosts: 'Boosts are not shown.', profile: 'Name and avatar changes are not shown.', events: 'Scheduled event changes are not shown.',
+  other: 'The rarely used Discord actions (soundboard, onboarding, app permissions and more) are not shown.',
+};
+for (const list of Object.values(EVENTS)) for (const k of list) k.off = OFF[k.key] || '';
+
 const prettyAction = (action) => String(Object.keys(A).find(k => A[k] === action) || 'Audit event').replace(/([a-z])([A-Z])/g, '$1 $2');
 
 /** What Discord events are not logged on purpose, and why. */
@@ -68,6 +130,9 @@ const BY_DESIGN = [
   ['Status and activity changes', 'it follows what members do all day'],
   ['Messages in direct messages', 'the bot cannot see them, and should not'],
 ];
+
+/** Does the server log include changes made by this bot itself? Off by default: stat channels and temporary voice channels change all the time. */
+const includesOwn = (guildId) => getGuildConfig(guildId).logIncludeOwn === true;
 
 const off = (guildId) => new Set(getGuildConfig(guildId).logOff || []);
 
@@ -96,6 +161,94 @@ function authorIgnored(guild, userId, member = null) {
   return !!m?.roles?.cache && roles.some(r => m.roles.cache.has(r));
 }
 
+
+// ── The gate every entry passes ───────────────────────────────────────────────
+
+/** Which log a kind of event belongs to. */
+const KIND_TYPE = {};
+for (const [type, list] of Object.entries(EVENTS)) for (const k of list) KIND_TYPE[k.key] = type;
+const ALL_KINDS = Object.keys(KIND_TYPE);
+
+/** The logs the who-caused filter and the ignore lists apply to. Moderation actions and Verification always record everything. */
+const FILTERED = new Set(['voice', 'messages', 'members', 'server', 'commands']);
+
+/** Who can cause an entry. 'self' is this bot, and only matters in the Server changes log (it has its own switch). */
+const WHO = [
+  { key: 'members', label: 'Members',        desc: 'People without staff permissions' },
+  { key: 'staff',   label: 'Staff',          desc: 'Anyone who can manage messages, kick, ban, time out or manage the server' },
+  { key: 'bots',    label: 'Other bots',     desc: 'Bots other than this one' },
+];
+const STAFF_PERMS = ['Administrator', 'ManageGuild', 'ManageMessages', 'ManageChannels', 'KickMembers', 'BanMembers', 'ModerateMembers'];
+
+/** members | staff | bots | self */
+function actorClass(guild, userId, member = null, user = null) {
+  if (userId && userId === guild.client?.user?.id) return 'self';
+  const u = user || member?.user || guild.client?.users?.cache?.get(userId);
+  if (u?.bot) return 'bots';
+  const m = member || guild.members?.cache?.get(userId);
+  if (m?.permissions?.has && STAFF_PERMS.some(p => m.permissions.has(p))) return 'staff';
+  return 'members';
+}
+const whoOff = (guildId) => new Set(getGuildConfig(guildId).logWhoOff || []);
+const whoAllows = (guildId, cls) => cls === 'self' ? includesOwn(guildId) : !whoOff(guildId).has(cls);
+
+/** Channel an entry goes to: the kind's own channel if it has one, else its log's channel. Null when there is none. */
+function channelOf(guildId, kind) {
+  const type = KIND_TYPE[kind];
+  if (!type) return null;
+  const own = routes(guildId)[kind];
+  if (own) return own;
+  if (type === 'server') return serverLogChannel(guildId);
+  return FILTERED.has(type) ? getEventLogChannel(guildId, type) : getLogChannel(guildId, type);   // the owner's "server logs" switch does not silence moderation and verification
+}
+
+/**
+ * Where does this entry go? Returns a channel id, or null when it should not be written.
+ *   kind     a key from EVENTS ('vcJoin', 'roles', 'caseBan'...)
+ *   ctx      { userId, member, user }   who caused it, when known
+ *            { channelId }             the channel it happened in, when known
+ */
+function dest(guild, kind, ctx = {}) {
+  const type = KIND_TYPE[kind];
+  if (!type || !enabled(guild.id, kind)) return null;
+  const channelId = channelOf(guild.id, kind);
+  if (!channelId) return null;
+  if (!FILTERED.has(type)) return channelId;
+  if (ctx.userId) {
+    const cls = actorClass(guild, ctx.userId, ctx.member, ctx.user);
+    if (cls === 'self' && type !== 'server') return channelId;   // this bot's own voice and command entries are not filtered
+    if (!whoAllows(guild.id, cls)) return null;
+    if (cls !== 'self' && authorIgnored(guild, ctx.userId, ctx.member)) return null;
+  }
+  if (ctx.channelId && isIgnored(guild.id, ctx.channelId)) return null;
+  return channelId;
+}
+
+/** Has the bot owner locked this server's log settings? (Everything keeps being logged: only the settings are frozen.) */
+function locked(guildId) {
+  const l = require('./globalConfig').get().logLocks || {};
+  return !!l.all || !!l.guilds?.[String(guildId)];
+}
+
+/**
+ * Ready-made sets: which kinds are on. A set only changes what is on or off. It never touches channels, ignore lists or the who filter.
+ */
+const SETS = [
+  { id: 'everything', label: 'Everything', desc: 'Every kind on, including names and avatars and the rarely used audit events.', on: 'all' },
+  { id: 'standard',   label: 'Standard',   desc: 'Most things, without the noisy ones: no stream starts, button presses, nicknames, names and avatars, or rare audit events.',
+    off: ['vcStreamStart', 'vcStreamStop', 'cmdButton', 'nicknames', 'profile', 'other', 'stages'] },
+  { id: 'staff',      label: 'Staff and safety', desc: 'Moderation, verification, leaves, channels, roles, permissions, webhooks and server settings. No voice, message or command logs.',
+    on: ['memberLeave', 'memberKick', 'vcKick', 'vcModMove', 'verifyJoin', 'verifyPass', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther', 'channels', 'roles', 'memberroles', 'invites', 'webhooks', 'server', 'automod', 'msgBulk'] },
+  { id: 'quiet',      label: 'Quiet',      desc: 'Only what matters: deleted messages, leaves, failed verification, bans, kicks, timeouts, warnings, channel, role and server changes.',
+    on: ['msgDelete', 'msgBulk', 'memberLeave', 'memberKick', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseKick', 'caseTimeout', 'caseWarn', 'channels', 'roles', 'server', 'webhooks'] },
+];
+/** The kinds a set turns off. */
+function setOff(set) {
+  if (set.on === 'all') return [];
+  if (set.on) return ALL_KINDS.filter(k => !set.on.includes(k));
+  return [...set.off];
+}
+
 /** Where server changes go: the Server changes log, and nowhere else. */
 const serverLogChannel = (guildId) => getEventLogChannel(guildId, 'server');
 
@@ -116,6 +269,14 @@ function clarify() {
     if (!c.profileLogOff) setGuildConfig(id, { logOff: [...new Set([...(c.logOff || []), 'profile'])], profileLogOff: true });
     // "other changes" is a catch-all for rarely used audit events: off until a server switches it on
     if (!c.otherLogOff) setGuildConfig(id, { logOff: [...new Set([...(getGuildConfig(id).logOff || []), 'other'])], otherLogOff: true });
+    // voice kinds were split (streams into started and stopped, and so on): anything switched off before stays switched off
+    if (!c.voiceKindsSplit) {
+      const SPLIT = { vcStream: ['vcStreamStart', 'vcStreamStop'], vcMute: ['vcMute', 'vcDeafen'], vcLeave: ['vcLeave', 'vcKick'], vcMove: ['vcMove', 'vcModMove'] };
+      const widen = (list) => [...new Set((list || []).flatMap(k => SPLIT[k] || [k]))];
+      const routesNow = { ...(c.logRoutes || {}) };
+      for (const [old, to] of Object.entries(SPLIT)) if (routesNow[old]) for (const k of to) routesNow[k] = routesNow[k] || routesNow[old];
+      setGuildConfig(id, { logOff: widen(getGuildConfig(id).logOff), logRoutes: routesNow, voiceKindsSplit: true });
+    }
     if (!c.verifyLogSplit) {
       if (c.logChannels?.members && !c.logChannels?.verify) setLogChannel(id, 'verify', c.logChannels.members);
       setGuildConfig(id, { verifyLogSplit: true });
@@ -139,4 +300,5 @@ function audit(guildId) {
   return { rows, gaps: rows.filter(r => !r.channelId).length + rows.reduce((n, r) => n + r.off.length, 0) };
 }
 
-module.exports = { BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute };
+module.exports = { includesOwn, BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute,
+  KIND_TYPE, ALL_KINDS, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff };

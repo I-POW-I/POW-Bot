@@ -9,7 +9,7 @@
  */
 
 const globalConfig = require('./globalConfig');
-const { getGuildConfig, setGuildConfig } = require('./guildConfig');
+const { getGuildConfig, setGuildConfig, listGuildIds } = require('./guildConfig');
 
 const TITLE_MAX = 256, BODY_MAX = 3800;
 const clip = (t, n) => String(t ?? '').slice(0, n);
@@ -292,10 +292,18 @@ const preset = (m, id) => m.presets.find(p => p.id === id) || m.presets[0];
 // ── What the owner chose ──────────────────────────────────────────────────────
 
 const store = () => globalConfig.get().messages || {};
+/** The only messages servers may change until the owner unlocks more: the verification message, the Do not post post and the giveaway posts. Welcome and leave posts have their own designer, and temp voice names their own setting. Everything else starts locked. */
+const OPEN_FOR_SERVERS = new Set([
+  'verify.prompt',                                   // the verification message
+  'checkpoint.warning',                              // the "Do not post in this channel" post (the DMs stay locked)
+  'giveaway.post', 'giveaway.ended', 'giveaway.endedNone', 'giveaway.won', 'giveaway.nobody', 'giveaway.reroll',
+  'giveaway.in', 'giveaway.left', 'giveaway.over', 'giveaway.needRole', 'giveaway.needAge', 'giveaway.needVoice',
+]);
+const openByDefault = (key) => OPEN_FOR_SERVERS.has(key);
 /** { preset, custom, edited, serversMayChange } with defaults filled in. */
 function setting(key) {
   const m = get(key), s = store()[key] || {};
-  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: s.serversMayChange === undefined ? m?.serverEditable !== false : s.serversMayChange !== false };
+  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: s.serversMayChange === undefined ? openByDefault(key) : s.serversMayChange !== false };
 }
 function save(key, fn) {
   globalConfig.update(c => { c.messages = c.messages || {}; const cur = c.messages[key] || {}; c.messages[key] = { ...cur, edited: { ...(cur.edited || {}) } }; fn(c.messages[key]); });
@@ -320,12 +328,14 @@ function setCustom(key, title, body) { save(key, s => { s.preset = 'custom'; s.c
 /** Back to the first preset, with every edit forgotten. */
 function reset(key) { globalConfig.update(c => { if (c.messages) delete c.messages[key]; }); }
 function setServersMayChange(key, on) { save(key, s => { s.serversMayChange = !!on; }); }
-const isChanged = (key) => !!store()[key] && (store()[key].preset && store()[key].preset !== get(key)?.presets[0].id || Object.keys(store()[key].edited || {}).length > 0 || !!store()[key].custom || (store()[key].serversMayChange !== undefined && store()[key].serversMayChange !== (get(key)?.serverEditable !== false)));
+const isChanged = (key) => !!store()[key] && (store()[key].preset && store()[key].preset !== get(key)?.presets[0].id || Object.keys(store()[key].edited || {}).length > 0 || !!store()[key].custom || (store()[key].serversMayChange !== undefined && store()[key].serversMayChange !== openByDefault(key)));
 
 // ── What a server chose ───────────────────────────────────────────────────────
 
 const overrides = (guildId) => getGuildConfig(guildId).messageOverrides || {};
 const serverText = (guildId, key) => guildId && setting(key).serversMayChange ? overrides(guildId)[key] || null : null;
+/** How many servers have their own wording for a message (kept even while it is locked, but not shown). */
+const serversWithOwn = (key) => { try { return listGuildIds().filter(id => overrides(id)[key]).length; } catch { return 0; } };
 function setServerText(guildId, key, title, body) {
   if (!get(key) || !setting(key).serversMayChange) return { ok: false, error: 'The bot owner has locked this message.' };
   const o = { ...overrides(guildId) };
@@ -359,4 +369,4 @@ function render(key, guildId, vars = {}) {
 const embedOf = (key, guildId, vars = {}) => { const v = render(key, guildId, vars), { EmbedBuilder } = require('discord.js'); return new EmbedBuilder().setColor(v.colour ?? 0x5865F2).setTitle(v.title).setDescription(v.description); };
 const sampleVars = (key) => Object.fromEntries((get(key)?.vars || []).map(n => [n, VARS[n]?.sample ?? n]));
 
-module.exports = { COVERAGE, plain, embedOf, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };
+module.exports = { COVERAGE, plain, embedOf, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, serversWithOwn, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };

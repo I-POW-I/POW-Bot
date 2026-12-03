@@ -44,7 +44,8 @@ function viewMessage(key, note) {
   if (!m) return viewList('That message does not exist.');
   const s = messages.setting(key), view = messages.render(key, null, messages.sampleVars(key));
   const info = new EmbedBuilder().setColor(BLUE).setTitle(m.label).setDescription([note, m.desc, '',
-    `**In use:** ${stateText(key)}`, `**Servers can change it:** ${s.serversMayChange ? 'yes' : 'no, locked'}`,
+    `**In use:** ${stateText(key)}`, `**Servers can change it:** ${s.serversMayChange ? 'yes (free for every server)' : 'no, owner only (this is where a premium option can go later)'}`,
+    messages.serversWithOwn(key) ? `**Servers with their own wording:** ${messages.serversWithOwn(key)}${s.serversMayChange ? '' : ' (kept, but not shown while this is locked)'}` : null,
     `**Placeholders:** ${m.vars.map(v => `\`{${v}}\` ${messages.VARS[v]?.label || ''}`).join(' · ')}`, '', '**Preview** (with sample values)'].filter(x => x !== undefined && x !== null && x !== false).join('\n'));
   const preview = new EmbedBuilder().setColor(view.colour ?? BLUE).setDescription(m.plain ? view.description : `**${view.title}**\n${view.description}`);
   const presetMenu = new StringSelectMenuBuilder().setCustomId(`owner:msg_preset:${key}`).setPlaceholder('Pick a preset…')

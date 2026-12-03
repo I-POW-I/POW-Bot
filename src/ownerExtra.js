@@ -8,6 +8,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, AttachmentBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const { monitorEventLoopDelay } = require('perf_hooks');
 const globalConfig = require('./globalConfig');
+const logLib = require('./logs');
 const { getGuildConfig, deleteGuildConfig } = require('./guildConfig');
 const { selectAll, selectOne } = require('./database');
 const { log } = require('./logger');
@@ -42,6 +43,7 @@ async function serverTools(guild, note) {
     .setDescription(note || 'What this server has set up, and the owner-only controls for it.')
     .addFields(
       { name: 'Look', value: look ? `**Forced:** ${LOOK_TEXT[look]}` : `Server's own choice (${LOOK_TEXT[require('./ui/style').settings(guild.id).all || 'auto']})`, inline: true },
+      { name: 'Log settings', value: logLib.locked(guild.id) ? (cfg.logLocks?.all ? '🔒 Locked for every server' : '🔒 Locked for this server') : 'Open: staff can change them', inline: true },
       { name: 'Locked off here', value: locks.length ? locks.map(k => FEATURES.find(f => f[0] === k)?.[1] || k).join('\n') : 'Nothing', inline: true },
       { name: 'Settings size', value: `${sizeKb} KB`, inline: true },
       { name: 'Logs', value: logs.join('\n') || 'No log channels set', inline: false },
@@ -55,6 +57,8 @@ async function serverTools(guild, note) {
     row(lockMenu),
     row(btn(`owner:x_look:${guild.id}`, `Look: ${look ? { auto: 'Smart', card: 'Cards', embed: 'Embeds' }[look] : 'server choice'}`, ButtonStyle.Primary),
       btn(`owner:x_export:${guild.id}`, 'Export data'), btn(`owner:x_erase:${guild.id}`, 'Erase data…', ButtonStyle.Danger), btn('owner:to:servers', 'Back to servers')),
+    row(btn(`owner:x_loglock:${guild.id}`, cfg.logLocks?.guilds?.[guild.id] ? 'Unlock log settings here' : 'Lock log settings here', cfg.logLocks?.guilds?.[guild.id] ? ButtonStyle.Success : ButtonStyle.Secondary),
+      btn(`owner:x_loglockall:${guild.id}`, cfg.logLocks?.all ? 'Unlock log settings everywhere' : 'Lock log settings everywhere', cfg.logLocks?.all ? ButtonStyle.Success : ButtonStyle.Secondary)),
   ] };
 }
 
@@ -230,7 +234,7 @@ async function handle(interaction, client) {
   const parts = interaction.customId.split(':'), action = parts[1], gid = parts[2];
   const by = interaction.user;
   const guild = gid ? (client || interaction.client).guilds.cache.get(gid) : null;
-  const needsGuild = ['x_srv', 'x_lock', 'x_look', 'x_export', 'x_erase', 'x_erase_yes'].includes(action);
+  const needsGuild = ['x_srv', 'x_lock', 'x_look', 'x_export', 'x_erase', 'x_erase_yes', 'x_loglock', 'x_loglockall'].includes(action);
   if (needsGuild && !guild) { await interaction.reply({ content: 'I am not in that server any more.', flags: ephemeral }); return true; }
 
   switch (action) {
@@ -275,6 +279,18 @@ async function handle(interaction, client) {
       globalConfig.update(s => { s.serverLocks = s.serverLocks || {}; if (chosen.length) s.serverLocks[guild.id] = chosen; else delete s.serverLocks[guild.id]; });
       audit({ action: 'Owner: server locks', actor: by, details: `${guild.name}: ${chosen.join(', ') || 'none'}` });
       await interaction.update(await serverTools(guild, chosen.length ? 'Saved. Those features are off for this server only.' : 'Nothing is locked for this server.')); return true;
+    }
+    case 'x_loglock': {
+      const now = !globalConfig.get().logLocks?.guilds?.[guild.id];
+      globalConfig.update(s => { s.logLocks = s.logLocks || { all: false, guilds: {} }; s.logLocks.guilds = s.logLocks.guilds || {}; if (now) s.logLocks.guilds[guild.id] = true; else delete s.logLocks.guilds[guild.id]; });
+      audit({ action: 'Owner: log settings lock', actor: by, details: `${guild.name}: ${now ? 'locked' : 'unlocked'}` });
+      await interaction.update(await serverTools(guild, now ? 'The log settings are locked for this server. Its staff can look but not change them. Logging carries on as set.' : 'The log settings are open to this server\'s staff again.')); return true;
+    }
+    case 'x_loglockall': {
+      const now = !globalConfig.get().logLocks?.all;
+      globalConfig.update(s => { s.logLocks = s.logLocks || { all: false, guilds: {} }; s.logLocks.all = now; });
+      audit({ action: 'Owner: log settings lock, every server', actor: by, details: now ? 'locked' : 'unlocked' });
+      await interaction.update(await serverTools(guild, now ? 'The log settings are locked for every server.' : 'The log settings are no longer locked everywhere. Servers locked one by one stay locked.')); return true;
     }
     case 'x_export': {
       await interaction.deferReply({ flags: ephemeral });

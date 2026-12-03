@@ -1,7 +1,7 @@
 const { Events, EmbedBuilder, AuditLogEvent } = require('discord.js');
 const { log }           = require('../src/logger');
 
-const { groupOf, enabled, serverRoute } = require('../src/logs');
+const { groupOf, enabled, dest, includesOwn } = require('../src/logs');
 const fmt = require('../src/auditFormat');
 
 const LABELS = {
@@ -80,10 +80,11 @@ module.exports = {
     await require('../src/antinuke').onEntry(entry, guild).catch(err => log('WARN', 'Anti-nuke check failed', { guild: guild.name, err }));
     const group = groupOf(entry.action);
     if (!group || !enabled(guild.id, group)) return;
+    if (entry.executorId === guild.client.user.id && !includesOwn(guild.id)) return;   // the bot renaming its own stat channels or making temporary voice channels would fill the log
     if (entry.action === AuditLogEvent.MemberUpdate) {   // only nickname changes: timeouts are cases, and other member changes are not logged
       if (!entry.changes?.some(c => c.key === 'nick')) return;
     }
-    const channelId = serverRoute(guild.id, group);
+    const channelId = dest(guild, group, { userId: entry.executorId, user: entry.executor });
     if (!channelId) return;
     try {
       const logChannel = await guild.channels.fetch(channelId);

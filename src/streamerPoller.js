@@ -40,8 +40,8 @@ function noteRefresh() {
 
 const NAMES   = { kick: 'Kick',   twitch: 'Twitch', youtube: 'YouTube' };
 const ICONS   = {
-  kick:    'https://kick.com/favicon.ico',
-  twitch:  'https://static.twitchcdn.net/assets/favicon-32-e29e246c157142c1.png',
+  kick:    'https://www.google.com/s2/favicons?domain=kick.com&sz=64',
+  twitch:  'https://www.google.com/s2/favicons?domain=twitch.tv&sz=64',
   youtube: 'https://www.youtube.com/favicon.ico',
 };
 

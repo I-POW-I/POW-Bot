@@ -44,19 +44,33 @@ async function add(guild, stat, existingChannel = null, template = null) {
 }
 const remove = (guildId, channelId) => save(guildId, list(guildId).filter(r => r.id !== channelId));
 
-/** Rename one channel if its text changed and 10 minutes passed. Returns true when it renamed. */
+// Discord lets a channel be renamed twice every 10 minutes. Past that, the request is held in a queue for minutes, which used to
+// freeze the /setup page. We count our own renames and leave the rest for the next check (every 5 minutes).
+const renames = new Map();   // channelId → [timestamps]
+const recent = (id, now) => { const l = (renames.get(id) || []).filter(t => now - t < EVERY_MS); renames.set(id, l); return l; };
+const canRename = (id, now = Date.now()) => recent(id, now).length < 2;
+
+/** Rename one channel if its text changed and 10 minutes passed.
+ *  Returns 'renamed', 'same' (already right or not due yet), 'waiting' (Discord's limit, tried again by itself), 'gone' (the channel was deleted, so it is dropped from the list) or 'failed'. */
 async function refresh(guild, row, force = false, now = Date.now()) {
-  const ch = guild.channels.cache.get(row.id); if (!ch) return false;
-  const want = nameFor(row, guild); if (ch.name === want || (!force && now - (row.at || 0) < EVERY_MS)) return false;
-  try { await ch.setName(want, 'Stat channel'); row.at = now; save(guild.id, list(guild.id).map(r => r.id === row.id ? { ...r, at: now } : r)); return true; }
-  catch (err) { log('WARN', 'Stat channel rename failed', { guild: guild.name, err }); return false; }
+  const ch = guild.channels.cache.get(row.id); if (!ch) return 'failed';
+  const want = nameFor(row, guild); if (ch.name === want || (!force && now - (row.at || 0) < EVERY_MS)) return 'same';
+  if (!canRename(row.id, now)) return 'waiting';
+  recent(row.id, now).push(now);
+  try {
+    await Promise.race([ch.setName(want, 'Stat channel'), new Promise((_, no) => setTimeout(() => no(new Error('Discord took too long to answer')), 8000))]);
+    row.at = now; save(guild.id, list(guild.id).map(r => r.id === row.id ? { ...r, at: now } : r)); return 'renamed';
+  } catch (err) {
+    if (err?.code === 10003) { remove(guild.id, row.id); log('INFO', 'Stat channel was deleted in Discord, dropped from the list', { guild: guild.name }); return 'gone'; }
+    log('WARN', 'Stat channel rename failed', { guild: guild.name, err }); return 'failed';
+  }
 }
 async function tick(client, now = Date.now()) {
   let n = 0;
-  for (const guild of client.guilds.cache.values()) { if (!require('./features').on('statChannels', guild.id)) continue; for (const row of list(guild.id)) { if (!guild.channels.cache.has(row.id)) { remove(guild.id, row.id); continue; } if (await refresh(guild, { ...row }, false, now)) n++; } }
+  for (const guild of client.guilds.cache.values()) { if (!require('./features').on('statChannels', guild.id)) continue; for (const row of list(guild.id)) { if (!guild.channels.cache.has(row.id)) { remove(guild.id, row.id); continue; } if ((await refresh(guild, { ...row }, false, now)) === 'renamed') n++; } }
   return n;
 }
 let timer = null;
 const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 5 * 60_000); timer.unref?.(); };
 
-module.exports = { MAX, EVERY_MS, STATS, STYLES, templateOf, list, add, remove, nameFor, refresh, tick, start };
+module.exports = { canRename, MAX, EVERY_MS, STATS, STYLES, templateOf, list, add, remove, nameFor, refresh, tick, start };

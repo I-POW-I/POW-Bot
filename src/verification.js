@@ -146,8 +146,8 @@ function ageText(days) {
 
 // ── Staff / owner logging ─────────────────────────────────────────────────────
 
-async function postStaffLog(guild, payload) {
-  const channelId = getLogChannel(guild.id, 'verify');
+async function postStaffLog(guild, payload, kind = null) {
+  const channelId = kind ? require('./logs').dest(guild, kind) : getLogChannel(guild.id, 'verify');
   if (!channelId) return null;
   try {
     const channel = guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId);
@@ -341,7 +341,7 @@ async function complete({ guild, member, method, attempts = 0, startedAt = Date.
       { name: `⚠️ Risk: ${a.level}`, value: a.flags.length ? a.flags.map(f => `• ${f}`).join('\n') : 'No risk flags', inline: false },
     )
     .setFooter({ text: `${guild.name} · Verification log` });
-  await postStaffLog(guild, { embeds: [embed] });
+  await postStaffLog(guild, { embeds: [embed] }, 'verifyPass');
   ownerFeed(`Member verified — ${guild.name}`, [
     { name: 'User', value: member.user.tag }, { name: 'Method', value: method }, { name: 'Account age', value: ageText(a.ageDays) }, { name: 'Risk', value: a.level },
   ]);
@@ -364,7 +364,7 @@ async function checkRaid(guild, s) {
   raidAlerted.set(guild.id, now);
   await memberLog.record(guild.id, '0', 'raid', { joins: recent.length });
   log('WARN', 'Possible raid: many joins in one minute', { guild: guild.name, joins: recent.length });
-  await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRaid', guild.id, { count: recent.length, limit: s.raidThreshold })] });
+  await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRaid', guild.id, { count: recent.length, limit: s.raidThreshold })] }, 'verifyRaid');
   ownerFeed(`Possible raid — ${guild.name}`, [{ name: 'Joins in 60s', value: String(recent.length) }], 'WARN');
 }
 
@@ -386,7 +386,7 @@ async function onMemberJoin(member) {
 
   const payload = { embeds: [buildJoinLog(member, a, prior, s)] };
   if (isConfigured(s) && !user.bot) payload.components = [staffButtons(guild.id, user.id)];
-  const sent = await postStaffLog(guild, payload);
+  const sent = await postStaffLog(guild, payload, 'verifyJoin');
   if (payload.components) trackLog(guild.id, user.id, sent);
 
   if (a.level === 'High' && !user.bot) {
@@ -441,7 +441,7 @@ async function handleStart(interaction, client, guildId) {
       const sent = await postStaffLog(guild, {
         embeds: [messages.embedOf('staff.verifyAge', guild.id, { user: `${member}`, age: ageText(a.ageDays), days: s.minAgeDays }).setThumbnail(member.user.displayAvatarURL())],
         components: [staffButtons(guild.id, member.id)],
-      });
+      }, 'verifyFail');
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.tooNew', guild.id, { server: guild.name, days: `${s.minAgeDays} ${s.minAgeDays === 1 ? 'day' : 'days'}` }));
     }
@@ -494,7 +494,7 @@ async function handleModal(interaction, client, guildId, nonce) {
       lockouts.set(key, Date.now() + LOCKOUT_MS);
       await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
-      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], components: [staffButtons(guild.id, member.id)] });
+      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], components: [staffButtons(guild.id, member.id)] }, 'verifyFail');
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
     }
@@ -615,7 +615,7 @@ async function sweep(client) {
       await memberLog.record(guild.id, member.id, 'kicked_unverified', { minutes: s.kickMinutes });
       log('INFO', 'Unverified member removed', { guild: guild.name, user: member.user.tag, after: `${s.kickMinutes} min` });
       await closeLogs(guild, member.id, 'Removed: did not verify in time');
-      await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRemoved', guild.id, { user: member.user.tag, id: member.id, minutes: s.kickMinutes })] });
+      await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRemoved', guild.id, { user: member.user.tag, id: member.id, minutes: s.kickMinutes })] }, 'verifyFail');
     }
   }
 }
