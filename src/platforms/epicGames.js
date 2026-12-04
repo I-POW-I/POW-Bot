@@ -21,7 +21,8 @@ async function getFreeGames() {
       const title       = game.title;
       const description = game.description || null;
       const publisher   = game.seller?.name || null;
-      const origPrice   = game.price?.totalPrice?.fmtPrice?.originalPrice || null;
+      const rawPrice    = game.price?.totalPrice?.fmtPrice?.originalPrice || null;
+      const origPrice   = rawPrice && !/^\D*0([.,]0+)?\D*$/.test(String(rawPrice).trim()) ? rawPrice : null;   // "0" is Epic's placeholder for a mystery game, not a price
       const tags        = (game.tags || [])
         .filter(t => t.groupName === 'feature' || t.groupName === 'genre')
         .slice(0, 4).map(t => t.name?.toUpperCase()).filter(Boolean);

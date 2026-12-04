@@ -32,15 +32,11 @@ const humans = (ch) => ch.members.filter(m => !m.user.bot).size;
 
 // ── Who may do what ───────────────────────────────────────────────────────────
 
-const isAdmin = (member) => member.permissions.has(PermissionFlagsBits.ManageGuild);
-function canControl(guild, member) {
-  const roleId = getBotControlRoleId(guild.id);
-  return roleId ? member.roles.cache.has(roleId) : guild.ownerId === member.user.id;
-}
-const deniedControl = (guild) => {
-  const roleId = getBotControlRoleId(guild.id);
-  return roleId ? `You need the <@&${roleId}> role.` : 'Only the server owner can use this.';
-};
+// Join, Move and Leave all follow the same rule now: Manage Server, or a role chosen in /setup > Bot managers (see src/access.js)
+const access = require('./featureAccess');
+const isAdmin = (member) => access.can(member, 'voice');
+const canControl = (guild, member) => access.can(member, 'voice', member.permissions, guild.id);
+const deniedControl = (guild) => access.why(guild.id, 'voice');
 
 // ── Voice actions ─────────────────────────────────────────────────────────────
 
@@ -157,12 +153,12 @@ async function button(interaction, client) {
 
   switch (name) {
     case 'bot_join': {
-      if (!isAdmin(member)) return say(interaction, 'You need **Manage Server** to use this.');
+      if (!isAdmin(member)) return say(interaction, deniedControl(guild));
       if (connected(guild.id)) return interaction.reply({ ...moveScreen(guild), flags: EPHEMERAL });
       return interaction.reply({ ...joinScreen(guild, member), flags: EPHEMERAL });
     }
     case 'bot_join_here': {
-      if (!isAdmin(member)) return say(interaction, 'You need **Manage Server** to use this.');
+      if (!isAdmin(member)) return say(interaction, deniedControl(guild));
       const channel = guild.channels.cache.get(arg);
       if (!channel?.isVoiceBased()) return interaction.update(done('Join', 'That channel no longer exists.', RED));
       const r = connect(guild, channel, member, client);
@@ -170,12 +166,12 @@ async function button(interaction, client) {
       return refreshPanel(client);
     }
     case 'bot_move': {
-      if (!isAdmin(member) && !canControl(guild, member)) return say(interaction, 'You need **Manage Server** to use this.');
+      if (!isAdmin(member) && !canControl(guild, member)) return say(interaction, deniedControl(guild));
       if (!connected(guild.id)) return say(interaction, 'I am not in a voice channel. Use **Join** first.');
       return interaction.reply({ ...moveScreen(guild), flags: EPHEMERAL });
     }
     case 'bot_move_ok': {
-      if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', 'You need **Manage Server** to use this.', RED));
+      if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', deniedControl(guild), RED));
       const target = guild.channels.cache.get(arg);
       if (!target?.isVoiceBased()) return interaction.update(done('Move', 'That channel no longer exists.', RED));
       disconnect(guild, { forget: false });
@@ -236,7 +232,7 @@ async function menu(interaction, client) {
     return say(interaction, 'That option is not available.');
   }
   if (id === 'bot_join_pick' || id === 'bot_join_channel') {
-    if (!isAdmin(member)) return interaction.update(done('Join', 'You need **Manage Server** to use this.', RED));
+    if (!isAdmin(member)) return interaction.update(done('Join', deniedControl(guild), RED));
     const channel = guild.channels.cache.get(id === 'bot_join_pick' ? interaction.values[0] : interaction.channels?.first()?.id);
     if (!channel?.isVoiceBased()) return interaction.update(done('Join', 'That is not a voice channel.', RED));
     const r = connect(guild, channel, member, client);
@@ -244,7 +240,7 @@ async function menu(interaction, client) {
     return refreshPanel(client);
   }
   if (id === 'bot_move_pick') {
-    if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', 'You need **Manage Server** to use this.', RED));
+    if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', deniedControl(guild), RED));
     const target = guild.channels.cache.get(interaction.values[0]);
     if (!target?.isVoiceBased()) return interaction.update(done('Move', 'That channel no longer exists.', RED));
     return interaction.update(moveConfirm(guild, target));

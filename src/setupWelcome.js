@@ -158,7 +158,7 @@ const dmModal = (guild) => new ModalBuilder().setCustomId('setup:welcome:dmtm').
     .setMaxLength(cards.LIMITS.dm).setPlaceholder(cards.DM_DEFAULT).setValue(String(getGuildConfig(guild.id).welcomeDmText || '').slice(0, cards.LIMITS.dm))));
 
 const backModal = (guild) => new ModalBuilder().setCustomId('setup:welcome:bkm').setTitle('Welcome back text').addComponents(
-  new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('text').setLabel('Text for returning members (blank = same as new)').setStyle(TextInputStyle.Paragraph).setRequired(false)
+  new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('text').setLabel('Returning members text (blank = same)').setStyle(TextInputStyle.Paragraph).setRequired(false)
     .setMaxLength(cards.LIMITS.embedText).setPlaceholder('Welcome back, {mention}! Good to see you again.').setValue(String(getGuildConfig(guild.id).welcomeBackText || '').slice(0, cards.LIMITS.embedText))));
 
 const VIEWS = { welcome: (guild, user, note) => viewMain(guild, user, note) };
@@ -241,10 +241,11 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'roles') {
     await interaction.deferUpdate();
     const picked = [...interaction.roles.values()];
-    const bad = picked.filter(r => r.managed || r.id === guild.id || !r.editable);
+    const guard = require('./roleGuard');
+    const bad = picked.filter(r => guard.refusal(guild, r));
     patch({ welcomeRoleIds: picked.filter(r => !bad.includes(r)).map(r => r.id) });
     done('roles for new members', picked.filter(r => !bad.includes(r)).map(r => r.name).join(', ') || 'none');
-    return extras(bad.length ? noteBad(`I can't give ${bad.map(r => r.name).join(', ')}: it is a bot role, @everyone, or above my role. The others were saved.`) : noteGood('Saved.'));
+    return extras(bad.length ? noteBad(`${bad.map(r => guard.refusal(guild, r)).join(' ')} The others were saved.`) : noteGood('Saved.'));
   }
   if (action === 'dm') { await interaction.deferUpdate(); const now = !!getGuildConfig(guild.id).welcomeDm; patch({ welcomeDm: !now }); done('welcome message', !now ? 'on' : 'off'); return extras(); }
   if (action === 'dmt') return interaction.showModal(dmModal(guild)), true;

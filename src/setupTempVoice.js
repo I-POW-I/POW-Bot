@@ -42,6 +42,8 @@ async function handle(interaction, { guild, by, action }) {
   if (action === 'hub') {
     const channel = interaction.channels.first();
     if (!channel) return show(noteBad('I could not find that channel.'));
+    const lacking = kit.missingIn(channel, guild, ['ViewChannel', 'Connect', 'ManageChannels', 'MoveMembers']);
+    if (lacking.length) return show(noteBad(`I can't run rooms from ${channel}: missing **${lacking.join(', ')}** there.`));
     s.hubId = channel.id; tv.save(guild.id, s); done('Join to create hub', `→ ${channel.name}`);
     return show(noteGood(`${channel} is the hub. Anyone who joins it gets their own room.`));
   }

@@ -32,7 +32,7 @@ async function report(guild, now = Date.now()) {
   const problems = require('./botPermissions').missingServerWide(guild).map(p => `The bot is missing **${p}**.`);
   const c = getGuildConfig(guild.id);
   for (const [type, chId] of Object.entries(c.logChannels || {})) if (chId && !guild.channels.cache.has(chId)) problems.push(`The ${type} log points at a channel that no longer exists.`);
-  const noLogs = logs.LOG_TYPES.filter(t => !c.logChannels?.[t.key]).map(t => t.label);
+  const noLogs = logs.LOG_TYPES.filter(t => !c.logChannels?.[t.key] && !(t.key === 'protect' && c.logChannels?.modlog)).map(t => t.label);   // Bot protection uses the Moderation log until it has its own
   const cases = await database.selectAll('SELECT mod_tag, mod_id, COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND created_at >= ? GROUP BY mod_tag, mod_id ORDER BY n DESC', [id, since]);
   return { total: members.length, humans: humans.length, bots: members.length - humans.length, inactive: inactive.length, inactiveDays: 30, chatCounted: chatActive.size > 0,
     unusedRoles: unusedRoles.map(r => r.name), powerful: powerful.map(x => ({ name: x.role.name, members: x.role.members.size, powers: x.powers })), problems, noLogs, staff: cases.map(r => ({ tag: r.mod_tag, n: Number(r.n) })) };

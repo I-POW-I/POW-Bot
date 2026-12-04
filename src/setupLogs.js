@@ -49,7 +49,8 @@ function viewMain(guild, user, note) {
     const kinds = (logs.EVENTS[t.key] || []).filter(e => e.key !== 'botOwn');
     const on = kinds.filter(e => logs.enabled(guild.id, e.key)).length;
     const count = kinds.length ? ` · ${on} of ${kinds.length} kinds on` : '';
-    return { name: t.label, value: `${own ? chan(own) : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
+    const fallback = !own && t.key === 'protect' && getLogChannel(guild.id, 'modlog');   // Bot protection entries go to the Moderation log until it has a channel of its own
+    return { name: t.label, value: `${own ? chan(own) : fallback ? `*no channel of its own: goes to the Moderation log* ${chan(fallback)}` : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
   });
   return {
     embeds: [frame('Logs', [lockNote(guild, user), note, 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under **More options**.'].filter(Boolean).join('\n\n'), fields)],
@@ -76,14 +77,18 @@ function viewMore(guild, user, note) {
     { name: 'Create log channels', value: 'Make a private Logs category with one channel per log.' },
     { name: 'Log audit', value: 'A list of every gap: logs with no channel and kinds that are switched off.' },
   ];
-  const modlog = getLogChannel(guild.id, 'modlog');
-  const where = (own, fallback) => own ? `${chan(own)} *(its own channel)*` : fallback ? `${chan(fallback)} *(Moderation actions log)*` : '*nowhere yet*';
+  const where = (kind, own) => {
+    if (!logs.enabled(guild.id, kind)) return '*switched off in Bot protection*';
+    if (own) return `${chan(own)} *(its own channel)*`;
+    const fallback = logs.channelOf(guild.id, kind);
+    return fallback ? `${chan(fallback)} *(${getLogChannel(guild.id, 'protect') ? 'Bot protection' : 'Moderation actions'} log)*` : '*nowhere yet*';
+  };
   const am = require('./automod').settings(guild.id), rd = require('./raid').settings(guild.id), cp = require('./checkpoint').settings(guild.id);
   fields.push({ name: 'Also writes to a log', value: [
-    `AutoMod: ${am.enabled ? where(am.logChannelId, modlog) : 'off'}`,
-    `Raid protection: ${rd.enabled ? where(rd.alertChannelId, modlog) : 'off'}`,
-    `Security Check Point: ${cp.enabled ? where(cp.logChannelId, modlog) : 'off'}`,
-  ].join('\n') + '\n-# These use the Moderation actions log unless you give them their own channel on their own setup page.' });
+    `Message filters: ${am.enabled ? where('botAutomod', am.logChannelId) : 'off'}`,
+    `Raid protection: ${rd.enabled ? where('botRaid', rd.alertChannelId) : 'off'}`,
+    `Security Check Point: ${cp.enabled ? where('botTrap', cp.logChannelId) : 'off'}`,
+  ].join('\n') + '\n-# These are kinds in the Bot protection log. Each can be switched off there. They use that log (or the Moderation actions log) unless you give them their own channel on their own setup page.' });
   return {
     embeds: [frame('Logs: more options', [lockNote(guild, user), note].filter(Boolean).join('\n\n') || null, fields)],
     components: [
@@ -121,7 +126,8 @@ function viewType(guild, user, type, note) {
     lines.push(own ? 'Every change is logged with **who made it**.' : 'Choose a channel to start logging server changes.');
     if (own && !guild.members.me.permissions.has('ViewAuditLog')) lines.push('⚠️ I need the **View Audit Log** permission to see these changes.');
   }
-  const fields = [{ name: 'Channel', value: chan(own), inline: true }];
+  const fields = [{ name: 'Channel', value: own ? chan(own) : type === 'protect' && getLogChannel(guild.id, 'modlog') ? `*none of its own: ${chan(getLogChannel(guild.id, 'modlog'))} (Moderation log)*` : chan(own), inline: true }];
+  if (type === 'protect') lines.push('Where the Do not post channel, message filters or raid protection have their own log channel in `/setup`, that one is used. Anything else goes here.');
   if (events.length) {
     const full = events.map(e => `${logs.enabled(guild.id, e.key) ? '✅' : '⬜'} **${e.label}**: ${e.desc}`).join('\n');
     fields.push({ name: 'Kinds of event (tick the ones to record in the menu below)', value: full.length <= 1020 ? full : events.map(e => `${logs.enabled(guild.id, e.key) ? '✅' : '⬜'} ${e.label}`).join('\n').slice(0, 1020) });
@@ -243,7 +249,7 @@ const makeGet = (guild, user) => {
   if (makeState.size > 200) makeState.delete(makeState.keys().next().value);
   return makeState.get(k);
 };
-const CHANNEL_NAMES = { voice: 'voice-log', messages: 'message-log', members: 'member-log', verify: 'verification-log', server: 'server-log', modlog: 'mod-log', commands: 'command-log' };
+const CHANNEL_NAMES = { voice: 'voice-log', messages: 'message-log', members: 'member-log', verify: 'verification-log', server: 'server-log', modlog: 'mod-log', commands: 'command-log', protect: 'protection-log' };
 
 function viewMake(guild, user, note) {
   const st = makeGet(guild, user);

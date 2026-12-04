@@ -159,7 +159,7 @@ const strikeLog = new Map();   // guild:user -> [timestamps]
 const busy = new Set();
 
 async function logTo(guild, s, embed) {
-  const id = s.logChannelId || getLogChannel(guild.id, 'modlog');
+  const id = require('./logs').dest(guild, 'botAutomod', { override: s.logChannelId });   // a kind in Logs > Bot protection: switched off there, nothing is written
   const channel = id ? guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null) : null;
   if (channel?.isTextBased()) await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }).catch(err => log('WARN', 'AutoMod: could not write the log', { guild: guild.name, err }));
 }
@@ -242,7 +242,7 @@ const NATIVE = {
 };
 
 function nativeRule(kind, guild, s) {
-  const alert = s.logChannelId || getLogChannel(guild.id, 'modlog');
+  const alert = s.logChannelId || require('./logs').channelOf(guild.id, 'botAutomod');   // Discord writes this one itself, so the on/off switch cannot stop it
   const actions = [{ type: Do.BlockMessage, metadata: { customMessage: 'This message was blocked by the server\'s AutoMod.' } }];
   if (alert) actions.push({ type: Do.SendAlertMessage, metadata: { channel: alert } });
   const base = { name: NATIVE[kind].name, eventType: Event.MessageSend, actions, enabled: true, exemptRoles: s.exemptRoleIds.slice(0, 20), exemptChannels: s.exemptChannelIds.slice(0, 50), reason: 'POW-Bot: AutoMod setup' };

@@ -86,7 +86,7 @@ async function handle(interaction, client) {
         // a reply that reached Discord after its 3 seconds ran out is a slow answer, not a fault in the command
         if (err?.code === 10062) log('WARN', `/${interaction.commandName} was too slow to answer`, { guild: interaction.guild?.name || 'DM', user: interaction.user.tag, tag: 'COMMAND' });
         else log('ERROR', `Error in /${interaction.commandName}`, { guild: interaction.guild?.name || 'DM', user: interaction.user.tag, err });
-        await replyFailure(interaction);
+        await replyFailure(interaction, err);
       }
       return;
     }
@@ -159,9 +159,11 @@ async function handle(interaction, client) {
 const EXPIRED_CODES = new Set([10062, 40060]);   // Unknown interaction · already acknowledged
 
 /** Tell the user something went wrong without ever throwing from here. */
-async function replyFailure(interaction) {
+async function replyFailure(interaction, err) {
   try {
-    const reply = { content: 'Something went wrong. The bot owner has been notified.', flags: [MessageFlags.Ephemeral] };
+    // a permission or missing-channel problem gets a plain "what and how to fix"; anything else stays general
+    const known = require('../src/serverProblems').explain(err);
+    const reply = { content: known || 'Something went wrong. The bot owner has been notified.', flags: [MessageFlags.Ephemeral] };
     if (interaction.replied || interaction.deferred) await interaction.followUp(reply);
     else await interaction.reply(reply);
   } catch { /* the interaction may have expired — nothing more we can do */ }
@@ -217,6 +219,16 @@ module.exports = {
   async execute(interaction, client) {
     if (!(await passesGlobalGates(interaction))) return;
 
+    // buttons, menus and forms pressed faster than a person could: slow down (the bot owner and bot admins are never limited)
+    if (!interaction.isChatInputCommand?.() && !interaction.isAutocomplete?.() && !require('../src/permissions').isBotAdmin(interaction.user.id)) {
+      const flood = require('../src/floodGuard').check(interaction.user.id);
+      if (flood !== 'ok') {
+        if (flood === 'notice') await interaction.reply({ content: 'Slow down a little, you are pressing buttons too fast. Try again in a few seconds.', flags: [MessageFlags.Ephemeral] }).catch(() => {});
+        else if (!interaction.replied && !interaction.deferred) await (interaction.deferUpdate?.() || Promise.resolve()).catch(() => {});
+        return;
+      }
+    }
+
     const label = describeInteraction(interaction);
     if (interaction.isChatInputCommand()) { diagnostics.bump('commands'); require('../src/usageStats').record('commands', interaction.commandName, { guild: interaction.guildId, feature: require('../src/features').forCommand(interaction.commandName) }); diagnostics.addBreadcrumb('command', `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
     else if (interaction.isButton())      { diagnostics.bump('buttons'); require('../src/usageStats').record('buttons', areaOf(interaction.customId), { guild: interaction.guildId, feature: require('../src/features').forArea(interaction.customId) });  diagnostics.addBreadcrumb('button',  `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
@@ -235,7 +247,7 @@ module.exports = {
           return;
         }
         log('ERROR', `Unhandled error in ${label}`, { guild: interaction.guild?.name || 'DM', user: interaction.user?.tag, err });
-        await replyFailure(interaction);
+        await replyFailure(interaction, err);
       }
     });
   },

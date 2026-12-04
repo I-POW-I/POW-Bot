@@ -86,7 +86,7 @@ async function handle(interaction, { guild, by, page, action }) {
   if (action === 'now') { await interaction.deferUpdate(); const ch = await guild.channels.fetch(s.channelId).catch(() => null); if (ch) await ch.send({ embeds: [health.digestEmbed(guild, await health.digest(guild))] }).catch(() => {}); return view(noteGood('Sent.')); }
   await interaction.deferUpdate();
   const { setGuildConfig } = require('./guildConfig');
-  if (action === 'chn') { const c = interaction.channels.first(); setGuildConfig(guild.id, { digestChannelId: c.id, digestOn: true }); }
+  if (action === 'chn') { const c = interaction.channels.first(), missing = kit.missingIn(c, guild); if (missing.length) return view(noteBad(`I can't post in ${c}: missing **${missing.join(', ')}**.`)); setGuildConfig(guild.id, { digestChannelId: c.id, digestOn: true }); }
   else if (action === 'day') setGuildConfig(guild.id, { digestDay: Number(interaction.values[0]) });
   else if (action === 'hour') setGuildConfig(guild.id, { digestHour: Number(interaction.values[0]) });
   else if (action === 'tg') setGuildConfig(guild.id, { digestOn: !s.on });

@@ -46,7 +46,7 @@ function viewRaid(guild, user, note) {
       { name: 'Detection', value: s.enabled ? `🟢 ${s.joins} joins in ${s.seconds}s` : '⚪ Off', inline: true },
       { name: 'Account age gate', value: s.gateEnabled ? `🟢 under ${plural(s.gateDays, 'day')}: ${raid.ACTIONS[s.gateAction].label.toLowerCase()}` : '⚪ Off', inline: true },
       { name: 'When a raid is detected', value: s.response === 'mode' ? `Start raid mode: ${raid.describeMode(s)}` : 'Alert staff only', inline: false },
-      { name: 'Alerts go to', value: `${s.alertChannelId ? chan(s.alertChannelId) : '*your Moderation log*'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`, inline: false },
+      { name: 'Alerts go to', value: `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`, inline: false },
       { name: 'So far', value: `${plural(s.raids, 'raid')} handled · ${plural(s.caught, 'member')} actioned`, inline: false },
     );
   if (problems.length) embed.addFields({ name: 'Needs attention', value: problems.map(p => `• ${p}`).join('\n').slice(0, 1000) });
@@ -78,7 +78,7 @@ function viewRaidMore(guild, user, note) {
   return {
     embeds: [embed],
     components: [
-      channelSelect('setup:raid:alerts', 'Where should raid alerts go? (default: Moderation log)', s.alertChannelId),
+      channelSelect('setup:raid:alerts', 'Where should raid alerts go? (default: Bot protection log)', s.alertChannelId),
       row(pingRole),
       select('setup:raid:length', 'How long does raid mode last?', Object.entries(raid.MODE_LENGTHS).map(([value, label]) => ({ label, value, default: String(s.modeMinutes) === value }))),
       select('setup:raid:gateaction', 'What happens to accounts that are too new?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.gateAction === value }))),
@@ -174,7 +174,7 @@ function viewAutomod(guild, user, note) {
     .addFields(
       { name: 'Status', value: s.enabled ? '🟢 On' : '⚪ Off', inline: true },
       { name: 'Messages dealt with', value: String(s.caught), inline: true },
-      { name: 'Logged in', value: s.logChannelId ? chan(s.logChannelId) : '*your Moderation log*', inline: true },
+      { name: 'Logged in', value: `${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botAutomod') ? '' : ' · **switched off** in Logs'}`, inline: true },
       { name: 'Filters', value: Object.entries(automod.FILTERS).map(([k, f]) => `${s.filters[k].on ? '🟢' : '⚪'} ${f.emoji} **${f.label}**: ${automod.filterSummary(s.filters[k], k)}`).join('\n') },
       { name: 'Strikes', value: s.strikes ? `${s.strikes} strikes in ${plural(s.strikeMinutes, 'minute')} means a timeout of ${automod.TIMEOUTS[s.strikeTimeout]}` : 'Off', inline: false },
     );
@@ -223,7 +223,7 @@ function viewGeneral(guild, note) {
   const exemptRoles = new RoleSelectMenuBuilder().setCustomId('setup:automod:xroles').setPlaceholder('Roles AutoMod ignores (optional)').setMinValues(0).setMaxValues(10);
   if (roles.length) exemptRoles.setDefaultRoles(...roles);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('AutoMod · general').setDescription([note,
-    `**Log channel:** ${s.logChannelId ? chan(s.logChannelId) : '*your Moderation log*'}. Every message removed is logged here with what was said.`,
+    `**Log channel:** ${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}. Every message removed is logged here with what was said.`,
     `**Ignored roles:** ${roles.length ? roles.map(role).join(' ') : '*none*'}`, `**Ignored channels:** ${chans.length ? chans.map(chan).join(' ') : '*none*'}`,
     `**Notice in the channel:** ${onOff(s.notice)}. A short message that disappears after 8 seconds, so everyone knows what the rule is.`,
     'The server owner and anyone with a staff permission are always ignored.'].join('\n'));

@@ -1,6 +1,9 @@
 const { Client, GatewayIntentBits, Partials, Options } = require('discord.js');
 
 const client = new Client({
+  // Nothing the bot writes pings anyone unless that message says exactly who may be pinged (a role ping, a winner, a welcome).
+  // So a member's text, a prize name or a custom message can never ping @everyone, @here or a role by accident.
+  allowedMentions: { parse: [], repliedUser: false },
   // Keep the caches small: the bot keeps its own copy of messages it needs (the database), so Discord.js does not have to
   // hold hundreds of messages per channel in memory. Members, channels and roles stay cached as before.
   makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, MessageManager: 30 }),   // presences stay cached (the default) so the stat channels can show how many people are online

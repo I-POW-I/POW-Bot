@@ -1,21 +1,7 @@
-const { Events, EmbedBuilder, AuditLogEvent } = require('discord.js');
+const { Events, EmbedBuilder } = require('discord.js');
 const { log }                    = require('../src/logger');
 const { getEventLogChannel } = require('../src/guildConfig');
 const { duration } = require('../src/duration');
-
-async function getKicker(guild, userId, windowMs = 5000) {
-  try {
-    const logs  = await guild.fetchAuditLogs({ type: AuditLogEvent.MemberKick, limit: 3 });
-    const entry = logs.entries.find(e =>
-      e.target?.id === userId && (Date.now() - e.createdTimestamp) < windowMs
-    );
-    if (!entry) return null;
-    return {
-      mention: `${entry.executor} — ${entry.executor.tag}`,
-      reason:  entry.reason || 'No reason provided',
-    };
-  } catch { return null; }
-}
 
 module.exports = {
   name: Events.GuildMemberRemove,
@@ -23,17 +9,22 @@ module.exports = {
 
   async execute(member) {
     const { guild } = member;
-    const kick      = await getKicker(guild, member.id);
-
-    // Keep the member history up to date (feeds /members and the verification log)
-    try { await require('../src/verification').onMemberLeave(member); }
-    catch (err) { log('WARN', 'Could not record member leave', { guild: guild.name, err }); }
+    const removals  = require('../src/removal');
+    const lookup    = removals.lookup(guild, member.id);   // starts now, answers in a second or two (the audit log is written a moment late)
 
     // ── 1. Leave post (see src/welcome.js) ────────────────────────────────────
     await require('../src/welcome').onLeave(member);
 
+    // Was it a kick or a ban, and by whom? (Also tells the verification card how they went.)
+    const removal = await lookup;
+    const kick = removal?.how ? removal : null;
+
+    // Keep the member history up to date (feeds /members and the verification log)
+    try { await require('../src/verification').onMemberLeave(member, removals.describe(removal, guild.client.user.id)); }
+    catch (err) { log('WARN', 'Could not record member leave', { guild: guild.name, err }); }
+
     // ── 2. Admin log embed ────────────────────────────────────────────────────
-    const logChannelId = require('../src/logs').dest(guild, kick ? 'memberKick' : 'memberLeave', { userId: member.id, member, user: member.user });
+    const logChannelId = require('../src/logs').dest(guild, kick ? ({ kicked: 'memberKick', banned: 'memberBan', softbanned: 'memberSoftban' })[kick.how] : 'memberLeave', { userId: member.id, member, user: member.user });
     if (!logChannelId) return;
 
     try {
@@ -52,7 +43,7 @@ module.exports = {
 
       const embed = new EmbedBuilder()
         .setColor(kick ? 0xFF7043 : 0xED4245)
-        .setTitle(kick ? '👢 Member kicked' : '👋 Member left')
+        .setTitle(!kick ? '👋 Member left' : kick.how === 'banned' ? '🔨 Member banned' : kick.how === 'softbanned' ? '🧹 Member softbanned' : '👢 Member kicked')
         .setAuthor({ name: user.tag, iconURL: user.displayAvatarURL({ dynamic: true }) })
         .setThumbnail(user.displayAvatarURL({ dynamic: true, size: 256 }))
         .addFields(
@@ -63,10 +54,13 @@ module.exports = {
         );
 
       if (kick) {
+        const botId = guild.client.user.id;
         embed.addFields(
-          { name: 'Kicked by', value: kick.mention, inline: true  },
-          { name: 'Reason',    value: kick.reason,  inline: false },
+          { name: `${kick.how[0].toUpperCase()}${kick.how.slice(1)} by`, value: kick.by ? (kick.by.id === botId ? 'POW-Bot' : `${kick.by} — ${kick.by.tag}`) : 'Unknown', inline: true },
+          { name: 'Reason', value: kick.reason || 'No reason given', inline: false },
         );
+      } else if (removal?.unknown) {
+        embed.setFooter({ text: 'The bot cannot see the audit log here, so it cannot tell if they left or were removed. Give it View Audit Log.' });
       }
 
       if (roles?.length > 0) {

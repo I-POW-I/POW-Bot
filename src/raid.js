@@ -79,7 +79,7 @@ async function actOn(member, action, reason, s) {
 // ── Alerts ────────────────────────────────────────────────────────────────────
 
 async function alertChannel(guild, s) {
-  const id = s.alertChannelId || getLogChannel(guild.id, 'modlog');
+  const id = require('./logs').dest(guild, 'botRaid', { override: s.alertChannelId });   // a kind in Logs > Bot protection: switched off there, no alert is written
   return id ? guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null) : null;
 }
 

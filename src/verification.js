@@ -201,6 +201,7 @@ async function changeRole(member, roleId, add, reason) {
   if (!role) return { ok: false, error: 'The role no longer exists — an admin needs to pick it again in /setup.' };
   if (!me?.permissions.has(PermissionFlagsBits.ManageRoles)) return { ok: false, error: 'I need the **Manage Roles** permission.' };
   if (!role.editable) return { ok: false, error: `I can't manage **${role.name}** — move my role above it in Server Settings → Roles.` };
+  if (add && require('./roleGuard').powerful(role).length) return { ok: false, error: `**${role.name}** has powerful permissions, so I will not give it out. Pick a role without them in /setup.` };
   try {
     if (add) await member.roles.add(role, reason); else await member.roles.remove(role, reason);
     return { ok: true, role };
@@ -394,10 +395,10 @@ async function onMemberJoin(member) {
   }
 }
 
-async function onMemberLeave(member) {
+async function onMemberLeave(member, status = 'Left the server') {
   const pending = isConfigured(settings(member.guild.id)) && !member.user?.bot && member.roles?.cache && !member.roles.cache.has(settings(member.guild.id).roleId);
   await memberLog.record(member.guild.id, member.id, 'leave', { unverified: !!pending, bot: !!member.user?.bot });
-  closeLogs(member.guild, member.id, 'Left the server').catch(() => {});
+  closeLogs(member.guild, member.id, status).catch(() => {});
 }
 
 // ── Interactions ──────────────────────────────────────────────────────────────

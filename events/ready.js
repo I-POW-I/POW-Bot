@@ -19,6 +19,9 @@ module.exports = {
     log('INFO', `Logged in as ${client.user.tag}`);
     log('INFO', `Serving ${client.guilds.cache.size} guild(s)`);
 
+    // Missing permissions are noted per server and the server owner is told (see src/serverProblems.js)
+    try { require('../src/serverProblems').init(client); } catch (err) { log('WARN', 'Could not start the permission watcher', { err }); }
+
     // ── Database ──────────────────────────────────────────────────────────────
     await initDatabase();
 

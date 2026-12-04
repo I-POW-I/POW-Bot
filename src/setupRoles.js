@@ -77,7 +77,11 @@ async function handle(interaction, { guild, by, action, arg }) {
     return respond(interaction, viewDraft(guild, by));
   }
   if (action === 'dr' && draft()) { draft().roleIds = [...interaction.values]; const bad = menus.problems(guild, draft().roleIds); return respond(interaction, viewDraft(guild, by, bad.length ? noteBad(bad.join('. ')) : null)); }
-  if (action === 'dc' && draft()) { draft().channelId = interaction.channels.first()?.id || null; return respond(interaction, viewDraft(guild, by)); }
+  if (action === 'dc' && draft()) {
+    const channel = interaction.channels.first(), missing = channel ? kit.missingIn(channel, guild) : [];
+    if (missing.length) return respond(interaction, viewDraft(guild, by, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+    draft().channelId = channel?.id || null; return respond(interaction, viewDraft(guild, by));
+  }
   if (action === 'dm' && draft()) { draft().mode = draft().mode === 'single' ? 'multi' : 'single'; return respond(interaction, viewDraft(guild, by)); }
   if (action === 'dcancel') { drafts.delete(k); return show(); }
   if (action === 'dpost') {

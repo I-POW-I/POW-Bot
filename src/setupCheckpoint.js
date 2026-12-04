@@ -26,7 +26,8 @@ const owns = (page) => PAGES.includes(page);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
-const effectiveLog = (guild, s) => s.logChannelId || getLogChannel(guild.id, 'modlog');
+const logs = require('./logs');
+const effectiveLog = (guild, s) => s.logChannelId || logs.channelOf(guild.id, 'botTrap');
 
 function viewCheckpoint(guild, user, note) {
   const s = cp.settings(guild.id);
@@ -47,7 +48,7 @@ function viewCheckpoint(guild, user, note) {
       { name: '​', value: '​', inline: true },
       { name: 'Channel', value: chan(s.channelId), inline: true },
       { name: 'When someone posts there', value: `${cp.ACTIONS[s.action].label}${s.action === 'timeout' ? ` for ${duration(cp.TIMEOUTS[s.timeout])}` : ''}`, inline: true },
-      { name: 'Logged in', value: effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : ' *(your Moderation log)*'}` : '*nowhere yet*', inline: true },
+      { name: 'Logged in', value: effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : getLogChannel(guild.id, 'protect') ? ' *(your Bot protection log)*' : ' *(your Moderation log)*'}${logs.enabled(guild.id, 'botTrap') ? '' : ' · **switched off** in Logs'}` : '*nowhere yet*', inline: true },
     );
   if (problems.length) embed.addFields({ name: 'Needs attention', value: problems.map(p => `• ${p}`).join('\n').slice(0, 1000) });
 

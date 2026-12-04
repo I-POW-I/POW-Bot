@@ -188,7 +188,8 @@ async function runGuild(guild, now = Date.now()) {
     const payload = await buildPost(guild, people);
     await channel.send(payload);
     for (const p of people) await database.run('UPDATE birthdays SET last_year = ? WHERE guild_id = ? AND user_id = ?', [p.year, guild.id, p.row.user_id]);
-    if (s.roleOn) for (const p of people) { try { await p.member.roles.add(s.roleId, 'Birthday role'); await database.run('UPDATE birthdays SET role_until = ? WHERE guild_id = ? AND user_id = ?', [now + ROLE_MS, guild.id, p.row.user_id]); } catch (err) { log('WARN', 'Could not give the birthday role', { guild: guild.name, err }); } }
+    const birthdayRole = s.roleOn && guild.roles?.cache?.get?.(s.roleId);
+    if (s.roleOn && !(birthdayRole && require('./roleGuard').powerful(birthdayRole).length)) for (const p of people) { try { await p.member.roles.add(s.roleId, 'Birthday role'); await database.run('UPDATE birthdays SET role_until = ? WHERE guild_id = ? AND user_id = ?', [now + ROLE_MS, guild.id, p.row.user_id]); } catch (err) { log('WARN', 'Could not give the birthday role', { guild: guild.name, err }); } }
     log('INFO', `Birthday post: ${people.length} member${people.length === 1 ? '' : 's'}`, { tag: 'BOT', guild: guild.name });
     return people.length;
   } catch (err) { log('WARN', 'Birthday post failed', { guild: guild.name, err }); return 0; }

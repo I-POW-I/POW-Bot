@@ -12,6 +12,7 @@ const {
   ModalBuilder, TextInputBuilder, TextInputStyle, EmbedBuilder, ChannelType, PermissionFlagsBits: P, MessageFlags,
 } = require('discord.js');
 const messages = require('./messages');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 const BLUE = 0x5865F2, AMBER = 0xF5B642, eph = [MessageFlags.Ephemeral];
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -48,41 +49,193 @@ const good = (t) => `✅ ${t}`, bad = (t) => `⚠️ ${t}`;
 
 // ── Giveaways ─────────────────────────────────────────────────────────────────
 
+const STYLE_NAMES = { primary: 'Blue', secondary: 'Grey', success: 'Green', danger: 'Red' };
+const hexOf = (t) => { const m = String(t || '').trim().match(/^#?([0-9a-f]{6})$/i); return m ? parseInt(m[1], 16) : null; };
+const hexText = (n) => (n == null ? '' : `#${n.toString(16).padStart(6, '0')}`);
+const clearDraft = (d) => { for (const k of Object.keys(d)) if (k !== 'expires') delete d[k]; };
+/** A role menu that remembers what was picked. */
+const roleMenu = (id, placeholder, picked, guild, max = 5) => {
+  const m = new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(0).setMaxValues(max);
+  const have = (Array.isArray(picked) ? picked : picked ? [picked] : []).filter(r => guild.roles.cache.has(r));
+  if (have.length) m.setDefaultRoles(have);
+  return row(m);
+};
+const mentionList = (roles) => (roles || []).map(r => `<@&${r}>`).join(' ');
+
+/** "Nitro x1" lines → [{ prize, winners }]. A single line takes its winners from `fallback`. */
+function parsePrizes(textValue, fallback = 1) {
+  const lines = String(textValue || '').split('\n').map(l => l.trim()).filter(Boolean).slice(0, 10);
+  const out = lines.map(l => { const m = l.match(/^(.*?)\s*[x×]\s*(\d{1,2})$/i); return m && m[1] ? { prize: m[1].trim().slice(0, 200), winners: Math.max(1, Number(m[2])) } : { prize: l.slice(0, 200), winners: 1 }; });
+  if (out.length === 1 && !/[x×]\s*\d{1,2}$/i.test(lines[0])) out[0].winners = fallback;
+  return out;
+}
+const prizesText = (tiers) => tiers.map(t => t.winners > 1 ? `${t.prize} x${t.winners}` : t.prize).join('\n');
+
+/** The options the panel has collected, in the form the giveaway stores. */
+function optsFromDraft(d) {
+  return {
+    pingRoleIds: d.pingRoleIds, colour: d.colour, btnLabel: d.btnLabel, btnStyle: d.btnStyle, btnEmoji: d.btnEmoji, look: d.look, image: d.image, title: d.title, text: d.text,
+    serverDays: d.serverDays, messages: d.messages, denyRoleIds: d.denyRoleIds, bypassRoleIds: d.bypassRoleIds, bonusRoleIds: d.bonusRoleIds, bonusExtra: d.bonusExtra,
+    minEntrants: d.minEntrants, onShort: d.onShort, winRoleIds: d.winRoleIds, dm: d.dm, claimMin: d.claimMin,
+  };
+}
+/** Fill the draft from a giveaway (to edit it) or from a saved template. */
+function loadDraft(d, g) {
+  const gws = require('./giveaways'), o = gws.optsOf(g), tiers = gws.tiersOf(g, o);
+  clearDraft(d);
+  Object.assign(d, { channelId: g.channel_id, roleId: g.req_role, voiceMin: g.req_voice_min, ageDays: g.req_age_days, prizesText: prizesText(tiers), repeatMs: g.repeat_ms ? Number(g.repeat_ms) : null }, o);
+  delete d.tiers; delete d.durationMs; delete d.passed; delete d.rounds;
+}
+
 const gw = {
   need: P.ManageGuild, needText: 'Manage Server',
+  summary(i, d) {
+    const { duration } = require('./duration');
+    const lines = [`Post in: ${d.channelId ? `<#${d.channelId}>` : 'this channel'}`, `Role needed: ${d.roleId ? `<@&${d.roleId}>` : 'anyone'}`,
+      `Voice time needed: ${d.voiceMin ? `${d.voiceMin} minutes` : 'none'}`, `Account age needed: ${d.ageDays ? `${d.ageDays} days` : 'none'}`];
+    if (d.serverDays) lines.push(`In this server for: ${d.serverDays} days`);
+    if (d.messages) lines.push(`Messages sent: ${d.messages}`);
+    if (d.denyRoleIds?.length) lines.push(`Not open to: ${mentionList(d.denyRoleIds)}`);
+    if (d.bypassRoleIds?.length) lines.push(`Skip the rules: ${mentionList(d.bypassRoleIds)}`);
+    if (d.bonusRoleIds?.length) lines.push(`Extra entries (${d.bonusExtra || 1}): ${mentionList(d.bonusRoleIds)}`);
+    if (d.prizesText) lines.push(`Prizes: ${clip(d.prizesText.split('\n').join(' · '), 150)}`);
+    if (d.pingRoleIds?.length) lines.push(`Pings when it starts: ${mentionList(d.pingRoleIds)}`);
+    const look = [d.look === 'B' ? 'Look B' : null, d.colour != null ? `colour ${hexText(d.colour)}` : null, d.btnLabel ? `button "${d.btnLabel}"` : null, d.btnStyle ? `${STYLE_NAMES[d.btnStyle]} button` : null, d.image ? 'banner' : null, d.title || d.text ? 'own wording' : null].filter(Boolean);
+    if (look.length) lines.push(`Post: ${look.join(', ')}`);
+    if (d.minEntrants) lines.push(`Needs ${d.minEntrants} entrants, otherwise ${d.onShort === 'extend' ? 'it is extended once' : 'it is cancelled'}`);
+    if (d.winRoleIds?.length) lines.push(`Winners get: ${mentionList(d.winRoleIds)}`);
+    if (d.dm) lines.push('Winners get a direct message');
+    if (d.claimMin) lines.push(`Winners claim within ${duration(d.claimMin * 60_000)}`);
+    if (d.repeatMs) lines.push(`Repeats every ${duration(d.repeatMs)}`);
+    return lines.join('\n');
+  },
   async view(i, d, note) {
-    const gws = require('./giveaways'), list = await gws.list(i.guild.id);
-    const lines = list.map(g => `**${g.id}** · ${clip(g.prize, 60)} · ${g.status === 'scheduled' ? `starts <t:${Math.floor(Number(g.start_at) / 1000)}:R>` : `ends <t:${Math.floor(Number(g.ends_at) / 1000)}:R>`}`);
-    const next = [`Post in: ${d.channelId ? `<#${d.channelId}>` : 'this channel'}`, `Role needed: ${d.roleId ? `<@&${d.roleId}>` : 'anyone'}`,
-      `Voice time needed: ${d.voiceMin ? `${d.voiceMin} minutes` : 'none'}`, `Account age needed: ${d.ageDays ? `${d.ageDays} days` : 'none'}`].join('\n');
+    const gws = require('./giveaways'), list = await gws.list(i.guild.id), guild = i.guild;
+    const page = d.page || 'main', editing = d.editId ? list.find(g => g.id === d.editId) : null;
+    if (d.editId && !editing) { d.editId = null; }
+    const lines = list.map(g => `**${g.id}** · ${clip(g.prize, 60)} · ${g.status === 'scheduled' ? `starts <t:${Math.floor(Number(g.start_at) / 1000)}:R>` : `ends <t:${Math.floor(Number(g.ends_at) / 1000)}:R>`}${g.repeat_ms ? ' · repeats' : ''}`);
+    const back = button('pnl:gw:page:main', 'Back');
+    const title = editing ? `Editing giveaway ${editing.id}` : 'The next giveaway you start';
+    const field = [{ name: title, value: clip(gw.summary(i, d), 1000) }];
+    if (page === 'rules') {
+      return { embeds: [frame('Giveaways: who can enter', AMBER, withNote(note, 'Pick roles, or press Numbers for voice time, account age, time in the server and messages sent. A role that skips the rules still cannot enter if it is also in the "not open to" list. Message counts start from when the bot began counting.'), field)],
+        components: [roleMenu('pnl:gw:role', 'Only people with this role can enter (optional)', d.roleId, guild, 1), roleMenu('pnl:gw:deny', 'Roles that can NOT enter (optional)', d.denyRoleIds, guild), roleMenu('pnl:gw:bypass', 'Roles that skip the rules (optional)', d.bypassRoleIds, guild), roleMenu('pnl:gw:bonus', 'Roles with extra entries (optional)', d.bonusRoleIds, guild),
+          row(button('pnl:gw:rules', 'Numbers…'), button('pnl:gw:bonusn', `Extra entries: ${d.bonusExtra || 1}`), back)] };
+    }
+    if (page === 'look') {
+      const sample = { id: 0, guild_id: guild.id, status: 'running', prize: (d.prizesText || 'Your prize').split('\n')[0].replace(/\s*[x×]\s*\d+$/i, ''), winners: 1, ends_at: Date.now() + 86_400_000, host_id: i.user.id, req_role: d.roleId || null, req_voice_min: d.voiceMin || null, req_age_days: d.ageDays || null, opts: JSON.stringify(gws.cleanOpts({ ...optsFromDraft(d) })) };
+      const preview = await gws.embed(sample, 0).catch(() => null);
+      const lookSel = new StringSelectMenuBuilder().setCustomId('pnl:gw:look').setPlaceholder('Look of the post').addOptions([{ label: 'Look A: title and text', value: 'A', default: d.look !== 'B' }, { label: 'Look B: title and boxes', value: 'B', default: d.look === 'B' }]);
+      const styleSel = new StringSelectMenuBuilder().setCustomId('pnl:gw:btnstyle').setPlaceholder('Button colour').addOptions(Object.entries(STYLE_NAMES).map(([value, label]) => ({ label, value, default: (d.btnStyle || 'primary') === value })));
+      return { embeds: [frame('Giveaways: how the post looks', AMBER, withNote(note, 'Below is how the post will look. Wording can use {prize} {time} {host} {count} {rules} {winners}.'), field), ...(preview ? [preview] : [])],
+        components: [row(lookSel), row(styleSel), roleMenu('pnl:gw:ping', 'Roles to ping when it starts (optional)', d.pingRoleIds, guild), row(button('pnl:gw:style', 'Colour, button text, banner…'), button('pnl:gw:wording', 'Own wording…'), back)] };
+    }
+    if (page === 'extras') {
+      return { embeds: [frame('Giveaways: winners and extras', AMBER, withNote(note, 'A minimum number of entrants, a time for winners to claim (someone else is picked if they do not), roles for winners and a message to each winner.'), field)],
+        components: [roleMenu('pnl:gw:winroles', 'Roles given to winners (optional)', d.winRoleIds, guild), row(button('pnl:gw:minimum', 'Minimum entrants…'), button('pnl:gw:claimtime', 'Time to claim…'), button('pnl:gw:dm', `Message winners: ${d.dm ? 'on' : 'off'}`, d.dm ? ButtonStyle.Success : ButtonStyle.Secondary), back)] };
+    }
+    if (page === 'templates') {
+      const tpls = await gws.templates(guild.id), opt = (t) => ({ label: clip(t.name, 100), value: String(t.id) });
+      const comps = [];
+      if (tpls.length) { comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:gw:tload').setPlaceholder('Load a template…').addOptions(tpls.slice(0, 25).map(opt)))); comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:gw:tdel').setPlaceholder('Delete a template…').addOptions(tpls.slice(0, 25).map(opt)))); }
+      comps.push(row(button('pnl:gw:tsave', 'Save these settings…', ButtonStyle.Success), back));
+      return { embeds: [frame('Giveaways: templates', AMBER, withNote(note, tpls.length ? `Saved: ${tpls.map(t => `**${clip(t.name, 40)}**`).join(', ')}.\nLoading one fills in the prizes, rules and look below. Then press Start.` : 'No templates yet. Set a giveaway up the way you like it, then press Save these settings.'), field)], components: comps };
+    }
     const chan = new ChannelSelectMenuBuilder().setCustomId('pnl:gw:ch').setPlaceholder('Post it in… (default: this channel)').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1);
-    if (d.channelId) chan.setDefaultChannels(d.channelId);
-    const role = new RoleSelectMenuBuilder().setCustomId('pnl:gw:role').setPlaceholder('Only people with this role can enter (optional)').setMinValues(0).setMaxValues(1);
-    if (d.roleId) role.setDefaultRoles(d.roleId);
-    return {
-      embeds: [frame('Giveaways', AMBER, withNote(note, list.length ? lines.join('\n') : 'None running.'), [{ name: 'The next giveaway you start', value: next }])],
-      components: [row(chan), row(role), row(button('pnl:gw:start', 'Start a giveaway', ButtonStyle.Success), button('pnl:gw:rules', 'Entry rules…'), button('pnl:gw:end', 'End one now'), button('pnl:gw:reroll', 'Reroll'))],
-    };
+    if (d.channelId && !editing) chan.setDefaultChannels(d.channelId);
+    const comps = [row(chan), row(button('pnl:gw:start', editing ? 'Save changes' : 'Start a giveaway', ButtonStyle.Success), button('pnl:gw:page:rules', 'Who can enter…'), button('pnl:gw:page:look', 'Look and wording…'), button('pnl:gw:page:extras', 'Winners and extras…'), button('pnl:gw:page:templates', 'Templates…')),
+      row(button('pnl:gw:end', 'End one now'), button('pnl:gw:reroll', 'Reroll'), button('pnl:gw:delete', 'Delete one…', ButtonStyle.Danger), button('pnl:gw:who', 'Who entered'), ...(editing ? [button('pnl:gw:editstop', 'Stop editing')] : []))];
+    if (list.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:gw:edit').setPlaceholder('Edit a running giveaway…').addOptions(list.slice(0, 25).map(g => ({ label: clip(`${g.id} · ${g.prize}`, 100), value: String(g.id) })))));
+    return { embeds: [frame('Giveaways', AMBER, withNote(note, list.length ? lines.join('\n') : 'None running.'), field)], components: comps };
   },
   async handle(i, action, arg, d) {
-    const { guild } = i, gws = require('./giveaways'), mod = require('./moderation');
-    if (action === 'ch') { d.channelId = i.values?.[0] || null; return show(i, await this.view(i, d)); }
-    if (action === 'role') { d.roleId = i.values?.[0] || null; return show(i, await this.view(i, d)); }
-    if (action === 'start') return i.showModal(modal('pnl:gw:startm', 'Start a giveaway', input('prize', 'What is being given away', { required: true, max: 200 }), input('length', 'How long (like 1h, 2d or 1w)', { required: true, max: 20 }),
-      input('winners', 'How many winners (default 1)', { max: 3 }), input('starts', 'Start later (like 30m or 1d). Empty: now', { max: 20 })));
-    if (action === 'rules') return i.showModal(modal('pnl:gw:rulesm', 'Entry rules', input('voice', 'Minutes in voice on this server needed (empty: none)', { max: 6, value: d.voiceMin ? String(d.voiceMin) : '' }), input('age', 'Account age in days needed (empty: none)', { max: 4, value: d.ageDays ? String(d.ageDays) : '' })));
+    const { guild } = i, gws = require('./giveaways'), mod = require('./moderation'), { duration } = require('./duration');
+    const again = async (note) => show(i, await this.view(i, d, note));
+    const picked = () => [...(i.values || [])];
+    // pages, menus and role pickers
+    if (action === 'page') { d.page = ['rules', 'look', 'extras', 'templates'].includes(arg) ? arg : 'main'; return again(); }
+    if (action === 'ch') { d.channelId = i.values?.[0] || null; return again(); }
+    if (action === 'role') { d.roleId = i.values?.[0] || null; return again(); }
+    if (action === 'deny') { d.denyRoleIds = picked(); return again(); }
+    if (action === 'bypass') { d.bypassRoleIds = picked(); return again(); }
+    if (action === 'bonus') { d.bonusRoleIds = picked(); if (d.bonusRoleIds.length && !d.bonusExtra) d.bonusExtra = 1; return again(); }
+    if (action === 'ping') { d.pingRoleIds = picked(); return again(); }
+    if (action === 'winroles') {
+      const guard = require('./roleGuard'), roles = picked().map(r => guild.roles.cache.get(r)).filter(Boolean), bad = roles.map(r => [r, guard.refusal(guild, r)]).filter(([, why]) => why);
+      d.winRoleIds = roles.filter(r => !bad.some(([b]) => b.id === r.id)).map(r => r.id);
+      return again(bad.length ? bad[0][1] : undefined);
+    }
+    if (action === 'look') { d.look = i.values?.[0] === 'B' ? 'B' : 'A'; return again(); }
+    if (action === 'btnstyle') { d.btnStyle = gws.STYLES[i.values?.[0]] ? i.values[0] : null; if (d.btnStyle === 'primary') d.btnStyle = null; return again(); }
+    if (action === 'dm') { d.dm = !d.dm; return again(); }
+    if (action === 'editstop') { clearDraft(d); return again(good('Stopped editing.')); }
+    if (action === 'edit') {
+      const g = await gws.get(Number(i.values?.[0]));
+      if (!g || g.guild_id !== guild.id || !['running', 'scheduled'].includes(g.status)) return again(bad(say(guild, 'giveaway.cmdNotFound')));
+      loadDraft(d, g); d.editId = g.id; d.page = 'main';
+      return again(good(`Editing giveaway ${g.id}. Change anything on the pages, then press Save changes.`));
+    }
+    // forms
+    if (action === 'start') {
+      const editing = !!d.editId;
+      return i.showModal(modal('pnl:gw:startm', editing ? 'Save changes' : 'Start a giveaway', input('prize', 'Prize (one per line, add x3 for 3 winners)', { required: true, long: true, max: 600, value: d.prizesText || '' }),
+        input('length', editing ? 'Time left from now (like 1h, 2d). Empty: keep' : 'How long (like 1h, 2d or 1w)', { required: !editing, max: 20 }),
+        input('winners', 'Winners, if you wrote one prize (default 1)', { max: 3 }),
+        ...(editing ? [] : [input('starts', 'Start later (like 30m or 1d). Empty: now', { max: 20 })]),
+        input('repeat', 'Repeat every… (like 1w). Empty: once', { max: 20, value: d.repeatMs ? duration(d.repeatMs).replace(/\s/g, '') : '' })));
+    }
+    if (action === 'rules') return i.showModal(modal('pnl:gw:rulesm', 'Entry rules', input('voice', 'Minutes in voice needed (empty: none)', { max: 6, value: d.voiceMin ? String(d.voiceMin) : '' }), input('age', 'Account age in days needed (empty: none)', { max: 4, value: d.ageDays ? String(d.ageDays) : '' }),
+      input('server', 'Days in this server needed (empty: none)', { max: 4, value: d.serverDays ? String(d.serverDays) : '' }), input('messages', 'Messages sent here needed (empty: none)', { max: 6, value: d.messages ? String(d.messages) : '' })));
+    if (action === 'bonusn') return i.showModal(modal('pnl:gw:bonusm', 'Extra entries', input('extra', `Extra entries (1 to ${gws.MAX_BONUS})`, { required: true, max: 2, value: String(d.bonusExtra || 1) })));
+    if (action === 'style') return i.showModal(modal('pnl:gw:stylem', 'Colour, button and banner', input('colour', 'Embed colour (like #F5B642, empty: gold)', { max: 7, value: hexText(d.colour) }), input('label', 'Button text (empty: Enter)', { max: 40, value: d.btnLabel || '' }),
+      input('emoji', 'Button emoji (empty: 🎁)', { max: 40, value: d.btnEmoji || '' }), input('image', 'Banner picture link (https://…, empty: none)', { max: 500, value: d.image || '' })));
+    if (action === 'wording') return i.showModal(modal('pnl:gw:wordingm', 'Own wording', input('title', 'Title (empty: the server wording)', { max: 250, value: d.title || '' }), input('text', 'Text (empty: the server wording)', { long: true, max: 1500, value: d.text || '', placeholder: 'Press Enter to join!  Ends {time}. {rules}' })));
+    if (action === 'minimum') return i.showModal(modal('pnl:gw:minimumm', 'Minimum entrants', input('min', 'Entrants needed (empty: no minimum)', { max: 6, value: d.minEntrants ? String(d.minEntrants) : '' }), input('short', 'If it falls short: cancel or extend', { max: 6, value: d.onShort || 'cancel', placeholder: 'cancel' })));
+    if (action === 'claimtime') return i.showModal(modal('pnl:gw:claimm', 'Time to claim', input('minutes', 'Minutes to claim (empty: no claiming)', { max: 5, value: d.claimMin ? String(d.claimMin) : '' })));
+    if (action === 'tsave') return i.showModal(modal('pnl:gw:tsavem', 'Save as a template', input('name', 'Template name', { required: true, max: 40 })));
     if (action === 'end') return i.showModal(modal('pnl:gw:endm', 'End a giveaway now', input('id', 'The giveaway number (shown in the list)', { required: true, max: 8 })));
     if (action === 'reroll') return i.showModal(modal('pnl:gw:rerollm', 'Pick another winner', input('id', 'The giveaway number', { required: true, max: 8 }), input('count', 'How many more winners (default 1)', { max: 2 })));
+    if (action === 'delete') return i.showModal(modal('pnl:gw:deletem', 'Delete without picking winners', input('id', 'The giveaway number', { required: true, max: 8 })));
+    if (action === 'who') return i.showModal(modal('pnl:gw:whom', 'Who entered', input('id', 'The giveaway number', { required: true, max: 8 })));
+    // templates
+    if (action === 'tload') {
+      const t = await gws.loadTemplate(guild.id, i.values?.[0]);
+      if (!t) return again(bad('That template is gone.'));
+      const keep = d.channelId; clearDraft(d); Object.assign(d, t.data, { page: 'templates' }); if (!d.channelId) d.channelId = keep;
+      return again(good(`Loaded **${clip(t.name, 40)}**.`));
+    }
+    if (action === 'tdel') { await gws.deleteTemplate(guild.id, i.values?.[0]); return again(good('Template deleted.')); }
     const who = (ids) => ids.map(w => `<@${w}>`).join(' ');
+    const needNumber = (t) => !t || wholeNumber(t) !== null;
     if (action === 'rulesm') {
-      const v = textOf(i, 'voice'), a = textOf(i, 'age');
-      if ((v && !wholeNumber(v)) || (a && !wholeNumber(a))) return show(i, await this.view(i, d, bad('Use whole numbers, or leave a box empty.')));
-      d.voiceMin = v ? Number(v) : null; d.ageDays = a ? Number(a) : null;
-      return show(i, await this.view(i, d, good('Entry rules saved for the next giveaway.')));
+      const v = textOf(i, 'voice'), a = textOf(i, 'age'), s = textOf(i, 'server'), m = textOf(i, 'messages');
+      if (![v, a, s, m].every(needNumber)) return again(bad('Use whole numbers, or leave a box empty.'));
+      d.voiceMin = v ? Number(v) : null; d.ageDays = a ? Number(a) : null; d.serverDays = s ? Number(s) : null; d.messages = m ? Number(m) : null;
+      return again(good('Entry rules saved for the next giveaway.'));
+    }
+    if (action === 'bonusm') { const n = wholeNumber(textOf(i, 'extra')); if (!n || n > gws.MAX_BONUS) return again(bad(`Use a number from 1 to ${gws.MAX_BONUS}.`)); d.bonusExtra = n; return again(good('Saved.')); }
+    if (action === 'stylem') {
+      const c = textOf(i, 'colour'), img = textOf(i, 'image');
+      if (c && hexOf(c) === null) return again(bad('The colour has to look like #F5B642.'));
+      if (img && !/^https:\/\/\S+$/.test(img)) return again(bad('The banner has to be a link starting with https://'));
+      d.colour = c ? hexOf(c) : null; d.btnLabel = textOf(i, 'label') || null; d.btnEmoji = textOf(i, 'emoji') || null; d.image = img || null;
+      return again(good('Saved.'));
+    }
+    if (action === 'wordingm') { d.title = textOf(i, 'title') || null; d.text = textOf(i, 'text') || null; return again(good('Saved.')); }
+    if (action === 'minimumm') {
+      const m = textOf(i, 'min'); if (!needNumber(m)) return again(bad('Use a whole number, or leave it empty.'));
+      d.minEntrants = m ? Number(m) : null; d.onShort = /^ext/i.test(textOf(i, 'short')) ? 'extend' : 'cancel';
+      return again(good(d.minEntrants ? `Needs ${d.minEntrants} entrants. If it falls short it is ${d.onShort === 'extend' ? 'extended once' : 'cancelled'}.` : 'No minimum.'));
+    }
+    if (action === 'claimm') { const m = textOf(i, 'minutes'); if (!needNumber(m) || Number(m) > 10080) return again(bad('Use a number of minutes up to 10080 (one week), or leave it empty.')); d.claimMin = m ? Number(m) : null; return again(good(d.claimMin ? 'Winners will have to press Claim in time.' : 'Winners do not have to claim.')); }
+    if (action === 'tsavem') {
+      const data = { ...d }; for (const k of ['expires', 'editId', 'page', 'channelId']) delete data[k];
+      try { await gws.saveTemplate(guild.id, textOf(i, 'name'), data, i.user.id); } catch (err) { return again(bad(err.said ? err.message : 'Could not save that.')); }
+      return again(good('Template saved.'));
     }
     if (action === 'endm') {
       const n = wholeNumber(textOf(i, 'id')); await i.deferUpdate();
-      const r = n ? await gws.end(guild, n) : null;
+      const r = n ? await gws.end(guild, n, { force: true }) : null;
       return i.editReply(await this.view(i, d, !r ? bad(say(guild, 'giveaway.cmdNotFound')) : good(r.winners.length ? say(guild, 'giveaway.cmdEnded', { winners: who(r.winners) }) : say(guild, 'giveaway.cmdEndedNone'))));
     }
     if (action === 'rerollm') {
@@ -90,21 +243,49 @@ const gw = {
       const r = n && c ? await gws.reroll(guild, n, Math.min(c, gws.MAX_WINNERS)) : null;
       return i.editReply(await this.view(i, d, !r ? bad(say(guild, 'giveaway.cmdRerollNotFound')) : good(r.winners.length ? say(guild, 'giveaway.cmdRerolled', { winners: who(r.winners) }) : say(guild, 'giveaway.cmdNobodyElse'))));
     }
+    if (action === 'deletem') {
+      const n = wholeNumber(textOf(i, 'id')); await i.deferUpdate();
+      const r = n ? await gws.remove(guild, n) : null;
+      if (r && d.editId === r.id) clearDraft(d);
+      return i.editReply(await this.view(i, d, r ? good(`Giveaway ${r.id} was deleted. No winners were picked.`) : bad('I could not find a giveaway with that number.')));
+    }
+    if (action === 'whom') {
+      const n = wholeNumber(textOf(i, 'id')); await i.deferUpdate();
+      const r = n ? await gws.participants(guild, n) : null;
+      if (!r) return i.editReply(await this.view(i, d, bad('I could not find a giveaway with that number.')));
+      const names = r.list.map(p => `<@${p.id}>${p.tickets > 1 ? ` ×${p.tickets}` : ''}${p.here ? '' : ' (left)'}`);
+      let shown = '', used = 0; for (const n2 of names) { if (shown.length + n2.length > 1500) break; shown += (shown ? ' ' : '') + n2; used++; }
+      return i.editReply(await this.view(i, d, `**Giveaway ${r.giveaway.id}: ${plural(r.list.length, 'entry')}**\n${shown || 'Nobody has entered yet.'}${used < names.length ? `\n…and ${names.length - used} more` : ''}`));
+    }
     if (action === 'startm') {
       await i.deferUpdate();
-      const prize = textOf(i, 'prize'), ms = mod.parseDuration(textOf(i, 'length')), startText = textOf(i, 'starts'), startMs = startText ? mod.parseDuration(startText) : 0;
+      const editing = d.editId ? await gws.get(d.editId) : null;
+      const prizeText = textOf(i, 'prize'), lengthText = textOf(i, 'length'), startText = editing ? '' : textOf(i, 'starts'), repeatText = textOf(i, 'repeat');
+      const ms = lengthText ? mod.parseDuration(lengthText) : (editing ? 0 : null), startMs = startText ? mod.parseDuration(startText) : 0, repeatMs = repeatText ? mod.parseDuration(repeatText) : 0;
       const wText = textOf(i, 'winners'), winners = wText ? wholeNumber(wText) : 1;
       const fail = async (t) => i.editReply(await this.view(i, d, bad(t)));
-      if (!prize) return fail('Write what is being given away.');
-      if (!ms || ms < gws.MIN_MS || ms > gws.MAX_MS) return fail(say(guild, 'giveaway.cmdBadLength'));
+      if (!prizeText) return fail('Write what is being given away.');
+      if (ms === null || (ms && (ms < gws.MIN_MS || ms > gws.MAX_MS))) return fail(say(guild, 'giveaway.cmdBadLength'));
       if (startMs === null) return fail(say(guild, 'giveaway.cmdBadStart'));
+      if (repeatMs === null || (repeatMs && (repeatMs < gws.REPEAT_MIN_MS || repeatMs > gws.REPEAT_MAX_MS))) return fail('Repeat every something between 1 hour and 1 year, like `1w`. Leave it empty to run it once.');
       if (!winners) return fail('Winners has to be a whole number.');
+      const tiers = parsePrizes(prizeText, winners);
+      const opts = { ...optsFromDraft(d), ...(tiers.length > 1 || tiers[0].winners > 1 && editing ? { tiers } : {}) };
+      if (editing) {
+        const patch = { prize: tiers[0].prize, winners: tiers[0].winners, reqRole: d.roleId || null, reqVoiceMin: d.voiceMin || null, reqAgeDays: d.ageDays || null, repeatMs: repeatMs || null, opts: { ...opts, tiers } };
+        if (ms) patch.endsAt = Date.now() + ms;
+        const g = await gws.edit(guild, editing.id, patch);
+        if (!g) return fail('That giveaway has already started or ended, so it cannot be edited now.');
+        clearDraft(d);
+        return i.editReply(await this.view(i, d, good(`Giveaway ${g.id} was updated.`)));
+      }
       const channel = (d.channelId && guild.channels.cache.get(d.channelId)) || i.channel;
       if (!channel?.permissionsFor?.(guild.members.me)?.has([P.ViewChannel, P.SendMessages, P.EmbedLinks])) return fail(say(guild, 'giveaway.cmdCannotPost', { channel: `${channel}` }));
       const startAt = startMs ? Date.now() + startMs : null;
       let g;
-      try { g = await gws.create({ guildId: guild.id, channelId: channel.id, prize, winners, endsAt: (startAt || Date.now()) + ms, startAt, hostId: i.user.id, reqRole: d.roleId || null, reqVoiceMin: d.voiceMin || null, reqAgeDays: d.ageDays || null }); }
+      try { g = await gws.create({ guildId: guild.id, channelId: channel.id, prize: tiers[0].prize, winners: tiers[0].winners, endsAt: (startAt || Date.now()) + ms, startAt, hostId: i.user.id, reqRole: d.roleId || null, reqVoiceMin: d.voiceMin || null, reqAgeDays: d.ageDays || null, opts, repeatMs: repeatMs || null }); }
       catch (err) { return fail(err.said ? err.message.replace(/^⚠️\s*/, '') : err.message); }
+      d.repeatMs = repeatMs || null; d.prizesText = prizeText;
       if (g.status === 'running') await gws.post(guild, g);
       return i.editReply(await this.view(i, d, good(g.status === 'running' ? say(guild, 'giveaway.cmdLive', { id: g.id, channel: `${channel}` }) : say(guild, 'giveaway.cmdScheduled', { id: g.id, time: `<t:${Math.floor(startAt / 1000)}:R>`, channel: `${channel}` }))));
     }
@@ -141,7 +322,7 @@ const bd = {
   },
   dateForm(id, title, d, withZone = true) {
     return modal(id, title, input('day', 'Day of the month (1 to 31)', { required: true, max: 2 }), input('month', 'Month (a number, or a name like March)', { required: true, max: 12 }),
-      input('year', 'Year (optional, only shown if the server allows ages)', { max: 4 }), ...(withZone ? [input('zone', 'Time zone (optional), like Europe/London', { max: 40 })] : []));
+      input('year', 'Year (optional, if the server shows ages)', { max: 4 }), ...(withZone ? [input('zone', 'Time zone (optional), like Europe/London', { max: 40 })] : []));
   },
   async handle(i, action, arg, d) {
     const b = require('./birthdays'), { guild } = i, reply = async (t) => show(i, await this.view(i, d, t));
@@ -217,7 +398,7 @@ const ev = {
     if (action === 'ch') { d.channelId = i.values?.[0] || null; return reply(); }
     if (action === 'repeat') { d.repeat = i.values[0]; return reply(); }
     if (action === 'plan') return i.showModal(modal('pnl:ev:planm', 'Plan an event', input('name', 'What it is called', { required: true }), input('starts', 'Starts in (like 2h, 1d or 3d12h)', { required: true, max: 20 }), input('length', 'How long it lasts (default 1 hour)', { max: 20 })));
-    if (action === 'details') return i.showModal(modal('pnl:ev:detailsm', 'Event details', input('description', 'What to expect (optional)', { long: true }), input('location', 'For "somewhere else": the place or link', { value: d.location || '' }), input('remind', 'Remind people this many minutes before (5 to 1440)', { max: 4, value: d.remind ? String(d.remind) : '' })));
+    if (action === 'details') return i.showModal(modal('pnl:ev:detailsm', 'Event details', input('description', 'What to expect (optional)', { long: true }), input('location', 'For "somewhere else": the place or link', { value: d.location || '' }), input('remind', 'Remind people N minutes before (5 to 1440)', { max: 4, value: d.remind ? String(d.remind) : '' })));
     if (action === 'detailsm') {
       const r = textOf(i, 'remind'), n = r ? wholeNumber(r) : 0;
       if (r && (!n || n < 5 || n > 1440)) return reply(bad('The reminder has to be between 5 and 1440 minutes.'));
@@ -308,12 +489,15 @@ const sug = {
 // ── Routing ───────────────────────────────────────────────────────────────────
 
 const FEATURES = { gw, bd, ev, poll, sg: sug };
+const ACCESS = { gw: 'giveaway', ev: 'event', poll: 'poll', sg: 'suggestion' };   // the "Who can do what" name of each panel (src/access.js)
+const allowed = (interaction, key) => !ACCESS[key] || require('./featureAccess').canInteraction(interaction, ACCESS[key]);
+const denied = (interaction, key) => require('./featureAccess').why(interaction.guild.id, ACCESS[key]);
 const COMMANDS = { giveaway: 'gw', birthday: 'bd', event: 'ev', poll: 'poll', suggestion: 'sg' };
 
 /** /giveaway, /birthday, /event, /poll and /suggestion all just open their panel. */
 async function open(interaction, feature) {
   const key = COMMANDS[feature], F = FEATURES[key], d = draftOf(key, interaction);
-  if (F.need && !interaction.memberPermissions?.has(F.need)) return interaction.reply({ content: `You need the **${F.needText}** permission for this.`, flags: eph });
+  if (!allowed(interaction, key)) return interaction.reply({ content: denied(interaction, key), flags: eph });
   return interaction.reply({ ...await F.view(interaction, d), flags: eph });
 }
 
@@ -322,7 +506,7 @@ async function handle(interaction) {
   if (!id.startsWith('pnl:') || !interaction.guild) return false;
   const [, key, action, arg] = id.split(':'), F = FEATURES[key];
   if (!F) return false;
-  if (F.need && !interaction.memberPermissions?.has(F.need)) { await interaction.reply({ content: `You need the **${F.needText}** permission for this.`, flags: eph }).catch(() => {}); return true; }
+  if (!allowed(interaction, key)) { await interaction.reply({ content: denied(interaction, key), flags: eph }).catch(() => {}); return true; }
   const d = draftOf(key, interaction);
   const done = await F.handle(interaction, action, arg, d);
   if (done === false && !interaction.replied && !interaction.deferred) await interaction.reply({ content: 'That button is no longer available. Use the command again.', flags: eph }).catch(() => {});

@@ -89,7 +89,7 @@ async function finish(guild, member) {
   const s = settings(guild.id);
   if (s.finalRoleId) {
     const role = guild.roles.cache.get(s.finalRoleId);
-    if (role && role.editable && guild.members.me.permissions.has('ManageRoles')) await member.roles.add(role, 'Finished onboarding').catch(err => log('WARN', 'Onboarding: could not give the final role', { guild: guild.name, err }));
+    if (role && role.editable && !require('./roleGuard').powerful(role).length && guild.members.me.permissions.has('ManageRoles')) await member.roles.add(role, 'Finished onboarding').catch(err => log('WARN', 'Onboarding: could not give the final role', { guild: guild.name, err }));
   }
   await memberLog.record(guild.id, member.id, 'onboarded', {});
   progress.delete(key(guild.id, member.id));
@@ -123,7 +123,7 @@ async function handleInteraction(interaction) {
     const allowed = new Set(s.roleIds), picked = new Set(interaction.values.filter(v => allowed.has(v)));
     const member = interaction.member;
     for (const rid of allowed) {
-      const role = guild.roles.cache.get(rid); if (!role || !role.editable) continue;
+      const role = guild.roles.cache.get(rid); if (!role || !role.editable || require('./roleGuard').powerful(role).length) continue;
       if (picked.has(rid) && !member.roles.cache.has(rid)) await member.roles.add(role, 'Onboarding').catch(() => {});
       else if (!picked.has(rid) && member.roles.cache.has(rid)) await member.roles.remove(role, 'Onboarding').catch(() => {});
     }

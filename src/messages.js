@@ -18,6 +18,8 @@ const clip = (t, n) => String(t ?? '').slice(0, n);
 
 const VARS = {
   server:   { label: 'The server name',                     sample: 'Night Owls' },
+  needed:   { label: 'How many are needed',                 sample: '10 entrants' },
+  claim:    { label: 'How long winners have to claim',      sample: '1 day' },
   reason:   { label: 'The reason given',                    sample: 'Spamming links' },
   case:     { label: 'The case number',                     sample: '14' },
   duration: { label: 'How long, like 1 day',                sample: '1 day' },
@@ -298,6 +300,7 @@ const OPEN_FOR_SERVERS = new Set([
   'checkpoint.warning',                              // the "Do not post in this channel" post (the DMs stay locked)
   'giveaway.post', 'giveaway.ended', 'giveaway.endedNone', 'giveaway.won', 'giveaway.nobody', 'giveaway.reroll',
   'giveaway.in', 'giveaway.left', 'giveaway.over', 'giveaway.needRole', 'giveaway.needAge', 'giveaway.needVoice',
+  'giveaway.needServer', 'giveaway.needMessages', 'giveaway.denied', 'giveaway.wonClaim', 'giveaway.redraw', 'giveaway.nobodyLeft', 'giveaway.cancelled', 'giveaway.extended', 'giveaway.claimed', 'giveaway.claimLate', 'giveaway.claimNot',
 ]);
 const openByDefault = (key) => OPEN_FOR_SERVERS.has(key);
 /** { preset, custom, edited, serversMayChange } with defaults filled in. */

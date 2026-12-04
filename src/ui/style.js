@@ -10,8 +10,8 @@
  *         posts (everything else the bot posts: alerts, game updates, panels)   owner (the /owner screens)
  *
  * Two kinds of message:
- *   showpieces  things people look at and share: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer, game update and
- *               free game posts (these three also repeat their people and channels as clickable mentions). Picture cards by default.
+ *   showpieces  things people look at and share: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer and
+ *               free game posts (these also repeat their people and channels as clickable mentions). Picture cards by default.
  *   everything else  verification, reaction roles, help, setup, confirmations, polls, announcements, log entries, errors. Classic embeds by default:
  *               they are quick to send and the text can be selected, read aloud and followed as links.
  * "Smart" (the default) means exactly that. A server can choose a look for the showpieces (`cards`), for an area, or for everything.

@@ -19,6 +19,7 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Watched streamers, games and feeds** | Alerts | Until the server removes them or the bot leaves |
 | **Birthdays**: your user ID, the day and month, the year only if you gave it, and a time zone if you set one | Posting on your birthday and giving the birthday role, in servers that switched Birthdays on | Until you remove it, you use `/privacy`, or the bot is removed from the server |
 | **Giveaway entries**: your user ID and the giveaway you entered | Picking winners | Until you use `/privacy`, or the bot is removed from the server |
+| **Giveaway winners**: your user ID with the giveaway you won, and whether you pressed Claim | Showing winners, claiming prizes and picking a new winner if a prize is not claimed | Until the giveaway is deleted, or the bot is removed from the server |
 | **Suggestions and votes**: the suggestion text, who wrote it, its status and reason, and who voted | The server's suggestion channel | Until you use `/privacy`, or the bot is removed from the server |
 | **Finished onboarding**: a line in your join and leave history saying you finished it. What you write as an intro is posted in the channel and is not stored by the bot | So a member is not asked twice | 90 days |
 | **Saved copies of the server (snapshots)**: the names, order and permissions of roles and channels. No messages and no member details | Putting the server back after a mistake or an attack | The newest few, until the bot is removed from the server |

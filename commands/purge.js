@@ -2,7 +2,6 @@ const {
   SlashCommandBuilder, MessageFlags, PermissionFlagsBits, EmbedBuilder,
 } = require('discord.js');
 const { log }           = require('../src/logger');
-const { getLogChannel } = require('../src/guildConfig');
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -78,7 +77,7 @@ module.exports = {
       });
 
       // ── Purge log ───────────────────────────────────────────────────────────
-      const logChannelId = getLogChannel(guild.id, 'messages');
+      const logChannelId = require('../src/logs').dest(guild, 'msgBulk', { channelId: channel.id });   // the kind "Bulk deletes (purge)": switched off there, no summary is written
       if (logChannelId) {
         try {
           const logChannel = await guild.channels.fetch(logChannelId);

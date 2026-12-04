@@ -63,6 +63,17 @@ function fortniteLinks(html) {
   return found;
 }
 
+const FN_FEED = 'https://fortnitecontent-website-prod07.ol.epicgames.com/content/api/pages/fortnite-game';
+/** Epic's own news feed (the same news the game shows). Used when fortnite.com refuses this server, which hosting companies' addresses often get. */
+async function fortniteFromFeed(value, name) {
+  const data = await page.fetchJson(FN_FEED);
+  let items = (data.battleroyalenews?.news?.messages || []).filter(m => m && m.title && !m.hidden);
+  if (value === 'patch-notes') items = items.filter(m => FN_PATCH.test(m.title));
+  if (!items.length) throw new Error(value === 'patch-notes' ? 'there is no update article in it right now' : 'it has no news right now');
+  const m = items[0];
+  return { id: `fortnite-news:${m.title}`, title: m.title, url: FN_NEWS, body: m.body || '', bodyKind: 'text', image: m.image || null, icon: null, date: Date.parse(data.lastModified || '') || null, version: verFrom(m.title), game: name || 'Fortnite', source: 'Fortnite', buttons: [{ label: 'Read more on fortnite.com', url: FN_NEWS }] };
+}
+
 /** The newest article on fortnite.com/news (the newest patch or update article for 'patch-notes'). */
 async function fortniteLatest(value, name) {
   // the "all news" and "battle royale" tag pages list the articles; the main news page is the fallback
@@ -74,6 +85,10 @@ async function fortniteLatest(value, name) {
       if (value === 'patch-notes') found = found.filter(l => FN_PATCH.test(l.split('/').pop()));
       if (found.length) { links = found; break; }
     } catch (err) { blocked = err; }
+  }
+  if (!links.length && blocked) {
+    try { return await fortniteFromFeed(value, name); }
+    catch (feedErr) { throw new Error(`fortnite.com would not let the bot in (${blocked.message}), and Epic's news feed did not help (${feedErr.message}). Fortnite may be blocking this server.`); }
   }
   if (!links.length) throw new Error(blocked ? `fortnite.com would not let the bot in (${blocked.message}). Fortnite may be blocking this server.` : `Couldn't find any ${value === 'patch-notes' ? 'update articles' : 'articles'} on fortnite.com. The page may have changed.`);
   const url = links[0], art = await page.fetchText(url, { browser: true }), m = page.pageMeta(art);

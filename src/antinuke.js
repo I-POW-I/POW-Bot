@@ -115,7 +115,8 @@ async function respond(guild, userId, bucket, n, s) {
 async function alert(guild, r) {
   const restored = r.restored ? `Put back from the latest snapshot: ${r.restored.roles} role${r.restored.roles === 1 ? '' : 's'}, ${r.restored.channels} channel${r.restored.channels === 1 ? '' : 's'}${r.restored.failed ? `, ${r.restored.failed} failed` : ''}.` : '';
   const embed = messages.embedOf('antinuke.alert', guild.id, { user: `<@${r.userId}>`, count: r.n, what: BUCKETS[r.bucket].label.toLowerCase(), limit: settings(guild.id).limits[r.bucket], did: r.did, restored }).setTimestamp();
-  const chId = getLogChannel(guild.id, 'modlog') || getLogChannel(guild.id, 'server'), ch = chId ? guild.channels.cache.get(chId) : null;
+  const logs = require('./logs');   // a kind in Logs > Bot protection. The server owner is still messaged below, whatever the switch says
+  const chId = logs.dest(guild, 'botNuke') || (logs.enabled(guild.id, 'botNuke') ? getLogChannel(guild.id, 'server') : null), ch = chId ? guild.channels.cache.get(chId) : null;
   if (ch?.isTextBased()) await ch.send({ embeds: [embed] }).catch(() => {});
   const owner = await guild.fetchOwner().catch(() => null); if (owner) await owner.send({ embeds: [embed] }).catch(() => {});
 }

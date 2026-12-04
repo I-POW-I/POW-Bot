@@ -122,7 +122,7 @@ function attachDisconnectHandler(connection, guildName, channelName) {
         recovering.add(connection);
         entersState(connection, VoiceConnectionStatus.Ready, 30_000)
           .then(() => log('VOICE', 'Voice connection is working again', { guild: guildName, channel: channelName }))
-          .catch(() => log('WARN', 'Voice connection did not come back, the next check will rejoin it', { guild: guildName, channel: channelName }))
+          .catch(() => log('WARN', 'Voice connection did not come back, the next check will rejoin it', { guild: guildName, channel: channelName, state: connection.state?.status }))
           .finally(() => recovering.delete(connection));
       }
     }

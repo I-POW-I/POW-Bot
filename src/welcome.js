@@ -86,7 +86,7 @@ async function giveJoinRoles(member) {
   const c = getGuildConfig(member.guild.id);
   const ids = (c.welcomeRoleIds || []).filter(id => member.guild.roles.cache.has(id));
   if (!ids.length || c.verifyRoleId) return;
-  const usable = ids.filter(id => { const r = member.guild.roles.cache.get(id); return r && !r.managed && r.editable; });
+  const usable = ids.filter(id => { const r = member.guild.roles.cache.get(id); return r && !r.managed && r.editable && !require('./roleGuard').powerful(r).length; });
   if (!usable.length) return;
   await member.roles.add(usable, 'Welcome: roles for new members').catch(err => log('WARN', 'Could not give the join roles', { guild: member.guild.name, err }));
 }

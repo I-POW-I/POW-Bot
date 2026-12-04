@@ -26,7 +26,7 @@ const { log } = require('./logger');
 const DAY = 86_400_000;
 const KEEP = { memberEvents: 90 * DAY };
 const EVERY = 6 * 3_600_000;
-const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'suggestions', 'autoposts', 'custom_replies'];
+const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'autoposts', 'custom_replies'];
 
 // ── Removal ───────────────────────────────────────────────────────────────────
 

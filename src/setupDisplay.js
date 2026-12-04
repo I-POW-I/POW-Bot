@@ -25,7 +25,7 @@ function viewDisplay(guild, user, note) {
   const eff = (area) => LABEL[style.styleFor(guild.id, area)];
   const cardLook = style.styleFor(guild.id, 'commands', true) === 'embed' ? 'Embed' : 'Image';
   const lines = [note,
-    'Choose how the bot\'s messages look in this server.\n**Card style** covers the messages made to be looked at and shared: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer, game update and free game posts. They are dark picture cards (**Image**) or standard Discord boxes (**Embed**). Embeds send faster, and their text can be copied and read aloud by a screen reader.\nEverything else (verification, reaction roles, help, setup, confirmations, polls, announcements, log entries and error replies) is a classic embed unless you change it below.',
+    'Choose how the bot\'s messages look in this server.\n**Card style** covers the messages made to be looked at and shared: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer and free game posts. They are dark picture cards (**Image**) or standard Discord boxes (**Embed**). Embeds send faster, and their text can be copied and read aloud by a screen reader. Game update (patch note) posts are always embeds, so the text is easy to read and copy.\nEverything else (verification, reaction roles, help, setup, confirmations, polls, announcements, log entries and error replies) is a classic embed unless you change it below.',
     globalOff() ? 'The bot owner has switched cards off for every server, so everything is shown as classic embeds right now.' : null,
     forced ? `The bot owner has set this server to **${LABEL[forced]}**, which overrides the choices below.` : null,
   ].filter(Boolean).join('\n\n');
@@ -71,7 +71,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     if (next) saved.cards = next; else delete saved.cards;
     setGuildConfig(guild.id, { uiStyle: saved });
     audit({ action: 'Setup: card style', actor: by, guild, details: next ? 'embed' : 'image' });
-    return respond(interaction, viewDisplay(guild, by, noteGood(next ? 'The panel, member cards, Wrapped, busy times, the weekly recap, the leaderboard and the streamer, game update and free game posts are now sent as embeds. Existing posts change the next time they update.' : 'Those messages are back to picture cards.')));
+    return respond(interaction, viewDisplay(guild, by, noteGood(next ? 'The panel, member cards, Wrapped, busy times, the weekly recap, the leaderboard and the streamer and free game posts are now sent as embeds. Existing posts change the next time they update.' : 'Those messages are back to picture cards.')));
   }
   if (action === 'clock') {
     const next = require('./timezone').clockOf(guild.id) === '24' ? '12' : '24';

@@ -19,11 +19,12 @@ const { getGuildConfig, getEventLogChannel, getLogChannel } = require('./guildCo
 const LOG_TYPES = [
   { key: 'voice',    label: 'Voice activity',        desc: 'Joins, leaves and moves in voice channels' },
   { key: 'messages', label: 'Message logs',          desc: 'Deleted and edited messages (text is kept 7 days so this works)' },
-  { key: 'members',  label: 'Member join/leave',     desc: 'Leaves and kicks, with how long they stayed (staff only)' },
+  { key: 'members',  label: 'Member join/leave',     desc: 'Leaves, kicks and bans, with how long they stayed and why they were removed (staff only)' },
   { key: 'verify',   label: 'Verification',          desc: 'Who passed or failed verification, and why (staff only)' },
   { key: 'server',   label: 'Server changes',        desc: 'Channels, roles, emoji, invites, threads, AutoMod, who did it' },
   { key: 'modlog',   label: 'Moderation actions',    desc: 'Cases: kicks, bans, timeouts, warnings' },
   { key: 'commands', label: 'Command & button logs', desc: 'Every command and button used' },
+  { key: 'protect',  label: 'Bot protection',        desc: "What the bot's own protection did: Do not post catches, message filters, raid and anti-nuke alerts" },
 ];
 
 /** The kinds of event inside a log that staff can switch off. */
@@ -47,7 +48,9 @@ const EVENTS = {
   ],
   members: [
     { key: 'memberLeave', label: 'Leaves',  desc: 'Someone leaves, with how long they stayed and their roles' },
-    { key: 'memberKick',  label: 'Kicks',   desc: 'Someone is kicked, with who did it and why' },
+    { key: 'memberKick',    label: 'Kicked',     desc: 'Someone is kicked by staff or the bot, with who did it and why' },
+    { key: 'memberBan',     label: 'Banned',     desc: 'Someone is banned by staff or the bot, with who did it and why' },
+    { key: 'memberSoftban', label: 'Softbanned', desc: 'Someone is banned and unbanned at once to clear their messages, with who did it and why' },
   ],
   verify: [
     { key: 'verifyJoin', label: 'New members',             desc: 'Someone joins and is checked, with their risk flags' },
@@ -64,6 +67,12 @@ const EVENTS = {
     { key: 'caseUntimeout', label: 'Timeouts removed', desc: 'A timeout is lifted early' },
     { key: 'caseWarn',      label: 'Warnings',        desc: 'A member is warned' },
     { key: 'caseOther',     label: 'Channel locks and slowmode', desc: 'A channel is locked, unlocked or put on slowmode' },
+  ],
+  protect: [
+    { key: 'botTrap',    label: 'Do not post catches',   desc: 'Someone posts in the Do not post channel and is dealt with' },
+    { key: 'botAutomod', label: 'Message filter actions', desc: "The bot's own filters (spam, links, caps, invites) deleted or punished something" },
+    { key: 'botRaid',    label: 'Raid protection',       desc: 'Raid mode switched on or off, and members removed by it' },
+    { key: 'botNuke',    label: 'Anti-nuke alerts',      desc: 'Someone deleted or changed too much too fast, and what the bot did about it' },
   ],
   commands: [
     { key: 'cmdSlash',  label: 'Commands used',   desc: 'Every slash command, with its options and who used it' },
@@ -106,7 +115,10 @@ const OFF = {
   vcBot: 'You will not be told when someone drags this bot out of its voice channel (it still goes back by itself).',
   msgDelete: 'Deleted messages cannot be recovered or attributed. This is the log most servers want for rule-breaking and scams.', msgEdit: 'Edits are not shown, so someone can post something, then change it to something harmless.',
   msgBulk: 'Purges are not recorded and there is no transcript of what was removed.',
-  memberLeave: 'You will not see who left or how long they stayed.', memberKick: 'Kicks done with Discord\'s own tools are not shown here. (Kicks done with /kick still appear in Moderation actions.)',
+  memberLeave: 'You will not see who left or how long they stayed.', memberKick: 'Kicks are not shown here, so you cannot tell who kicked someone or why. (Cases from /kick still appear in Moderation actions.)',
+  memberBan: 'Bans are not shown here, so you cannot tell who banned someone or why. (Cases from /ban still appear in Moderation actions.)', memberSoftban: 'Softbans are not shown here, so you cannot tell who did it or why. (Cases from /softban still appear in Moderation actions.)',
+  botTrap: 'You will not see who posted in the Do not post channel or what the bot did about it. They are still dealt with.', botAutomod: 'You will not see what the bot\'s message filters removed. They still work.',
+  botRaid: 'You will not be told when raid mode starts or stops, or who it removed. It still works.', botNuke: 'You will not see anti-nuke alerts here. The server owner is still messaged directly, and the bot still acts.',
   verifyJoin: 'New members are not announced to staff with their risk flags.', verifyPass: 'You will not see who passed verification or how.',
   verifyFail: 'Members held for staff, or that failed, are not posted, and the Approve and Deny buttons that come with those posts are not shown. Leave this on if staff approve people from the log.',
   verifyRaid: 'You will not get the warning when many people join in a minute.',
@@ -212,6 +224,7 @@ function channelOf(guildId, kind) {
   const own = routes(guildId)[kind];
   if (own) return own;
   if (type === 'server') return serverLogChannel(guildId);
+  if (type === 'protect') return getLogChannel(guildId, 'protect') || getLogChannel(guildId, 'modlog');   // until a Bot protection log is chosen, these go where they always went
   return FILTERED.has(type) ? getEventLogChannel(guildId, type) : getLogChannel(guildId, type);   // the owner's "server logs" switch does not silence moderation and verification
 }
 
@@ -220,11 +233,13 @@ function channelOf(guildId, kind) {
  *   kind     a key from EVENTS ('vcJoin', 'roles', 'caseBan'...)
  *   ctx      { userId, member, user }   who caused it, when known
  *            { channelId }             the channel it happened in, when known
+ *            { override }              a channel the feature itself was set up with (used unless the kind has its own)
  */
 function dest(guild, kind, ctx = {}) {
   const type = KIND_TYPE[kind];
   if (!type || !enabled(guild.id, kind)) return null;
-  const channelId = channelOf(guild.id, kind);
+  // ctx.override: a channel the feature was given in its own setup (the Do not post log, raid alerts...). A channel chosen for this kind still wins.
+  const channelId = ctx.override && !routes(guild.id)[kind] ? ctx.override : channelOf(guild.id, kind);
   if (!channelId) return null;
   if (!FILTERED.has(type)) return channelId;
   if (ctx.userId) {
@@ -251,9 +266,9 @@ const SETS = [
   { id: 'standard',   label: 'Standard',   desc: 'Most things, without the noisy ones: no stream starts, button presses, nicknames, names and avatars, or rare audit events.',
     off: ['vcStreamStart', 'vcStreamStop', 'cmdButton', 'nicknames', 'profile', 'other', 'stages'] },
   { id: 'staff',      label: 'Staff and safety', desc: 'Moderation, verification, leaves, channels, roles, permissions, webhooks and server settings. No voice, message or command logs.',
-    on: ['memberLeave', 'memberKick', 'vcKick', 'vcModMove', 'verifyJoin', 'verifyPass', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther', 'channels', 'roles', 'memberroles', 'invites', 'webhooks', 'server', 'automod', 'msgBulk'] },
+    on: ['memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botAutomod', 'botRaid', 'botNuke', 'vcKick', 'vcModMove', 'verifyJoin', 'verifyPass', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther', 'channels', 'roles', 'memberroles', 'invites', 'webhooks', 'server', 'automod', 'msgBulk'] },
   { id: 'quiet',      label: 'Quiet',      desc: 'Only what matters: deleted messages, leaves, failed verification, bans, kicks, timeouts, warnings, channel, role and server changes.',
-    on: ['msgDelete', 'msgBulk', 'memberLeave', 'memberKick', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseKick', 'caseTimeout', 'caseWarn', 'channels', 'roles', 'server', 'webhooks'] },
+    on: ['msgDelete', 'msgBulk', 'memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botRaid', 'botNuke', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseKick', 'caseTimeout', 'caseWarn', 'channels', 'roles', 'server', 'webhooks'] },
 ];
 /** The kinds a set turns off. */
 function setOff(set) {
@@ -289,6 +304,13 @@ function clarify() {
       const routesNow = { ...(c.logRoutes || {}) };
       for (const [old, to] of Object.entries(SPLIT)) if (routesNow[old]) for (const k of to) routesNow[k] = routesNow[k] || routesNow[old];
       setGuildConfig(id, { logOff: widen(getGuildConfig(id).logOff), logRoutes: routesNow, voiceKindsSplit: true });
+    }
+    // "Removed (kicked, banned, softbanned)" was split into three kinds: whatever it was set to still holds for all three
+    if (!c.removalKindsSplit) {
+      const now = getGuildConfig(id), r = { ...(now.logRoutes || {}) };
+      if (r.memberKick) { r.memberBan = r.memberBan || r.memberKick; r.memberSoftban = r.memberSoftban || r.memberKick; }
+      const wasOff = (now.logOff || []).includes('memberKick');
+      setGuildConfig(id, { ...(wasOff ? { logOff: [...new Set([...(now.logOff || []), 'memberBan', 'memberSoftban'])] } : {}), logRoutes: r, removalKindsSplit: true });
     }
     if (!c.verifyLogSplit) {
       if (c.logChannels?.members && !c.logChannels?.verify) setLogChannel(id, 'verify', c.logChannels.members);

@@ -17,6 +17,7 @@ const saveMenus = (guildId, list) => setGuildConfig(guildId, { roleMenus: list }
 const newId = () => Math.random().toString(36).slice(2, 8);
 
 /** Roles the bot could not hand out: @everyone, integration-managed ones, and any at or above the bot's own top role. */
+const roleGuard = require('./roleGuard');
 function problems(guild, roleIds) {
   const me = guild.members.me, out = [];
   for (const id of roleIds) {
@@ -25,6 +26,7 @@ function problems(guild, roleIds) {
     if (r.id === guild.id) out.push(`**@everyone** can't be handed out`);
     else if (r.managed) out.push(`**${r.name}** is managed by an integration`);
     else if (me && r.position >= me.roles.highest.position) out.push(`**${r.name}** is above my highest role: move my role higher`);
+    else if (roleGuard.powerful(r).length) out.push(`**${r.name}** has powerful permissions (${roleGuard.powerful(r).slice(0, 3).join(', ')}): a menu cannot hand it out`);
   }
   return out;
 }
@@ -57,6 +59,7 @@ async function handle(interaction) {
   for (const id of menu.roleIds) {
     const role = guild.roles.cache.get(id);
     if (!role) continue;
+    if (roleGuard.powerful(role).length) { skipped.push(role); continue; }   // a menu made before the rule, or a role that gained powers since
     const has = member.roles.cache.has(id);
     if (chosen.has(id) && !has) (role.editable ? add : skipped).push(role);
     else if (!chosen.has(id) && has) (role.editable ? remove : skipped).push(role);

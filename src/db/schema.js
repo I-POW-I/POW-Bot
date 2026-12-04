@@ -17,7 +17,8 @@ const TABLES = [
   { name: 'game_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'app_id', 'game_name', 'channel_id', 'role_id', 'last_post_id', 'color'], sum: 'id' },
   { name: 'birthdays',              key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'month', 'day', 'year', 'tz', 'set_by', 'locked', 'last_year', 'role_until', 'created_at'], sum: 'created_at' },
   { name: 'snapshots',              key: ['id'],   cols: ['id', 'guild_id', 'taken_at', 'reason', 'data'], sum: 'taken_at' },
-  { name: 'giveaways',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'prize', 'winners', 'ends_at', 'host_id', 'status', 'start_at', 'req_role', 'req_voice_min', 'req_age_days', 'winner_ids'], sum: 'ends_at' },
+  { name: 'giveaways',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'prize', 'winners', 'ends_at', 'host_id', 'status', 'start_at', 'req_role', 'req_voice_min', 'req_age_days', 'winner_ids', 'opts', 'claimed_ids', 'claim_until', 'repeat_ms', 'extended'], sum: 'ends_at' },
+  { name: 'giveaway_templates',     key: ['id'],   cols: ['id', 'guild_id', 'name', 'opts', 'created_by'], sum: 'id' },
   { name: 'giveaway_entries',       key: ['giveaway_id', 'user_id'], cols: ['giveaway_id', 'user_id', 'at'], sum: 'at' },
   { name: 'suggestions',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'thread_id', 'author_id', 'text', 'status', 'reason', 'decided_by', 'created_at'], sum: 'created_at' },
   { name: 'suggestion_votes',       key: ['suggestion_id', 'user_id'], cols: ['suggestion_id', 'user_id', 'vote'], sum: 'vote' },
@@ -117,6 +118,19 @@ function migrations(dialect) {
         'CREATE INDEX IF NOT EXISTS idx_autoposts_guild ON autoposts (guild_id)',
         `CREATE TABLE IF NOT EXISTS custom_replies (id ${ID}, guild_id TEXT NOT NULL, kind TEXT NOT NULL, trigger TEXT NOT NULL, reply TEXT NOT NULL, embed_title TEXT, cooldown_s ${INT} NOT NULL DEFAULT 5, role_ids TEXT, channel_ids TEXT, uses ${INT} NOT NULL DEFAULT 0, created_by TEXT)`,
         'CREATE INDEX IF NOT EXISTS idx_custom_guild ON custom_replies (guild_id, kind)',
+      ],
+    },
+    {
+      // Giveaway options (extra rules, several prizes, claim time, repeats) and saved giveaway templates
+      id: 7, name: 'giveaway options',
+      sql: [
+        'ALTER TABLE giveaways ADD COLUMN opts TEXT',
+        'ALTER TABLE giveaways ADD COLUMN claimed_ids TEXT',
+        `ALTER TABLE giveaways ADD COLUMN claim_until ${INT}`,
+        `ALTER TABLE giveaways ADD COLUMN repeat_ms ${INT}`,
+        `ALTER TABLE giveaways ADD COLUMN extended ${INT} NOT NULL DEFAULT 0`,
+        `CREATE TABLE IF NOT EXISTS giveaway_templates (id ${ID}, guild_id TEXT NOT NULL, name TEXT NOT NULL, opts TEXT NOT NULL, created_by TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_gw_templates_guild ON giveaway_templates (guild_id)',
       ],
     },
   ];

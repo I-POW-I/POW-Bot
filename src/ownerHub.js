@@ -606,7 +606,6 @@ function viewAudit() {
 
 async function runReregister(client, by) {
   const rest = new REST({ version: '10' }).setToken(process.env.BOT_TOKEN);
-  await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: [] });
   let cleared = 0;
   for (const guild of client.guilds.cache.values()) {
     try { await rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id), { body: [] }); cleared++; } catch { /* no access */ }

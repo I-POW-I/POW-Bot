@@ -21,9 +21,9 @@ const CATEGORIES = [
     id: 'panel', label: 'Voice panel',
     text: [
       'The panel shows which channel I am in and for how long, and updates by itself. Its title is the channel I am in.',
-      '**Join**: choose the voice channel I should join (yours, or any other). *(Manage Server)*',
-      '**Move**: pick another channel and confirm. *(Manage Server or the bot control role)*',
-      '**Leave**: confirm and I leave. *(server owner or the bot control role)*',
+      '**Join**: choose the voice channel I should join (yours, or any other). *(Manage Server, or a role set in /setup > Who can do what)*',
+      '**Move**: pick another channel and confirm. *(same as Join)*',
+      '**Leave**: confirm and I leave. *(same as Join)*',
       '**My card**: your voice time, sessions, streaks (current and longest), busiest day, streaming time and favourite channel.',
       '**Busy times**: how many people are in voice now, how many usually are at this time, and when it is busiest.',
       '**Weekly recap**: the last 7 days in voice.',
@@ -80,7 +80,7 @@ const CATEGORIES = [
     text: [
       'Set these up in **`/setup` > Community tools**, **Onboarding** and **Birthdays**. Each one can be switched off by the bot owner for a server.',
       '**Birthdays**: members save theirs with **`/birthday`**, friends can add one there too, and the bot posts on the day (with an optional birthday role). The same panel shows the coming birthdays and lets you lock, remove or set the time zone of yours.',
-      '**Giveaways**: **`/giveaway`** opens a panel: pick the channel and a role if you want one, set entry rules (voice time, account age), then start a giveaway with a prize, a time and the number of winners. The same panel ends or rerolls one and lists what is running. *(Manage Server)*',
+      '**Giveaways**: **`/giveaway`** opens a panel. Start a giveaway with one prize or several (each with its own winners), a length, a later start and an optional repeat. Pages cover who can enter (role, voice time, account age, time in the server, messages, roles that cannot enter or skip the rules, bonus entries), how the post looks (look A or B, colour, button text and colour, banner, own wording, roles to ping), and extras (a minimum number of entrants, roles for winners, a message to winners, a time to claim with an automatic new winner). The same panel edits a running giveaway, ends it, deletes it without winners, rerolls any number of winners, shows who entered, and keeps templates. *(Manage Server, or a role set in /setup > Who can do what)*',
       '**Suggestions**: members post with **`/suggest`** and everyone votes with buttons. Staff decide with **`/suggestion`** (a panel with Approved, Denied, Considered and Implemented) and give a reason. Each one can get its own discussion thread.',
       '**Events**: **`/event`** opens a panel that plans a Discord event (voice, stage or somewhere else). The bot can remind people and make the next one when it repeats. *(Manage Events)*',
       '**Custom replies**: your own commands and keyword replies. Members run commands with **`/reply`**.',

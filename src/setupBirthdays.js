@@ -163,7 +163,8 @@ async function handle(interaction, { guild, by, action, arg }) {
     await interaction.deferUpdate();
     const picked = interaction.roles.first();
     if (!picked) { patch({ birthdayRoleId: null, birthdayRoleOn: false }); done('role cleared'); return roleView(noteGood('Cleared.')); }
-    if (picked.managed || picked.id === guild.id || !picked.editable) return roleView(noteBad(`I can't give ${picked.name}: it is a bot role, @everyone, or above my role.`));
+    const refused = require('./roleGuard').refusal(guild, picked);
+    if (refused) return roleView(noteBad(refused));
     patch({ birthdayRoleId: picked.id, birthdayRoleOn: true }); done('role set', picked.name); return roleView(noteGood(`${picked} is given for 24 hours on each birthday.`));
   }
   if (action === 'rt') { await interaction.deferUpdate(); const now = b.settings(guild.id).roleOn; patch({ birthdayRoleOn: !now }); done(`role ${!now ? 'on' : 'off'}`); return roleView(); }

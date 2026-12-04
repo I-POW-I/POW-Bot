@@ -85,7 +85,8 @@ async function postUpdate(client, sub, update) {
   const channel = await fetchChannel(client, sub.channel_id);
   if (!channel) return false;
   const card = buildUpdateCard({ ...update, game: sub.game_name || update.game });
-  await channel.send({ content: sub.role_id ? `<@&${sub.role_id}>` : undefined, ...card, showpiece: 'links' });
+  // patch notes are read and copied, so they always go out as a classic embed, whatever look the server chose (free games and streams stay cards)
+  await channel.send({ content: sub.role_id ? `<@&${sub.role_id}>` : undefined, ...card, plainEmbeds: true, allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });   // the one role this subscription pings
   return true;
 }
 
@@ -110,7 +111,8 @@ async function pollUpdates(client) {
 
     if (!fetched.has(sub.app_id)) {
       try { fetched.set(sub.app_id, await fetchLatest(sub)); }
-      catch (err) { fetched.set(sub.app_id, err); warnOnce(sub.app_id, `Could not read updates for ${sub.game_name}`, { tag: 'GAMES', source: sub.app_id, err }); }
+      // a refused request is one plain line, anything else keeps its trace
+      catch (err) { fetched.set(sub.app_id, err); warnOnce(sub.app_id, `Could not read updates for ${sub.game_name}`, /answered \d{3}|would not let/i.test(err.message) ? { tag: 'GAMES', source: sub.app_id, error: err.message } : { tag: 'GAMES', source: sub.app_id, err }); }
       await new Promise(r => setTimeout(r, 1000));
     }
     const update = fetched.get(sub.app_id);
@@ -160,7 +162,7 @@ async function checkEpicGames(client) {
 
       for (let i = 0; i < current.length; i++) {
         const { embed, row } = buildEpicGameEmbed(current[i]);
-        await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links' });
+        await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links', allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });
         if (i < current.length - 1) await new Promise(r => setTimeout(r, 1000));
       }
 
@@ -217,7 +219,7 @@ async function checkGiveaways(client, appId) {
 
       for (let i = 0; i < newGames.length; i++) {
         const { embed, row } = await newGames[i].build();
-        await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links' });
+        await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links', allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });
         if (i < newGames.length - 1) await new Promise(r => setTimeout(r, 1000));
       }
 

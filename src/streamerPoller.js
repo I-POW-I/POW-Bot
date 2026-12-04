@@ -182,6 +182,7 @@ async function checkSubscriptionLocked(client, sub) {
       const content = sub.role_id && reason === 'new' ? `<@&${sub.role_id}>` : undefined;   // recovery posts don't ping again
       const message = await channel.send({
         content,
+        allowedMentions: content ? { roles: [sub.role_id] } : { parse: [] },
         embeds:     [buildLiveEmbed(sub.platform, sub, status)],
         components: [buildWatchButton(status.url)],
         liveStamp:  true,

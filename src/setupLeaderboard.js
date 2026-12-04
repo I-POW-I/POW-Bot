@@ -180,6 +180,8 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'tierrole') {
     const index = Number(arg), chosen = interaction.roles.first();
     if (!s.tiers[index]) return show(noteBad('That tier no longer exists.'));
+    const refused = chosen && require('./roleGuard').powerful(chosen).length ? require('./roleGuard').refusal(guild, chosen) : null;
+    if (refused) return show(noteBad(refused));
     if (chosen && !chosen.editable) return respond(interaction, { ...viewTierRole(guild, index), content: `I can't give out ${chosen.name}: my highest role must be above it. Server Settings, Roles, drag my role higher.` });
     s.tiers[index].roleId = chosen?.id || null;
     lb.save(guild.id, s);

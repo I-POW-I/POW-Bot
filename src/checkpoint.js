@@ -107,8 +107,9 @@ function diagnose(guild) {
   if (lacking.length) problems.push(`I need **${lacking.join(' and ')}** in ${channel} to delete what they post.`);
   const need = ACTIONS[s.action].needs;
   if (!me.permissions.has(P[need])) problems.push(`**${ACTIONS[s.action].label}** needs the **${NEEDS_LABEL[need]}** permission, which I don't have.`);
-  const logId = s.logChannelId || getLogChannel(guild.id, 'modlog');
-  if (!logId) problems.push('No log channel is set, so catches will not be logged. Choose one below, or set a Moderation log in **Logs**.');
+  const logId = s.logChannelId || require('./logs').channelOf(guild.id, 'botTrap');
+  if (!logId) problems.push('No log channel is set, so catches will not be logged. Choose one below, or set a Bot protection or Moderation log in **Logs**.');
+  else if (!require('./logs').enabled(guild.id, 'botTrap')) problems.push('Do not post catches are switched off in **Logs** > Bot protection, so they will not be logged.');
   else {
     const lc = guild.channels.cache.get(logId);
     if (!lc) problems.push('The log channel was deleted. Choose it again.');
@@ -138,8 +139,9 @@ function logEntry({ user, member, message, result, s, test }) {
   return embed;
 }
 
-async function sendLog(guild, s, embed) {
-  const id = s.logChannelId || getLogChannel(guild.id, 'modlog');
+async function sendLog(guild, s, embed, { test = false } = {}) {
+  // the Do not post catches are a kind in Logs > Bot protection: switched off there, nothing is written (the test button always writes)
+  const id = test ? (s.logChannelId || require('./logs').channelOf(guild.id, 'botTrap')) : require('./logs').dest(guild, 'botTrap', { override: s.logChannelId });
   const channel = id ? guild.channels.cache.get(id) || await guild.channels.fetch(id).catch(() => null) : null;
   if (channel?.isTextBased()) await channel.send({ embeds: [embed] }).catch(err => log('WARN', 'Security Check Point: could not write the log', { guild: guild.name, err }));
 }
@@ -155,7 +157,7 @@ function dmFor(guild, s) {
 
 /** Do what the server chose. Returns { ok, text } and never throws. */
 async function act(guild, user, member, s) {
-  const reason = 'Security Check Point: posted in the trap channel';
+  const reason = 'Security Check Point: posted in the Do not post channel';
   const seconds = Math.floor(DELETE_WINDOWS[s.deleteWindow] / 1000);
   try {
     if (s.dm) await user.send(dmFor(guild, s)).catch(() => {});   // before the action, while a DM can still be sent
@@ -199,7 +201,7 @@ async function handleMessage(message) {
       save(guild.id, { ...s, caught: s.caught + 1 });
       try {   // it is a case like any other, so /history shows it
         const c = await require('./moderation').createCase({ guildId: guild.id, user: message.author, moderator: guild.client.user, action: s.action,
-          reason: 'Security Check Point: posted in the trap channel', durationMs: s.action === 'timeout' ? TIMEOUTS[s.timeout] : null });
+          reason: 'Security Check Point: posted in the Do not post channel', durationMs: s.action === 'timeout' ? TIMEOUTS[s.timeout] : null });
         result.text += ` Case #${c.number}.`;
       } catch (err) { log('WARN', 'Security Check Point: could not record the case', { err }); }
     }
@@ -215,10 +217,10 @@ async function handleMessage(message) {
 /** Sends a clearly marked sample entry to the log channel. Returns true if it could. */
 async function sendTest(guild, by) {
   const s = settings(guild.id);
-  const id = s.logChannelId || getLogChannel(guild.id, 'modlog');
+  const id = s.logChannelId || require('./logs').channelOf(guild.id, 'botTrap');
   if (!id) return false;
   const member = guild.members.cache.get(by.id) || await guild.members.fetch(by.id).catch(() => null);
-  await sendLog(guild, s, logEntry({ user: by, member, message: { content: 'Sample message from the test button', attachments: { size: 0 } }, result: { ok: true, text: '' }, s, test: true }));
+  await sendLog(guild, s, logEntry({ user: by, member, message: { content: 'Sample message from the test button', attachments: { size: 0 } }, result: { ok: true, text: '' }, s, test: true }), { test: true });
   return true;
 }
 
