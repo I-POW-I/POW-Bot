@@ -3,7 +3,7 @@
  * Settings and placeholders: src/cards.js. Screens: src/setupWelcome.js.
  */
 
-const { EmbedBuilder, AttachmentBuilder } = require('discord.js');
+const { EmbedBuilder, AttachmentBuilder, GuildMemberFlags } = require('discord.js');
 const { getGuildConfig } = require('./guildConfig');
 const { selectOne } = require('./database');
 const { generateCard } = require('./imageGenerator');
@@ -93,12 +93,28 @@ async function onJoin(member) {
   await giveJoinRoles(member);
 }
 
+/** When a new member gets the join roles: at once, after they accept the rules (Discord's rules screening), after Discord's onboarding, or both. */
+const WHEN = {
+  join:       { label: 'Straight away', desc: 'The moment they join. This skips Discord\'s rules screening, so do not use it with that.' },
+  rules:      { label: 'After they accept the rules', desc: 'Once they agree in Discord\'s rules screening (Safety Setup > DM and Spam Protection)' },
+  onboarding: { label: 'After they finish onboarding', desc: 'Once they finish Discord\'s onboarding questions. Needs onboarding to be switched on in Server Settings' },
+  both:       { label: 'After rules and onboarding', desc: 'Both of the above' },
+};
+const whenOf = (c) => (WHEN[c.welcomeRoleWhen] ? c.welcomeRoleWhen : 'join');
+
+/** Has this member reached the point the server chose? `pending` is Discord's own "has not accepted the rules yet". */
+function ready(member, when) {
+  const rules = member.pending !== true;
+  const onboarded = !!member.flags?.has?.(GuildMemberFlags.CompletedOnboarding);
+  return when === 'rules' ? rules : when === 'onboarding' ? onboarded : when === 'both' ? rules && onboarded : true;
+}
+
 /** Roles every new member gets. Skipped when verification is set up, because that decides who gets which role. */
 async function giveJoinRoles(member) {
   const c = getGuildConfig(member.guild.id);
   const ids = (c.welcomeRoleIds || []).filter(id => member.guild.roles.cache.has(id));
-  if (!ids.length || c.verifyRoleId) return;
-  const usable = ids.filter(id => { const r = member.guild.roles.cache.get(id); return r && !r.managed && r.editable && !require('./roleGuard').powerful(r).length; });
+  if (!ids.length || c.verifyRoleId || member.user?.bot || !ready(member, whenOf(c))) return;
+  const usable = ids.filter(id => { const r = member.guild.roles.cache.get(id); return r && !r.managed && r.editable && !require('./roleGuard').powerful(r).length && !member.roles.cache.has(id); });
   if (!usable.length) return;
   await member.roles.add(usable, 'Welcome: roles for new members').catch(err => log('WARN', 'Could not give the join roles', { guild: member.guild.name, err }));
 }
@@ -116,4 +132,14 @@ async function onLeave(member) {
   } catch (err) { log('WARN', 'Failed to build the leave post', { guild: guild.name, err }); }
 }
 
-module.exports = { buildPost, onJoin, onLeave, giveJoinRoles, isReturning, hasContent, cardAllowed, CARD_BURST };
+/** A member changed: if they just accepted the rules or finished onboarding, they may be due their join roles. Only members who joined in the last two weeks. */
+async function onMemberUpdate(before, after) {
+  if (after.user?.bot || !after.guild) return;
+  const c = getGuildConfig(after.guild.id);
+  if (!(c.welcomeRoleIds || []).length || whenOf(c) === 'join' || !require('./features').on('welcome', after.guild.id)) return;
+  const changed = before.partial || before.pending !== after.pending || (before.flags?.bitfield ?? 0) !== (after.flags?.bitfield ?? 0);
+  if (!changed || !after.joinedTimestamp || Date.now() - after.joinedTimestamp > 14 * 86_400_000) return;
+  await giveJoinRoles(after);
+}
+
+module.exports = { buildPost, onJoin, onLeave, onMemberUpdate, giveJoinRoles, WHEN, whenOf, isReturning, hasContent, cardAllowed, CARD_BURST };

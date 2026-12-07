@@ -108,7 +108,7 @@ async function summary(guild) {
     { key: 'panel',   core: true,  done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Post the control panel' },
     { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet. Start here' },
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
-    { key: 'verify',  core: true,  done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Pick the verified role' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
+    { key: 'verify',  core: false, done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Off. Optional: Discord\'s own rules screening and onboarding can do this job' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
     { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
     { key: 'control', core: false, done: !!c.botControlRoleId,                     text: c.botControlRoleId ? `Bot managers: ${role(c.botControlRoleId)}` : 'Manage Server can use everything. Add roles if you like' },
     { key: 'streamers', core: false, done: streamers > 0,                          text: streamers ? `${streamers} streamer(s) watched` : 'None yet' },
@@ -452,6 +452,11 @@ async function handleInteraction(interaction, client) {
     const s = verification.settings(guild.id);
     if (action === 'role' || action === 'unv') {
       const picked = interaction.roles.first();
+      if (!picked) {   // the role was cleared with the x on the menu
+        if (action === 'role') setGuildConfig(guild.id, { verifyRoleId: null, verifyEnabledAt: null }); else setGuildConfig(guild.id, { unverifiedRoleId: null });
+        done(action === 'role' ? 'verification turned off' : 'unverified role cleared');
+        return await show('verify', noteGood(action === 'role' ? 'Verified role cleared, so verification is **off**. A verification message that is already posted stays in its channel until you delete it.' : 'Unverified role cleared.')), true;
+      }
       const refused = require('./roleGuard').refusal(guild, picked) ;
       if (picked.id === guild.id || picked.managed || (refused && !/above my own role/.test(refused))) return await show('verify', noteBad(refused || 'Pick a normal role (not @everyone or a bot role).')), true;
       const editable = picked.editable && guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles);

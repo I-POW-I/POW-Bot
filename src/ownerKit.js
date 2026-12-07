@@ -382,7 +382,7 @@ async function viewNative(guild, note) {
     '**The server settings** this tries to set: the rules channel (〉rules), the updates channel (〉staff-news), verification level Medium, and 〉AFK as the AFK channel after 5 minutes.',
     '',
     '**Two things I cannot do for you:**',
-    '• Turn on **Rules Screening** (Server Settings > Safety Setup > Rules screening). Discord gives bots no access to it.',
+    '• Turn on **Rules Screening** (Server Settings > Safety Setup > DM and Spam Protection > Edit > Members must accept rules before they can talk or DM). Discord gives bots no access to it.',
     '• The **welcome screen** shown in the server guide, if you want one.',
   ].filter(Boolean).join('\n'));
   return { embeds: [embed], components: [row(btn('owner:kit_onb', 'Set the onboarding', ButtonStyle.Primary), btn('owner:kit_srv', 'Set the server settings', ButtonStyle.Primary), back())] };
