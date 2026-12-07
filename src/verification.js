@@ -503,7 +503,7 @@ async function handleModal(interaction, client, guildId, nonce) {
       lockouts.set(key, Date.now() + LOCKOUT_MS);
       await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
-      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], ...(wantsButtons(s) ? { components: [staffButtons(guild.id, member.id)] } : {}) }, 'verifyFail');
+      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], ...(wantsButtons(settings(guild.id)) ? { components: [staffButtons(guild.id, member.id)] } : {}) }, 'verifyFail');
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
     }

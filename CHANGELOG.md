@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.19.1
+
+Small fixes to 5.19.0. Nothing here needs a change in the Developer Portal.
+
+- **Owner switches.** `/voice` now has its own switch in `/owner` > Features (Voice control), and it also covers Join, Move and Leave on the panel and the call card. The Stats panel and the voice panel buttons follow the Voice leaderboard and Wrapped switches: a switched-off item answers with the usual "switched off" message, and `/stats` greys it out.
+- **Server tools.** There are now more features than fit in one menu, so `/owner` > Servers > one server shows the lock list in two menus.
+- **Verification.** After too many wrong codes, the staff log post could fail and the member never got the "try again later" message. Fixed.
+
 ## 5.19.0
 
 Voice and stats get their own commands, the voice panel and the call card can look the way you want, and the Security Check Point has a new look. Nothing here needs a change in the Developer Portal.

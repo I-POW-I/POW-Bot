@@ -4,6 +4,7 @@
  *
  *   on(key, guildId)      true when the feature may run (not off everywhere, not locked for that server)
  *   forCommand(name)      which feature a slash command belongs to, or null
+ *   forStat(what)         which feature a /stats or voice panel item belongs to, or null
  *   offReply(...)         the "switched off" message, worded by the owner (Messages > System)
  */
 
@@ -26,6 +27,7 @@ const LIST = [
   { key: 'onboarding',      label: 'Onboarding',             desc: 'The Get started message: rules, roles, intro',        commands: [] },
   { key: 'verification',    label: 'Verification',           desc: 'Joining checks, the verified role, auto-kick',         commands: [] },
   { key: 'serverLogs',      label: 'Server logs',            desc: 'Voice, message, member and server logs',               commands: [] },
+  { key: 'voiceControl',    label: 'Voice control',          desc: 'The /voice command and the Join, Move and Leave buttons on the panel and the call card', commands: ['voice'] },
   { key: 'leaderboard',     label: 'Voice leaderboard',      desc: 'The leaderboard command and scheduled posts',          commands: ['leaderboard'] },
   { key: 'wrapped',         label: 'Wrapped',                desc: 'The December Server Wrapped post',                     commands: [] },
   { key: 'birthdays',       label: 'Birthdays',              desc: 'The birthday command, posts and the birthday role',   commands: ['birthday'] },
@@ -46,9 +48,13 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
+
+/** Which feature the things in /stats and on the voice panel belong to. Cards, lookups, busy times and the recap follow the voice leaderboard; the two Wrapped views follow Wrapped. */
+const STAT_FEATURE = { card: 'leaderboard', lookup: 'leaderboard', busy: 'leaderboard', recap: 'leaderboard', leaderboard: 'leaderboard', mywrapped: 'wrapped', swrapped: 'wrapped' };
+const forStat = (what) => STAT_FEATURE[what] || null;
 
 const get = (key) => BY_KEY.get(key) || null;
 const forCommand = (name) => BY_COMMAND.get(name) || null;
@@ -108,4 +114,4 @@ function offReply(key, guildId, guildName) {
   return { embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] };
 }
 
-module.exports = { LIST, LOCKABLE, get, forCommand, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, inBeta, betaGuilds, isBetaFor, setBeta, setBetaGuild, offReply };
+module.exports = { LIST, LOCKABLE, get, forCommand, forStat, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, inBeta, betaGuilds, isBetaFor, setBeta, setBetaGuild, offReply };

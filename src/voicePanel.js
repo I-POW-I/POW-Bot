@@ -274,10 +274,23 @@ async function userPick(interaction) {
 
 const IDS = /^bot_(join|join_here|join_pick|join_channel|move|move_pick|move_ok|move_no|leave|leave_ok|leave_no|myinfo|lookup|lookup_user|leaderboard|info|busy|recap|swrapped|mywrapped|more)(:|$)/;
 
+/** The feature the bot owner can switch off that this button or menu belongs to, or null. Join, Move and Leave are Voice control; the rest follow the leaderboard and Wrapped. */
+function featureOf(interaction) {
+  const name = interaction.customId.split(':')[0].slice(4);
+  if (/^(join|join_here|join_pick|join_channel|move|move_pick|move_ok|leave|leave_ok)$/.test(name)) return 'voiceControl';
+  if (name === 'more') return require('./features').forStat(interaction.values?.[0]);
+  return require('./features').forStat({ myinfo: 'card', lookup_user: 'lookup', info: 'leaderboard' }[name] || name);
+}
+
 /** True when the interaction belonged to the voice panel and has been answered. */
 async function handle(interaction, client) {
   const id = interaction.customId;
   if (!id || !interaction.guild || !IDS.test(id)) return false;
+  const features = require('./features'), feature = featureOf(interaction);
+  if (feature && !features.on(feature, interaction.guild.id)) {
+    await interaction.reply({ ...features.offReply(feature, interaction.guild.id, interaction.guild.name), flags: EPHEMERAL }).catch(() => {});
+    return true;
+  }
   try {
     if (interaction.isButton()) await button(interaction, client);
     else if (interaction.isUserSelectMenu() && id === 'bot_lookup_user') await userPick(interaction);

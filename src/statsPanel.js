@@ -16,11 +16,17 @@ const { log } = require('./logger');
 
 const eph = [MessageFlags.Ephemeral], BLUE = 0x5865F2;
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
-const button = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const screen = (title, description) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Voice stats' }).setTitle(title).setDescription(description);
 
 /** What the panel can show. `lookup` asks for a member first. */
 const THINGS = { card: 'My card', lookup: 'Look up a member', busy: 'Busy times', recap: 'Weekly recap', mywrapped: 'My Wrapped', swrapped: 'Server Wrapped' };
+
+/** The feature the owner has switched off for this server that this item belongs to, or null when it may run. */
+function offFeature(guildId, what) {
+  const features = require('./features'), key = features.forStat(String(what).split('-')[0]);
+  return key && !features.on(key, guildId) ? key : null;
+}
 
 /** Where /stats works in a server: { mode: 'anywhere' | 'channel', channelId }. */
 function settings(guildId) {
@@ -63,15 +69,15 @@ const stats = {
   async view(i, d, note) {
     const wrong = wrongChannel(i);
     if (wrong) return { content: wrong };
-    const s = settings(i.guildId);
+    const s = settings(i.guildId), off = (what) => !!offFeature(i.guildId, what);
     const embed = screen('Voice stats', [note, s.mode === 'channel'
       ? 'Pick what you want to see. Then you choose whether to keep it to yourself or post it here for everyone.'
       : 'Pick what you want to see. Only you see the answer.'].filter(Boolean).join('\n\n'));
     return {
       embeds: [embed],
       components: [
-        row(button('pnl:stats:card', THINGS.card, ButtonStyle.Primary), button('pnl:stats:lookup', THINGS.lookup, ButtonStyle.Primary), button('pnl:stats:busy', THINGS.busy)),
-        row(button('pnl:stats:recap', THINGS.recap), button('pnl:stats:mywrapped', THINGS.mywrapped), button('pnl:stats:swrapped', THINGS.swrapped)),
+        row(button('pnl:stats:card', THINGS.card, ButtonStyle.Primary, off('card')), button('pnl:stats:lookup', THINGS.lookup, ButtonStyle.Primary, off('lookup')), button('pnl:stats:busy', THINGS.busy, ButtonStyle.Secondary, off('busy'))),
+        row(button('pnl:stats:recap', THINGS.recap, ButtonStyle.Secondary, off('recap')), button('pnl:stats:mywrapped', THINGS.mywrapped, ButtonStyle.Secondary, off('mywrapped')), button('pnl:stats:swrapped', THINGS.swrapped, ButtonStyle.Secondary, off('swrapped'))),
       ],
     };
   },
@@ -82,6 +88,15 @@ const stats = {
     const s = settings(i.guildId);
 
     if (action === 'cancel') { await i.update({ content: 'Cancelled.', embeds: [], components: [] }); return true; }
+
+    // something the bot owner has switched off for this server
+    const asked = action === 'run' ? String(arg || '').split('.')[0] : action === 'pick' ? 'lookup' : action;
+    const blocked = THINGS[String(asked).split('-')[0]] ? offFeature(i.guildId, asked) : null;
+    if (blocked) {
+      const features = require('./features');
+      await i.reply({ ...features.offReply(blocked, i.guildId, i.guild.name), flags: eph });
+      return true;
+    }
 
     // the member picker, opened by the lookup button
     if (action === 'lookup' && i.isButton()) {

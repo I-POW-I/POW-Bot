@@ -51,10 +51,12 @@ async function serverTools(guild, note) {
       { name: 'Last voice activity', value: lastVoice ? ts(lastVoice) : 'None yet', inline: true },
       { name: 'Panel', value: g.panelMessageId ? `posted in <#${g.panelChannelId}>` : 'not posted', inline: true },
     );
-  const lockMenu = new StringSelectMenuBuilder().setCustomId(`owner:x_lock:${guild.id}`).setPlaceholder('Lock features off for this server…').setMinValues(0).setMaxValues(FEATURES.length)
-    .addOptions(FEATURES.map(([k, label]) => ({ label, value: k, default: locks.includes(k), description: locks.includes(k) ? 'Locked off here' : 'Allowed' })));
+  // a menu holds 25 options at most, so the features are split over as many menus as it takes (x_lock is the first, x_lock2 the second)
+  const lockMenus = [FEATURES.slice(0, 25), FEATURES.slice(25, 50)].filter(part => part.length).map((part, n) => new StringSelectMenuBuilder()
+    .setCustomId(`owner:${n ? 'x_lock2' : 'x_lock'}:${guild.id}`).setPlaceholder(n ? 'Lock more features off for this server…' : 'Lock features off for this server…').setMinValues(0).setMaxValues(part.length)
+    .addOptions(part.map(([k, label]) => ({ label, value: k, default: locks.includes(k), description: locks.includes(k) ? 'Locked off here' : 'Allowed' }))));
   return { embeds: [embed], components: [
-    row(lockMenu),
+    ...lockMenus.map(m => row(m)),
     row(btn(`owner:x_look:${guild.id}`, `Format: ${look ? { auto: 'Smart', card: 'Images', embed: 'Embeds' }[look] : 'server choice'}`, ButtonStyle.Primary),
       btn(`owner:x_export:${guild.id}`, 'Export data'), btn(`owner:x_erase:${guild.id}`, 'Erase data…', ButtonStyle.Danger), btn('owner:to:servers', 'Back to servers')),
     row(btn(`owner:x_loglock:${guild.id}`, cfg.logLocks?.guilds?.[guild.id] ? 'Unlock log settings here' : 'Lock log settings here', cfg.logLocks?.guilds?.[guild.id] ? ButtonStyle.Success : ButtonStyle.Secondary),
@@ -242,7 +244,7 @@ async function handle(interaction, client) {
   const parts = interaction.customId.split(':'), action = parts[1], gid = parts[2];
   const by = interaction.user;
   const guild = gid ? (client || interaction.client).guilds.cache.get(gid) : null;
-  const needsGuild = ['x_srv', 'x_lock', 'x_look', 'x_export', 'x_erase', 'x_erase_yes', 'x_loglock', 'x_loglockall'].includes(action);
+  const needsGuild = ['x_srv', 'x_lock', 'x_lock2', 'x_look', 'x_export', 'x_erase', 'x_erase_yes', 'x_loglock', 'x_loglockall'].includes(action);
   if (needsGuild && !guild) { await interaction.reply({ content: 'I am not in that server any more.', flags: ephemeral }); return true; }
 
   switch (action) {
@@ -284,8 +286,12 @@ async function handle(interaction, client) {
       audit({ action: 'Owner: server look', actor: by, details: `${guild.name}: ${next || 'server choice'}` });
       await interaction.update(await serverTools(guild, next ? `Look forced to **${LOOK_TEXT[next]}** for this server.` : 'This server chooses its own look again.')); return true;
     }
-    case 'x_lock': {
-      const chosen = interaction.values.filter(v => FEATURES.some(f => f[0] === v));
+    case 'x_lock':
+    case 'x_lock2': {
+      // each menu only speaks for its own features: what is locked from the other menu stays as it was
+      const mine = (action === 'x_lock2' ? FEATURES.slice(25) : FEATURES.slice(0, 25)).map(f => f[0]);
+      const kept = (globalConfig.get().serverLocks?.[guild.id] || []).filter(k => !mine.includes(k) && FEATURES.some(f => f[0] === k));
+      const chosen = [...kept, ...interaction.values.filter(v => mine.includes(v))];
       globalConfig.update(s => { s.serverLocks = s.serverLocks || {}; if (chosen.length) s.serverLocks[guild.id] = chosen; else delete s.serverLocks[guild.id]; });
       audit({ action: 'Owner: server locks', actor: by, details: `${guild.name}: ${chosen.join(', ') || 'none'}` });
       await interaction.update(await serverTools(guild, chosen.length ? 'Saved. Those features are off for this server only.' : 'Nothing is locked for this server.')); return true;
