@@ -6,6 +6,7 @@ const { log } = require('../src/logger');
 module.exports = {
   name: Events.GuildMemberUpdate,
   async execute(oldMember, newMember) {
+    await require('../src/roleHeaders').onUpdate(oldMember, newMember).catch(err => log('WARN', 'Role headings failed', { err }));
     try {
       const guild = newMember.guild, before = oldMember.premiumSinceTimestamp || null, after = newMember.premiumSinceTimestamp || null;
       if (oldMember.partial || (!before) === (!after)) return;

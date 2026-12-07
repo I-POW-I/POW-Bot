@@ -7,6 +7,7 @@ module.exports = {
   once: false,
 
   async execute(reaction, user) {
+    try { if (await require('../src/roleMenus').onReaction(reaction, user, true)) return; } catch { /* a reaction role that fails is simply not given */ }
     try { await require('../src/activity').recordReaction(reaction, user); } catch { /* counting is best-effort */ }
   },
 };

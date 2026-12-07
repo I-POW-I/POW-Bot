@@ -97,7 +97,7 @@ async function handle(interaction, client) {
 
     
     // ── Role menus: members picking their own roles ────────────────────────────
-    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rolemenu:') && await require('../src/roleMenus').handle(interaction)) return;
+    if ((interaction.isStringSelectMenu() || interaction.isButton()) && interaction.customId.startsWith('rolemenu:') && await require('../src/roleMenus').handle(interaction)) return;
 
     // ── Voice panel menus (join and move pickers, More, member lookup) ─────────
     if (!interaction.isButton() && await require('../src/voicePanel').handle(interaction, client)) return;

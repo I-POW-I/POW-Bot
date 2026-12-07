@@ -19,7 +19,7 @@ function capture(guild) {
   const roles = [...guild.roles.cache.values()].filter(r => !r.managed && r.id !== guild.id)
     .map(r => ({ id: r.id, name: r.name, colour: r.color ?? r.colour ?? 0, hoist: !!r.hoist, mentionable: !!r.mentionable, permissions: String(r.permissions?.bitfield ?? 0n), position: r.position }));
   const channels = [...guild.channels.cache.values()].filter(c => !THREADS.has(c.type))
-    .map(c => ({ id: c.id, name: c.name, type: c.type, parent: c.parentId || null, position: c.rawPosition ?? c.position ?? 0, topic: c.topic || null, nsfw: !!c.nsfw, slow: c.rateLimitPerUser || 0, bitrate: c.bitrate || null, limit: c.userLimit || null,
+    .map(c => ({ id: c.id, name: c.name, type: c.type, parent: c.parentId || null, position: c.rawPosition ?? c.position ?? 0, topic: c.topic || null, nsfw: !!c.nsfw, slow: c.rateLimitPerUser || 0, bitrate: c.bitrate || null, limit: c.userLimit || null, tags: c.type === ChannelType.GuildForum ? [...(c.availableTags || [])].map(t => ({ name: t.name, emoji: t.emoji?.name || null, moderated: !!t.moderated })) : undefined,
       overwrites: [...(c.permissionOverwrites?.cache?.values() || [])].map(o => ({ id: o.id, type: o.type, allow: String(o.allow.bitfield), deny: String(o.deny.bitfield) })) }));
   return { roles, channels };
 }
@@ -74,10 +74,11 @@ async function restore(guild, snap, { roles = true, channels = true, reason = 'R
     try {
       const parent = c.parent ? (guild.channels.cache.has(c.parent) ? c.parent : map.get(c.parent) || null) : null;
       const overwrites = c.overwrites.filter(o => o.type !== 0 || guild.roles.cache.has(idOf(o.id)) || o.id === guild.id).map(o => ({ id: idOf(o.id), type: o.type, allow: BigInt(o.allow), deny: BigInt(o.deny) }));
-      const n = await guild.channels.create({ name: c.name, type: c.type, parent, topic: c.topic || undefined, nsfw: c.nsfw, rateLimitPerUser: c.slow || undefined, bitrate: c.bitrate || undefined, userLimit: c.limit || undefined, permissionOverwrites: overwrites, reason });
+      const n = await guild.channels.create({ name: c.name, type: c.type, parent, topic: c.topic || undefined, nsfw: c.nsfw, rateLimitPerUser: c.slow || undefined, bitrate: c.bitrate || undefined, userLimit: c.limit || undefined, availableTags: c.type === ChannelType.GuildForum && c.tags?.length ? c.tags.map(t => ({ name: t.name, moderated: !!t.moderated, emoji: t.emoji ? { id: null, name: t.emoji } : null })) : undefined, permissionOverwrites: overwrites, reason });
       map.set(c.id, n.id); made.channels++;
     } catch (err) { made.failed++; log('WARN', 'Snapshot: could not restore a channel', { guild: guild.name, err }); }
   }
+  made.map = map;
   return made;
 }
 

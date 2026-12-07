@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.17.0
+
+Role menus work like the ones in MEE6 and Carl-bot. Nothing here needs a change in the Developer Portal. Role menus you already made keep working.
+
+**Role menus**
+
+- **Three kinds.** A drop-down, one button per role, or reactions on the message. Pick the kind in `/setup` > Role menus.
+- **Four modes.** Normal (choosing a role again takes it away), unique (one role from the menu at a time), add only (roles can be got but not handed back) and remove only.
+- **Each role has its own look.** A label, an emoji and a description per role, a colour for the menu, a role someone needs to use it, and a limit on how many roles one member can hold from it. Up to 25 roles on a drop-down or buttons and 20 on reactions.
+- **Change a menu after it is posted.** Save changes rewrites the message in place, so nobody has to delete and post it again.
+- **Examples to start from.** Notification pings, colours, pronouns and games.
+- A drop-down on an older menu now works the way buttons do: choosing a role you already have takes it away, instead of replacing your choice with only what you selected.
+
 ## 5.16.0
 
 A big update: the bot is easier to set up, safer to run, and gets feeds, server templates and a rebuilt join-to-create. Nothing here needs a change in the Developer Portal. Servers that used 5.15 keep every setting they had.

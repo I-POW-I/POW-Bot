@@ -65,6 +65,7 @@ const SECTIONS = [
   { key: 'announce',  group: 'bot',     emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
   { key: 'feeds',     group: 'bot',     emoji: '📰', label: 'Feeds',                    desc: 'How feeds are doing, a switch for each source, and a check', ownerOnly: true },
   { key: 'templates', group: 'bot',     emoji: '🗂️', label: 'Templates',                desc: 'Review server templates that servers want to share', ownerOnly: true },
+  { key: 'kit',       group: 'bot',     emoji: '🏠', label: 'Support server',           desc: 'Build and run the POW-Bot support server in the server you are in', ownerOnly: true },
   { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
   { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
   { key: 'tasks',     group: 'control', emoji: '⏰', label: 'Scheduled tasks',          desc: 'Backups, checks and restarts at times you choose', ownerOnly: true },
@@ -708,6 +709,7 @@ async function openSection(interaction, client, key) {
     case 'logs':     return show(interaction, require('./ownerLogs').view());
     case 'messages': return show(interaction, require('./ownerMessages').viewList());
     case 'templates': return show(interaction, await require('./ownerTemplates').viewList());
+    case 'kit':      return interaction.guild ? show(interaction, require('./ownerKit').viewHome(interaction.guild)) : say(interaction, 'Open /owner inside the support server to use this.');
     case 'feeds':    return show(interaction, await require('./ownerFeeds').view(client));
     default:         return show(interaction, viewHome(client, uid));
   }
@@ -749,6 +751,7 @@ async function handleComponent(interaction, client) {
   if (action.startsWith('lg_')) return require('./ownerLogs').handle(interaction);
   if (action.startsWith('msg_')) return require('./ownerMessages').handle(interaction, client);
   if (action.startsWith('tp_')) return require('./ownerTemplates').handle(interaction);
+  if (action.startsWith('kit_')) return require('./ownerKit').handle(interaction, client);
   if (action.startsWith('fd_')) return require('./ownerFeeds').handle(interaction, client);
   if (action.startsWith('ss_')) return require('./ownerSettings').handle(interaction, client);
   if (action.startsWith('mb_')) return require('./ownerMember').handle(interaction, client);

@@ -73,7 +73,7 @@ const NEEDS = [
   [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_|^owner:ap_/, 'blocks'], [/^owner:lm_/, 'limits'], [/^owner:fx_/, 'control'], [/^owner:mt_|^owner:ft/, 'control'],
   [/^owner:st_/, 'status'], [/^owner:op_cmds/, 'commands'], [/^owner:op_backup/, 'backup'], [/^owner:db_/, 'database'],
   [/^owner:op_restart/, 'restart'], [/^owner:op_logs/, 'logs'], [/^owner:op_digest/, 'digest'],
-  [/^owner:acc_|^owner:tk_|^owner:tp_|^owner:fd_/, '__owner'],
+  [/^owner:acc_|^owner:tk_|^owner:tp_|^owner:fd_|^owner:kit_/, '__owner'],
 ];
 function needs(customId) { for (const [re, cap] of NEEDS) if (re.test(customId)) return cap; return null; }
 

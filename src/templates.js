@@ -43,6 +43,16 @@ const plainBits = (v) => { try { const b = BigInt(String(v ?? '0')); return Stri
 
 // ── What a template holds ─────────────────────────────────────────────────────
 
+/** Forum tags: up to twenty, a name of up to twenty characters, an optional plain emoji, and whether only staff may use it. */
+function cleanTags(raw) {
+  const out = [];
+  for (const t of Array.isArray(raw) ? raw.slice(0, 20) : []) {
+    const name = clip(t?.name, 20); if (!name || out.some(x => x.name.toLowerCase() === name.toLowerCase())) continue;
+    out.push({ name, emoji: t.emoji ? clip(t.emoji, 8) || null : null, moderated: !!t.moderated });
+  }
+  return out;
+}
+
 /**
  * The layout, rebuilt from anything: a saved row, another server's share, or a starter. Throws TemplateError when it is
  * not a layout at all; quietly drops or clamps single bad entries.
@@ -79,6 +89,7 @@ function sanitise(raw) {
       id, name, type, parent: type !== T.GuildCategory && categories.has(String(c.parent)) ? String(c.parent) : null,
       position: int(c.position, 0, 1000, 0), topic: c.topic ? String(c.topic).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').slice(0, 1024) : null,
       nsfw: !!c.nsfw, slow: int(c.slow, 0, 21_600, 0), bitrate: c.bitrate ? int(c.bitrate, 8000, 384_000, null) : null, limit: c.limit ? int(c.limit, 0, 99, null) : null, overwrites,
+      ...(type === T.GuildForum && cleanTags(c.tags).length ? { tags: cleanTags(c.tags) } : {}),
     });
   }
   if (!roles.length && !channels.length) throw new TemplateError('That template is empty.');
@@ -199,11 +210,101 @@ function prepare(guild, raw) {
   return { snap, add, have, notes, blockers };
 }
 
+// ── Letting the bot in, and putting an existing server right ──────────────────
+
+/** What the bot needs in a channel that other people are kept out of or may not write in: it can then post there with no Administrator. */
+const BOT_IN_CHANNEL = P.ViewChannel | P.SendMessages | P.SendMessagesInThreads | P.EmbedLinks | P.AttachFiles | P.ReadMessageHistory
+  | P.ManageMessages | P.ManageThreads | P.AddReactions | P.CreatePublicThreads | P.Connect | P.Speak | P.MentionEveryone;
+
+/**
+ * A channel that hides from, or is read-only for, @everyone would also shut out the bot (unless it has Administrator), so the
+ * bot's own role gets an explicit allow there. Changes the channel list it is given.
+ */
+function giveBotAccess(guild, channels) {
+  const me = guild.members?.me; if (!me || me.permissions?.has?.(P.Administrator)) return;
+  const role = me.roles?.botRole; if (!role) return;
+  const keep = BOT_IN_CHANNEL & (me.permissions?.bitfield ?? 0n);
+  for (const c of channels) {
+    if (c.type === T.GuildCategory) continue;
+    const every = c.overwrites.find(o => o.id === guild.id);
+    if (!every || !(BigInt(every.deny) & (P.ViewChannel | P.SendMessages))) continue;
+    if (c.overwrites.some(o => o.id === role.id)) continue;
+    c.overwrites.push({ id: role.id, type: 0, allow: String(keep), deny: '0' });
+  }
+}
+
+/**
+ * Put what already exists right: the permissions and look of roles, and where channels sit, their topic, tags and who may
+ * see them. Only what the layout names, only by name, and nothing is deleted. Administrator on a role is left as it is.
+ * Returns { changed, failed, notes }.
+ */
+async function tidy(guild, snap, idMap, { sync, order, reason }) {
+  const out = { changed: 0, failed: 0, notes: [] };
+  const me = guild.members.me, admin = !!me?.permissions?.has?.(P.Administrator), mine = me?.permissions?.bitfield ?? 0n;
+  const real = (id) => idMap.get(id) || id;
+  const attempt = async (what, fn) => { try { await fn(); out.changed++; } catch (err) { out.failed++; log('WARN', `Template: could not change ${what}`, { tag: 'TEMPLATES', guild: guild.name, err }); } };
+
+  if (sync) {
+    for (const r of snap.roles.filter(x => x.have)) {
+      const role = guild.roles.cache.get(r.id);
+      if (!role || role.managed || !role.editable) continue;
+      let want = BigInt(r.permissions) | (role.permissions.bitfield & P.Administrator);
+      if (!admin) want = (want & mine) | (role.permissions.bitfield & ~mine);
+      const patch = {};
+      if ((role.color ?? role.colour) !== r.colour) patch.color = r.colour;
+      if (role.hoist !== r.hoist) patch.hoist = r.hoist;
+      if (role.mentionable !== r.mentionable) patch.mentionable = r.mentionable;
+      if (role.permissions.bitfield !== want) patch.permissions = want;
+      if (Object.keys(patch).length) await attempt(`the role ${r.name}`, () => role.edit({ ...patch, reason }));
+    }
+    for (const c of snap.channels.filter(x => x.have)) {
+      const ch = guild.channels.cache.get(c.id); if (!ch || !ch.manageable) continue;
+      const patch = {};
+      const parent = c.parent ? real(c.parent) : null;
+      if (c.type !== T.GuildCategory && (ch.parentId || null) !== parent && (!c.parent || guild.channels.cache.has(parent))) patch.parent = parent;
+      if (c.topic && 'topic' in ch && ch.topic !== c.topic) patch.topic = c.topic;
+      const wanted = c.overwrites.filter(o => o.id === guild.id || guild.roles.cache.has(o.id)).map(o => ({ id: o.id, type: 0, allow: BigInt(o.allow), deny: BigInt(o.deny) }));
+      const people = [...ch.permissionOverwrites.cache.values()].filter(o => o.type !== 0).map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield }));
+      const nowRoles = [...ch.permissionOverwrites.cache.values()].filter(o => o.type === 0);
+      const same = nowRoles.length === wanted.length && wanted.every(w => { const o = nowRoles.find(x => x.id === w.id); return o && o.allow.bitfield === w.allow && o.deny.bitfield === w.deny; });
+      if (!same) patch.permissionOverwrites = [...wanted, ...people];
+      if (c.type === T.GuildForum && c.tags?.length && ch.availableTags && c.tags.some(t => !ch.availableTags.some(x => x.name === t.name))) {
+        patch.availableTags = [...ch.availableTags, ...c.tags.filter(t => !ch.availableTags.some(x => x.name === t.name)).map(t => ({ name: t.name, moderated: t.moderated, emoji: t.emoji ? { id: null, name: t.emoji } : null }))];
+      }
+      if (Object.keys(patch).length) await attempt(`the channel ${c.name}`, () => ch.edit({ ...patch, reason }));
+    }
+  }
+
+  if (order) {
+    const cats = snap.channels.filter(c => c.type === T.GuildCategory).sort((a, b) => a.position - b.position);
+    const list = [];
+    cats.forEach((cat, i) => {
+      const id = real(cat.id); if (!guild.channels.cache.has(id)) return;
+      list.push({ channel: id, position: i });
+      snap.channels.filter(c => c.parent === cat.id).sort((a, b) => a.position - b.position).forEach((c, j) => {
+        const cid = real(c.id); if (guild.channels.cache.has(cid)) list.push({ channel: cid, position: j, parent: id, lockPermissions: false });
+      });
+    });
+    if (list.length) await attempt('the channel order', () => guild.channels.setPositions(list));
+
+    // the roles in the layout sit in its order, directly under the bot's own role. Anything at or above the bot cannot be moved.
+    const top = me?.roles?.highest?.position ?? 0;
+    const mineRoles = [...snap.roles].sort((a, b) => b.position - a.position)
+      .map(r => guild.roles.cache.get(real(r.id))).filter(r => r && !r.managed && r.position < top);
+    if (mineRoles.length && top > mineRoles.length) {
+      await attempt('the role order', () => guild.roles.setPositions(mineRoles.map((role, i) => ({ role, position: top - 1 - i }))));
+    } else if (mineRoles.length) out.notes.push('The bot\'s own role is too low in the list to put the roles in order. Drag it up and run this again.');
+    const above = snap.roles.filter(r => { const x = guild.roles.cache.get(real(r.id)); return x && !x.managed && x.position >= top; }).map(r => r.name);
+    if (above.length) out.notes.push(`${above.join(', ')} ${above.length === 1 ? 'sits' : 'sit'} above the bot's role, so I left ${above.length === 1 ? 'it' : 'them'} where ${above.length === 1 ? 'it is' : 'they are'}.`);
+  }
+  return out;
+}
+
 /**
  * Add what is missing. Returns { ok, made: { roles, channels, failed }, add, have, notes } or { ok: false, error }.
  * Roles are made highest first: Discord puts each new role at the bottom of the list, so this keeps their order.
  */
-async function apply(guild, raw, { by = null, label = 'a template' } = {}) {
+async function apply(guild, raw, { by = null, label = 'a template', sync = false, order = false } = {}) {
   if (running.has(guild.id)) return { ok: false, error: 'A template is already being added to this server. Wait for it to finish.' };
   running.add(guild.id);
   try {
@@ -222,9 +323,14 @@ async function apply(guild, raw, { by = null, label = 'a template' } = {}) {
       roles: plan.snap.roles.map(r => ({ ...r, id: newIds.get(r.id) || r.id })),
       channels: plan.snap.channels.map(c => ({ ...c, overwrites: c.overwrites.map(o => ({ ...o, id: newIds.get(o.id) || o.id })) })),
     };
+    giveBotAccess(guild, snap.channels);
     // roles that failed to be made are no longer in the guild: their overrides are dropped by the restore, the channel is still made
     const res = await snapshots.restore(guild, snap, { roles: false, reason });
     made.channels = res.channels; made.failed += res.failed;
+    if (sync || order) {
+      const done = await tidy(guild, snap, res.map || new Map(), { sync, order, reason });
+      made.changed = done.changed; made.failed += done.failed; made.notes = done.notes;
+    }
     audit({ action: 'Server template added', actor: by, guild, details: `${clip(label, 60)}: ${made.roles} roles, ${made.channels} channels${made.failed ? `, ${made.failed} failed` : ''}` });
     return { ok: true, made, add: plan.add, have: plan.have, notes: plan.notes };
   } catch (err) {
