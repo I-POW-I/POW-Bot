@@ -10,8 +10,9 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Live voice control panel with Join, Move and Leave (with pickers and confirmations), My card, busy times, a weekly recap, the leaderboard and Wrapped (a personal and a server year in review, with optional message counting and a December auto-post)
 - Voice leaderboard (all time, 30 days, 7 days) with optional role rewards and an optional weekly or monthly post
 - Logs for voice activity, deleted and edited messages, members (joins, leaves, kicks, bans and softbans, with who did it and why) and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it), plus what the bot's own protection did (Do not post catches, message filters, raid and anti-nuke alerts). Every log can be switched on and off by kind of event (51 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer and free game posts are drawn images; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is an embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
-- Welcome and leave posts: image, embed or both, five image styles, welcome-back for returning members, welcome message and roles for new members
-- Human verification with staff approval, quarantine and auto-removal
+- Welcome and leave posts: image, embed or both, five image styles, welcome-back for returning members and a welcome message
+- Human verification with optional Approve and Kick buttons for staff, quarantine and auto-removal, and a Reset verification button
+- Auto roles: roles every new member gets, straight away or after they accept Discord's rules screening and finish its onboarding
 - Role menus (members pick their own roles) as a drop-down, buttons or reactions, in normal, unique, add-only or remove-only mode, with their own label, emoji and description for each role, a required role and a role limit, and polls. A menu can be changed after it is posted
 - Join-to-create voice rooms: the owner of a room runs it from the message with buttons in the room's chat (rename, limit, lock, chat on or off, claim). Staff set the name pattern, starting limit, room chat, blocked words and the wait between rooms
 - Moderation: warn, timeout, kick, softban, ban and unban as numbered cases with a history and a mod log, plus lock and slowmode
@@ -34,7 +35,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 | Command | What it does | Who |
 |---|---|---|
-| `/setup` | Set up everything in one place, with a checklist and a permission check | Manage Server |
+| `/setup` | Set up everything in one place, in four menus (members and roles, safety and moderation, community and voice, alerts feeds and looks), with a checklist and a permission check | Manage Server |
 | `/help` | What every command does, by topic | Everyone |
 | `/leaderboard` | Voice time ranking for the server | Everyone |
 | `/changelog` | What changed in the bot recently | Everyone |

@@ -1,7 +1,7 @@
 /**
  * Command cooldowns: how long a member waits before using the same command again.
  *
- * Off by default. A server sets one per command in /setup > Who can do what > Command rules. Only the commands members use
+ * Off by default. A server sets one per command in /setup > Command rules. Only the commands members use
  * can be limited (staff commands are never limited, and neither are staff, the server owner or the bot's owner), and /privacy
  * can never be limited because it is how people reach their own data.
  *

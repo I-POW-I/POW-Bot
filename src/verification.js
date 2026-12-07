@@ -88,10 +88,10 @@ function settings(guildId) {
     minAgeDays:       Number(c.verifyMinAccountDays) || 0,
     kickMinutes:      Number(c.verifyKickMinutes) || 0,
     dmOnJoin:         !!c.verifyDmOnJoin,
-    raidThreshold:    Number(c.raidThreshold) || 8,
     enabledAt:        Number(c.verifyEnabledAt) || 0,
     channelId:        c.verifyChannelId || null,
     messageId:        c.verifyMessageId || null,
+    staffButtons:     !!c.verifyStaffButtons,   // Approve / Kick buttons on the staff log (off unless chosen)
     buttonLabel:      String(c.verifyButtonLabel || '').slice(0, 80) || 'Verify',
     buttonStyle:      BUTTON_STYLES[c.verifyButtonStyle] ? c.verifyButtonStyle : 'success',
     colour:           Number.isInteger(c.verifyColour) ? c.verifyColour : ACCENT,
@@ -108,6 +108,10 @@ const LOOKS = [   // ready-made looks: [id, name, button text, button colour, me
 ];
 
 const isConfigured = (s) => !!s.roleId;
+/** Verification is set up all the way: the role is chosen and the message is posted. */
+const isLive = (s) => !!(s.roleId && s.messageId);
+/** Approve / Kick buttons on the staff log: only when verification is set up all the way and the server chose to have them. */
+const wantsButtons = (s) => isLive(s) && s.staffButtons;
 
 // ── Account assessment (Discord-provided data only) ───────────────────────────
 
@@ -179,7 +183,7 @@ function buildJoinLog(member, a, prior, s) {
       { name: '🗓️ Account', value: `Created ${ts(user.createdTimestamp, 'F')}\n${ts(user.createdTimestamp)} · **${ageText(a.ageDays)}** old\nAvatar: ${user.avatar ? 'custom' : 'default'}\nBadges: ${badges.length ? badges.join(', ') : 'none'}`, inline: true },
       { name: '🚪 Join',    value: `Member **#${guild.memberCount}**\nJoins here: **${prior.joins + 1}**${prior.leaves ? ` · left **${prior.leaves}×**` : ''}${prior.lastLeft ? `\nLast left ${ts(prior.lastLeft)}` : ''}`, inline: true },
       { name: `⚠️ Risk: ${a.level}`, value: a.flags.length ? a.flags.map(f => `• ${f}`).join('\n') : 'No risk flags found', inline: false },
-      { name: '🔐 Verification', value: !waiting ? (user.bot ? 'Not required for bots' : 'Not set up for this server') : `Pending — ${s.mode === 'captcha' ? 'human check' : 'button'}${s.minAgeDays && a.ageDays < s.minAgeDays ? ` · **account under ${s.minAgeDays} day(s): staff approval needed**` : ''}`, inline: false },
+      { name: '🔐 Verification', value: !waiting ? (user.bot ? 'Not required for bots' : 'Not set up for this server') : `Pending — ${s.mode === 'captcha' ? 'human check' : 'button'}${s.minAgeDays && a.ageDays < s.minAgeDays ? ` · **account under ${s.minAgeDays} day(s): ${wantsButtons(s) ? 'staff approval needed' : 'staff must give the role by hand'}**` : ''}`, inline: false },
     )
     .setFooter({ text: `${guild.name} · Verification log` });
   return embed;
@@ -363,12 +367,13 @@ async function checkRaid(guild, s) {
   const recent = (joinsByGuild.get(guild.id) || []).filter(t => now - t < 60_000);
   recent.push(now);
   joinsByGuild.set(guild.id, recent);
-  if (recent.length < s.raidThreshold || now - (raidAlerted.get(guild.id) || 0) < 10 * 60_000) return;
+  const limit = require('./raid').settings(guild.id).joins;   // the same number as Raid protection, so there is one place to set it
+  if (recent.length < limit || now - (raidAlerted.get(guild.id) || 0) < 10 * 60_000) return;
 
   raidAlerted.set(guild.id, now);
   await memberLog.record(guild.id, '0', 'raid', { joins: recent.length });
   log('WARN', 'Possible raid: many joins in one minute', { guild: guild.name, joins: recent.length });
-  await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRaid', guild.id, { count: recent.length, limit: s.raidThreshold })] }, 'verifyRaid');
+  await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyRaid', guild.id, { count: recent.length, limit })] }, 'verifyRaid');
   ownerFeed(`Possible raid — ${guild.name}`, [{ name: 'Joins in 60s', value: String(recent.length) }], 'WARN');
 }
 
@@ -389,9 +394,9 @@ async function onMemberJoin(member) {
   }
 
   const payload = { embeds: [buildJoinLog(member, a, prior, s)] };
-  if (isConfigured(s) && !user.bot) payload.components = [staffButtons(guild.id, user.id)];
+  if (wantsButtons(s) && !user.bot) payload.components = [staffButtons(guild.id, user.id)];
   const sent = await postStaffLog(guild, payload, 'verifyJoin');
-  if (payload.components) trackLog(guild.id, user.id, sent);
+  if (isConfigured(s) && !user.bot) trackLog(guild.id, user.id, sent);   // so the log shows how it ended, with or without buttons
 
   if (a.level === 'High' && !user.bot) {
     ownerFeed(`High-risk join — ${guild.name}`, [{ name: 'User', value: user.tag }, { name: 'Account age', value: ageText(a.ageDays) }, { name: 'Flags', value: a.flags.join('\n') }]);
@@ -444,7 +449,7 @@ async function handleStart(interaction, client, guildId) {
       log('INFO', 'Verification needs staff approval (new account)', { guild: guild.name, user: member.user.tag, age: ageText(a.ageDays) });
       const sent = await postStaffLog(guild, {
         embeds: [messages.embedOf('staff.verifyAge', guild.id, { user: `${member}`, age: ageText(a.ageDays), days: s.minAgeDays }).setThumbnail(member.user.displayAvatarURL())],
-        components: [staffButtons(guild.id, member.id)],
+        ...(wantsButtons(s) ? { components: [staffButtons(guild.id, member.id)] } : {}),
       }, 'verifyFail');
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.tooNew', guild.id, { server: guild.name, days: `${s.minAgeDays} ${s.minAgeDays === 1 ? 'day' : 'days'}` }));
@@ -498,7 +503,7 @@ async function handleModal(interaction, client, guildId, nonce) {
       lockouts.set(key, Date.now() + LOCKOUT_MS);
       await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
       log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
-      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], components: [staffButtons(guild.id, member.id)] }, 'verifyFail');
+      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], ...(wantsButtons(s) ? { components: [staffButtons(guild.id, member.id)] } : {}) }, 'verifyFail');
       trackLog(guild.id, member.id, sent);
       return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
     }

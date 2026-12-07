@@ -43,11 +43,12 @@ const communityKit = require('./setupCommunity');
 const wordingKit = require('./setupWording');
 const onboardingKit = require('./setupOnboarding');
 const verifyLookKit = require('./setupVerifyLook');
+const autoRoleKit = require('./setupAutoRole');
 const fixesKit = require('./setupFixes');
 const commandsKit = require('./setupCommands');
 const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, verifyLookKit, fixesKit, commandsKit, protectionKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -57,30 +58,45 @@ const {
 const { LOG_TYPES } = require('./logs');
 
 const PAGES = [
-  { value: 'panel',     label: 'Voice panel',                emoji: '🎛️', desc: 'Where the control panel lives',},
-  { value: 'logs',      label: 'Logs',                       emoji: '📜', desc: 'Voice, messages, members, server changes, moderation, commands',},
-  { value: 'welcome',   label: 'Welcome & leave',            emoji: '👋', desc: 'Welcome and leave posts, extras',},
-  { value: 'verify',    label: 'Verification',               emoji: '🔐', desc: 'Verified role, human check, quarantine, auto-kick',},
-  { value: 'onboarding', label: 'Onboarding',               emoji: '🚪', desc: 'A Get started message: rules, roles, intro',},
-  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Bot managers and roles for each feature',},
-  { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts',},
-  { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS',},
-  { value: 'free',      label: 'Free game alerts',           emoji: '🎁', desc: 'Epic Games Store and Steam free games',},
-  { value: 'leaderboard', label: 'Voice leaderboard',      emoji: '🏆', desc: 'Top voice time and optional role rewards',},
-  { value: 'moderation', label: 'Moderation',                emoji: '🔨', desc: 'Mod log and the moderation commands',},
-  { value: 'checkpoint', label: 'Security Check Point',    emoji: '🚧', desc: 'A trap channel that catches spam bots and hacked accounts',},
-  { value: 'raid',      label: 'Raid protection',           emoji: '🛑', desc: 'Join-burst detection, raid mode, account age gate',},
-  { value: 'automod',   label: 'AutoMod',                    emoji: '🤖', desc: 'Invites, scam links, spam, mentions, words, strikes',},
-  { value: 'roles',     label: 'Role menus',                 emoji: '🏷️', desc: 'Let members pick their own roles from a menu',},
-  { value: 'tempvoice', label: 'Join to create',             emoji: '➕', desc: 'Members get their own voice room when they join a hub',},
-  { value: 'birthdays', label: 'Birthdays',                  emoji: '🎂', desc: 'Birthday posts, who can add one, the role and the look',},
-  { value: 'antinuke',  label: 'Anti-nuke',                  emoji: '🛡️', desc: 'Limits, snapshots, panic lockdown',  },
-  { value: 'digest',    label: 'Staff digest',               emoji: '📋', desc: 'A weekly summary for staff',          },
-  { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel',},
-  { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events',},
-  { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post',},
-  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Images or embeds, for everything or one area',},
-  { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted',},
+  { value: 'panel',     label: 'Voice panel',                emoji: '🎛️', desc: 'Where the control panel lives', group: 'community' },
+  { value: 'logs',      label: 'Logs',                       emoji: '📜', desc: 'Voice, messages, members, server changes, moderation, commands', group: 'safety' },
+  { value: 'welcome',   label: 'Welcome & leave',            emoji: '👋', desc: 'Welcome and leave posts, welcome message', group: 'members' },
+  { value: 'autorole',  label: 'Auto roles',                 emoji: '🎖️', desc: 'Roles every new member gets, and when', group: 'members' },
+  { value: 'verify',    label: 'Verification',               emoji: '🔐', desc: 'Verified role, human check, quarantine, auto-kick', group: 'members' },
+  { value: 'onboarding', label: 'Onboarding',               emoji: '🚪', desc: 'A Get started message: rules, roles, intro', group: 'members' },
+  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Bot managers and roles for each feature', group: 'safety' },
+  { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts', group: 'alerts' },
+  { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS', group: 'alerts' },
+  { value: 'free',      label: 'Free game alerts',           emoji: '🎁', desc: 'Epic Games Store and Steam free games', group: 'alerts' },
+  { value: 'leaderboard', label: 'Voice leaderboard',      emoji: '🏆', desc: 'Top voice time and optional role rewards', group: 'community' },
+  { value: 'moderation', label: 'Moderation',                emoji: '🔨', desc: 'Mod log and the moderation commands', group: 'safety' },
+  { value: 'checkpoint', label: 'Security Check Point',    emoji: '🚧', desc: 'A trap channel that catches spam bots and hacked accounts', group: 'safety' },
+  { value: 'raid',      label: 'Raid protection',           emoji: '🛑', desc: 'Join-burst detection, raid mode, account age gate', group: 'safety' },
+  { value: 'automod',   label: 'AutoMod',                    emoji: '🤖', desc: 'Invites, scam links, spam, mentions, words, strikes', group: 'safety' },
+  { value: 'roles',     label: 'Role menus',                 emoji: '🏷️', desc: 'Let members pick their own roles from a menu', group: 'members' },
+  { value: 'tempvoice', label: 'Join to create',             emoji: '➕', desc: 'Members get their own voice room when they join a hub', group: 'community' },
+  { value: 'birthdays', label: 'Birthdays',                  emoji: '🎂', desc: 'Birthday posts, who can add one, the role and the look', group: 'members' },
+  { value: 'antinuke',  label: 'Anti-nuke',                  emoji: '🛡️', desc: 'Limits, snapshots, panic lockdown', group: 'safety' },
+  { value: 'digest',    label: 'Staff digest',               emoji: '📋', desc: 'A weekly summary for staff', group: 'safety' },
+  { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel', group: 'alerts' },
+  { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events', group: null },
+  { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post', group: 'community' },
+  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Images or embeds, accent colour, time zone and clock', group: 'alerts' },
+  { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted', group: 'alerts' },
+  { value: 'suggest',   label: 'Suggestions',                emoji: '💡', desc: 'A channel where members post ideas and vote', group: 'community' },
+  { value: 'replies',   label: 'Custom replies',             emoji: '💬', desc: 'Your own commands and keyword replies', group: 'community' },
+  { value: 'autopost',  label: 'Scheduled posts',            emoji: '📣', desc: 'Announcements once, daily, weekly or monthly', group: 'community' },
+  { value: 'statchan',  label: 'Stat channels',              emoji: '📊', desc: 'Channels that show member counts and more', group: 'community' },
+  { value: 'events',    label: 'Events',                     emoji: '📅', desc: 'Where event reminders are posted', group: 'community' },
+  { value: 'commands',  label: 'Command rules',              emoji: '⌨️', desc: 'Which commands people can use, and cooldowns', group: 'safety' },
+];
+
+/** The menus on the setup home: one per group, so every section is one pick away. A page with no group (the old Community tools hub) is only used for the checklist. */
+const GROUPS = [
+  { id: 'members',   label: 'Members & roles',        emoji: '👋' },
+  { id: 'safety',    label: 'Safety & moderation',    emoji: '🛡️' },
+  { id: 'community', label: 'Community & voice',      emoji: '💬' },
+  { id: 'alerts',    label: 'Alerts, feeds & looks',  emoji: '📣' },
 ];
 
 
@@ -108,6 +124,7 @@ async function summary(guild) {
     { key: 'panel',   core: true,  done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Post the control panel' },
     { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet. Start here' },
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
+    { key: 'autorole', core: false, done: ((c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id))).length > 0, text: (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).length ? `${(c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).map(role).join(' ')} · ${require('./welcome').WHEN[require('./welcome').whenOf(c)].label.toLowerCase()}${vs.roleId ? ' · not given while verification is on' : ''}` : 'None. Give every new member a role, like Member' },
     { key: 'verify',  core: false, done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Off. Optional: Discord\'s own rules screening and onboarding can do this job' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
     { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
     { key: 'control', core: false, done: !!c.botControlRoleId,                     text: c.botControlRoleId ? `Bot managers: ${role(c.botControlRoleId)}` : 'Manage Server can use everything. Add roles if you like' },
@@ -218,11 +235,10 @@ async function viewHome(guild, note) {
     .setTitle(`Setup — ${guild.name}`)
     .setDescription([note, `**Core setup: ${coreDone} of ${core.length}**${coreDone === core.length ? ' — all done' : ''}`,
       switchedOff.length ? `🔒 **Switched off by the bot owner for this server:** ${switchedOff.join(', ')}. Settings stay saved, but these do nothing until they are switched back on.` : null,
-      coreDone === 0 ? ['**Start here** — four quick steps, pick each from the menu below:',
+      coreDone === 0 ? ['**Start here** — three quick steps, pick each from the menu below:',
         '1. **Voice panel** — choose where the control panel lives',
         '2. **Logs** — choose where logs are posted',
         '3. **Welcome & leave** — choose a welcome channel',
-        '4. **Verification** — pick the verified role, then the channel for the verify message',
         '_Everything saves the moment you pick it. Press **Permission check** at any time to see what is missing. Keep my role near the top of the role list so I can manage roles and members._'].join('\n') : null,
     ].filter(Boolean).join('\n\n'))
     .addFields(
@@ -231,12 +247,12 @@ async function viewHome(guild, note) {
     )
     .setFooter({ text: 'Pick a section below · changes save instantly' });
 
-  const menu = new StringSelectMenuBuilder().setCustomId('setup:home:go').setPlaceholder('Choose what to configure…')
-    .addOptions(PAGES.map(p => ({ label: p.label, value: p.value, description: p.desc, emoji: p.emoji })));
+  const menus = GROUPS.map(g => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`setup:home:go:${g.id}`).setPlaceholder(`${g.emoji} ${g.label}…`)
+    .addOptions(PAGES.filter(p => p.group === g.id).map(p => ({ label: p.label, value: p.value, description: p.desc.slice(0, 100), emoji: p.emoji })))));
   return {
     embeds: [embed],
     components: [
-      new ActionRowBuilder().addComponents(menu),
+      ...menus,
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('setup:check').setLabel('Permission check').setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('setup:protection').setLabel('Protection levels').setStyle(ButtonStyle.Secondary),
@@ -306,8 +322,9 @@ function viewVerify(guild, note) {
     `**Verified role** — ${role(s.roleId)}`,
     `**Unverified role** — ${role(s.unverifiedRoleId)} *(given on join, removed when verified)*`,
     `**Method** — ${s.mode === 'captcha' ? 'human check (type the code in a picture)' : 'one-click button'}`,
-    `**Rules** — min account age: ${s.minAgeDays ? `${s.minAgeDays} day(s)` : 'off'} · auto-remove unverified: ${s.kickMinutes ? `after ${s.kickMinutes} min` : 'off'} · raid alert: ${s.raidThreshold} joins/min`,
+    `**Rules** — min account age: ${s.minAgeDays ? `${s.minAgeDays} day(s)` : 'off'} · auto-remove unverified: ${s.kickMinutes ? `after ${s.kickMinutes} min` : 'off'}`,
     `**DM prompt on join** — ${onOff(s.dmOnJoin)}`,
+    `**Approve and Kick buttons on the staff log** — ${s.staffButtons ? (s.roleId && s.messageId ? 'on' : 'on, but only shown once the role is chosen and the message is posted') : 'off'}${s.minAgeDays && !s.staffButtons ? '\n⚠️ A minimum account age is set but the buttons are off, so staff have to give the role by hand to a member who is turned away.' : ''}`,
     `**Verification message** — ${s.channelId ? chan(s.channelId) : '*not posted*'}`,
     `**Staff log** — ${chan(membersLog)} *(set under Logs → Verification)*`,
     '',
@@ -316,18 +333,18 @@ function viewVerify(guild, note) {
   return {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Verification').setDescription(desc)],
     components: [
-      roleSelect('setup:verify:role', 'Role members get when verified', s.roleId),
-      roleSelect('setup:verify:unv', 'Unverified role (optional)', s.unverifiedRoleId),
-      new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('setup:verify:mode').setPlaceholder('Verification method')
-        .addOptions([
-          { label: 'One-click button', value: 'button', description: 'Fastest — member presses Verify', default: s.mode === 'button' },
-          { label: 'Human check (recommended)', value: 'captcha', description: 'Member types the code from a picture', default: s.mode === 'captcha' },
-        ])),
+      roleSelect('setup:verify:role', 'Role members get when verified', s.roleId, true),
+      roleSelect('setup:verify:unv', 'Unverified role (optional)', s.unverifiedRoleId, true),
       channelSelect('setup:verify:postch', 'Post the verification message in…', s.channelId),
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Rules…').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('setup:verify:modebtn').setLabel(`Method: ${s.mode === 'captcha' ? 'Human check' : 'One-click button'}`).setStyle(ButtonStyle.Primary),
         new ButtonBuilder().setCustomId('setup:verify:dm').setLabel(`DM prompt ${s.dmOnJoin ? 'ON' : 'OFF'}`).setStyle(s.dmOnJoin ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:verify:staffbtn').setLabel(`Staff buttons ${s.staffButtons ? 'ON' : 'OFF'}`).setStyle(s.staffButtons ? ButtonStyle.Success : ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Rules…').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('setup:verifylook').setLabel('Look and wording…').setStyle(ButtonStyle.Secondary),
+      ),
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId),
         backButton(),
       ),
     ],
@@ -394,7 +411,6 @@ function rulesModal(guild) {
   return new ModalBuilder().setCustomId('setup:verify:rulesmodal').setTitle('Verification rules').addComponents(
     input('age',  'Minimum account age in days (0 = off)', s.minAgeDays, '0 – 365'),
     input('kick', 'Remove unverified after N minutes (0 = off)', s.kickMinutes, '0, or 10 – 10080'),
-    input('raid', 'Raid alert: joins per minute', s.raidThreshold, '3 – 100'),
   );
 }
 
@@ -465,10 +481,26 @@ async function handleInteraction(interaction, client) {
       done(action === 'role' ? 'verified role set' : 'unverified role set', `→ @${picked.name}`);
       return await show('verify', editable ? noteGood(`${picked} saved.`) : noteBad(`${picked} saved, but I can't manage it yet — move my role above it (see Permission check).`)), true;
     }
-    if (action === 'mode') {
-      setGuildConfig(guild.id, { verifyMode: interaction.values[0] });
-      done('verification method changed', interaction.values[0] === 'captcha' ? 'human check' : 'button');
-      return await show('verify', noteGood('Method saved.')), true;
+    if (action === 'modebtn') {
+      const next = s.mode === 'captcha' ? 'button' : 'captcha';
+      setGuildConfig(guild.id, { verifyMode: next });
+      done('verification method changed', next === 'captcha' ? 'human check' : 'button');
+      return await show('verify', noteGood(`Method: ${next === 'captcha' ? 'human check (type the code in a picture)' : 'one-click button'}.`)), true;
+    }
+    if (action === 'staffbtn') {
+      setGuildConfig(guild.id, { verifyStaffButtons: !s.staffButtons });
+      done(`staff approve and kick buttons ${!s.staffButtons ? 'on' : 'off'}`);
+      return await show('verify', noteGood(!s.staffButtons ? 'The staff log will show **Approve** and **Kick** buttons once the role is chosen and the verification message is posted.' : 'The staff log no longer shows Approve and Kick buttons.')), true;
+    }
+    if (action === 'reset') {   // everything verification stores goes back to the defaults: nothing set, off
+      let removed = false;
+      if (s.channelId && s.messageId) {
+        const posted = await guild.channels.cache.get(s.channelId)?.messages?.fetch(s.messageId).catch(() => null);
+        if (posted && posted.author?.id === client.user.id) removed = await posted.delete().then(() => true, () => false);
+      }
+      setGuildConfig(guild.id, { verifyRoleId: null, unverifiedRoleId: null, verifyEnabledAt: null, verifyMode: null, verifyMinAccountDays: null, verifyKickMinutes: null, verifyDmOnJoin: null, raidThreshold: null, verifyStaffButtons: null, verifyChannelId: null, verifyMessageId: null, verifyButtonLabel: null, verifyButtonStyle: null, verifyColour: null });
+      done('verification reset to the defaults', removed ? 'verification message deleted' : undefined);
+      return await show('verify', noteGood(`Verification is **off** and everything is back to the defaults.${removed ? ' The verification message was deleted.' : s.messageId ? ' The verification message was not found, so delete it by hand if it is still there.' : ''}${s.unverifiedRoleId ? ' Members who already have the old unverified role keep it until you remove it.' : ''}`)), true;
     }
     if (action === 'dm') { setGuildConfig(guild.id, { verifyDmOnJoin: !s.dmOnJoin }); done(`join DM prompt ${!s.dmOnJoin ? 'enabled' : 'disabled'}`); return await show('verify'), true; }
     if (action === 'postch') {
@@ -484,12 +516,11 @@ async function handleInteraction(interaction, client) {
     if (action === 'rulesmodal') {
       const age = parseIntIn(interaction.fields.getTextInputValue('age') || '0', 0, 365);
       const kick = parseIntIn(interaction.fields.getTextInputValue('kick') || '0', 0, 10080);
-      const raid = parseIntIn(interaction.fields.getTextInputValue('raid') || '8', 3, 100);
-      if (age === null || kick === null || raid === null || (kick > 0 && kick < 10)) {
-        return await show('verify', noteBad('Invalid value. Age 0–365 · auto-remove 0 or 10–10080 minutes · raid 3–100.')), true;
+      if (age === null || kick === null || (kick > 0 && kick < 10)) {
+        return await show('verify', noteBad('Invalid value. Age 0–365 · auto-remove 0 or 10–10080 minutes.')), true;
       }
-      setGuildConfig(guild.id, { verifyMinAccountDays: age, verifyKickMinutes: kick, raidThreshold: raid, ...(kick > 0 && !s.kickMinutes ? { verifyEnabledAt: Date.now() } : {}) });
-      done('verification rules changed', `min age ${age}d · auto-remove ${kick ? kick + ' min' : 'off'} · raid ${raid}/min`);
+      setGuildConfig(guild.id, { verifyMinAccountDays: age, verifyKickMinutes: kick, ...(kick > 0 && !s.kickMinutes ? { verifyEnabledAt: Date.now() } : {}) });
+      done('verification rules changed', `min age ${age}d · auto-remove ${kick ? kick + ' min' : 'off'}`);
       return await show('verify', noteGood(`Rules saved.${kick ? ' Auto-remove only applies to members who join from now on.' : ''}`)), true;
     }
   }
@@ -524,4 +555,4 @@ async function handleInteraction(interaction, client) {
   return false;
 }
 
-module.exports = { PAGES, handleInteraction, viewHome, viewControl, summary, checkPermissions, LOG_TYPES };
+module.exports = { PAGES, GROUPS, handleInteraction, viewHome, viewControl, summary, checkPermissions, LOG_TYPES };

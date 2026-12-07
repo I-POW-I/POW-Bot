@@ -1,6 +1,6 @@
 {
   "name": "POW-bot",
-  "version": "5.17.0",
+  "version": "5.18.0",
   "description": "A Discord bot for communities: welcome and verification, moderation and protection, logs, giveaways, alerts, voice tracking and leaderboards, all set up with /setup.",
   "main": "index.js",
   "scripts": {

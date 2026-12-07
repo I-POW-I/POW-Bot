@@ -3,13 +3,13 @@
  *
  *   main      channels, on/off, and the way into each post and the extras
  *   post      one post (welcome or leave): format, style, avatar shape, text, preview
- *   extras    welcome message to the member, roles for new members, "welcome back" text
+ *   extras    welcome message to the member, "welcome back" text (roles for new members: src/setupAutoRole.js)
  *
  * customIds: setup:welcome[:<action>[:<w|l>]]   (w = welcome, l = leave)
  */
 
 const {
-  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder,
+  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 
@@ -45,7 +45,7 @@ function summaryOf(guildId, type) {
 function viewMain(guild, user, note) {
   const c = getGuildConfig(guild.id);
   const wOn = c.welcomeEnabled !== false, lOn = c.leaveEnabled !== false;
-  const extras = [c.welcomeDm ? 'welcome message on' : null, (c.welcomeRoleIds || []).length ? `${c.welcomeRoleIds.length} join role${c.welcomeRoleIds.length === 1 ? '' : 's'}` : null, c.welcomeBackText ? 'welcome back text' : null].filter(Boolean);
+  const extras = [c.welcomeDm ? 'welcome message on' : null, c.welcomeBackText ? 'welcome back text' : null].filter(Boolean);
 
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Welcome & leave').setDescription([note,
     `**Welcome post** · ${chan(c.welcomeChannelId)} · ${onOff(wOn)}\n${summaryOf(guild.id, 'welcome')}`,
@@ -131,27 +131,18 @@ function embedModal(guild, type) {
 
 function viewExtras(guild, note) {
   const c = getGuildConfig(guild.id);
-  const roles = (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id));
-  const verifying = !!c.verifyRoleId;
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Welcome extras').setDescription([note,
     `**Welcome message to the member:** ${c.welcomeDm ? 'on' : 'off'}${c.welcomeDm ? `\n${short(c.welcomeDmText || cards.DM_DEFAULT, 90)}` : ''}\nA private message sent to each new member. Bots are skipped, and members with closed DMs simply don't get it.`,
-    `**Roles for new members:** ${roles.length ? roles.map(role).join(' ') : '*none*'}\n**They get them:** ${welcome.WHEN[welcome.whenOf(c)].label}${verifying ? '\n⚠️ Verification is set up, so these are **not** given: verification decides who gets which role.' : ''}${welcome.whenOf(c) === 'join' && roles.length ? '\nIf you use Discord\'s rules screening, pick **After they accept the rules**: a role given on join skips the screening.' : ''}`,
     `**Welcome back text:** ${c.welcomeBackText ? short(c.welcomeBackText, 90) : '*same as a new member*'}\nShown in the welcome post when someone who left before comes back (remembered for 90 days).`,
   ].filter(Boolean).join('\n\n'));
 
-  const roleMenu = new RoleSelectMenuBuilder().setCustomId('setup:welcome:roles').setPlaceholder('Roles to give every new member (optional)').setMinValues(0).setMaxValues(5);
-  if (roles.length) roleMenu.setDefaultRoles(...roles);
-  const whenMenu = new StringSelectMenuBuilder().setCustomId('setup:welcome:when').setPlaceholder('When they get the roles')
-    .addOptions(Object.entries(welcome.WHEN).map(([value, w]) => ({ label: w.label, value, description: w.desc.slice(0, 100), default: welcome.whenOf(c) === value })));
   return {
     embeds: [embed],
     components: [
-      new ActionRowBuilder().addComponents(roleMenu),
-      new ActionRowBuilder().addComponents(whenMenu),
       new ActionRowBuilder().addComponents(
         button('setup:welcome:dm', `Welcome message: ${onOff(c.welcomeDm)}`, c.welcomeDm ? ButtonStyle.Success : ButtonStyle.Secondary),
         button('setup:welcome:dmt', 'Edit welcome message'), button('setup:welcome:bk', 'Edit welcome back text'),
-        backButton('welcome', 'Back')),
+        button('setup:autorole', 'Auto roles…'), backButton('welcome', 'Back')),
     ],
   };
 }
@@ -241,16 +232,6 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
 
   // Extras
-  if (action === 'roles') {
-    await interaction.deferUpdate();
-    const picked = [...interaction.roles.values()];
-    const guard = require('./roleGuard');
-    const bad = picked.filter(r => guard.refusal(guild, r));
-    patch({ welcomeRoleIds: picked.filter(r => !bad.includes(r)).map(r => r.id) });
-    done('roles for new members', picked.filter(r => !bad.includes(r)).map(r => r.name).join(', ') || 'none');
-    return extras(bad.length ? noteBad(`${bad.map(r => guard.refusal(guild, r)).join(' ')} The others were saved.`) : noteGood('Saved.'));
-  }
-  if (action === 'when') { await interaction.deferUpdate(); const v = interaction.values[0]; if (!welcome.WHEN[v]) return extras(noteBad('Pick one of the options.')); patch({ welcomeRoleWhen: v }); done('join roles timing', welcome.WHEN[v].label); return extras(noteGood('Saved.')); }
   if (action === 'dm') { await interaction.deferUpdate(); const now = !!getGuildConfig(guild.id).welcomeDm; patch({ welcomeDm: !now }); done('welcome message', !now ? 'on' : 'off'); return extras(); }
   if (action === 'dmt') return interaction.showModal(dmModal(guild)), true;
   if (action === 'bk')  return interaction.showModal(backModal(guild)), true;

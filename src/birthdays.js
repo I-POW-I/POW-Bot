@@ -30,7 +30,8 @@ function settings(guildId) {
     enabled: c.birthdayEnabled !== false,
     channelId: c.birthdayChannelId || null,
     hour: Number.isInteger(c.birthdayHour) && c.birthdayHour >= 0 && c.birthdayHour <= 23 ? c.birthdayHour : 9,
-    tz: validZone(c.birthdayTz) ? c.birthdayTz : DEFAULT_TZ,
+    tz: validZone(c.birthdayTz) ? c.birthdayTz : require('./timezone').zoneOf(guildId),   // its own zone if one was set here, otherwise the server time zone (/setup > Display)
+    ownTz: validZone(c.birthdayTz),
     who: WHO[c.birthdayWho] ? c.birthdayWho : 'anyone',
     showAge: c.birthdayShowAge === true,
     roleId: c.birthdayRoleId || null,

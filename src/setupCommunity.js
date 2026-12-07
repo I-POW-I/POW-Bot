@@ -26,8 +26,8 @@ const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const input = (id, label, style, value, max, placeholder, required = true) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
-const embedOf = (title, desc) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Community tools' }).setTitle(title).setDescription(desc.filter(v => v != null).join('\n'));
-const back = row(backButton('community', 'Back to community tools'));
+const embedOf = (title, desc) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Community & voice' }).setTitle(title).setDescription(desc.filter(v => v != null).join('\n'));
+const back = row(backButton('home', 'Back to setup'));
 
 // ── Hub ───────────────────────────────────────────────────────────────────────
 
@@ -65,7 +65,7 @@ async function viewReplies(guild, user, note, selected = null) {
     comps.push(row(new RoleSelectMenuBuilder().setCustomId(`setup:replies:rl:${sel.id}`).setPlaceholder('Only these roles may use it (none = everyone)').setMinValues(0).setMaxValues(10)));
     comps.push(row(new ChannelSelectMenuBuilder().setCustomId(`setup:replies:ch:${sel.id}`).setPlaceholder('Only in these channels (none = everywhere)').setMinValues(0).setMaxValues(10).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)));
   }
-  comps.push(row(button('setup:replies:tg', s.on ? 'Replies on' : 'Replies off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:replies:add', 'Add one', ButtonStyle.Primary, rows.length >= cr.MAX), button('setup:replies:pfx', `Prefix: ${s.prefix}`), button(`setup:replies:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('community', 'Back')));
+  comps.push(row(button('setup:replies:tg', s.on ? 'Replies on' : 'Replies off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:replies:add', 'Add one', ButtonStyle.Primary, rows.length >= cr.MAX), button('setup:replies:pfx', `Prefix: ${s.prefix}`), button(`setup:replies:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('home', 'Back')));
   const lines = rows.slice(0, 15).map(r => `${r.kind === 'command' ? `\`${s.prefix}${r.trigger}\`` : `*${r.trigger}*`} · ${Number(r.uses)} uses${r.role_ids || r.channel_ids ? ' · limited' : ''}`);
   return { embeds: [embedOf('Custom replies', [note, `**Commands** are used with \`${s.prefix}name\` or \`/reply name\`. **Keywords** answer when someone writes the word or phrase. Placeholders: \`{user}\` \`{mention}\` \`{server}\` \`{channel}\` \`{members}\`.`, '', `**Replies:** ${onOff(s.on)} · ${rows.length} of ${cr.MAX}`, ...(lines.length ? ['', ...lines] : [])])], components: comps };
 }
@@ -127,7 +127,7 @@ function viewStatchan(guild, user, note, selected = null) {
   const comps = [row(new StringSelectMenuBuilder().setCustomId('setup:statchan:add').setPlaceholder(rows.length >= require('./limits').of(guild.id, 'statChannels') ? 'The limit is reached' : 'Add a stat channel').setDisabled(rows.length >= sc.MAX).addOptions(Object.entries(sc.STATS).map(([value, s]) => ({ label: s.label, value, description: `Makes a locked voice channel: "${s.template}"${value === 'online' ? ' (needs the Presence intent)' : ''}` }))))];
   if (rows.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('setup:statchan:sel').setPlaceholder('Pick one to reword or remove').addOptions(rows.map(r => ({ label: `${sc.STATS[r.stat].label}: ${guild.channels.cache.get(r.id)?.name || 'missing'}`.slice(0, 100), value: r.id, default: r.id === selected })))));
   if (sel) comps.push(row(new StringSelectMenuBuilder().setCustomId(`setup:statchan:sty:${sel.id}`).setPlaceholder('Pick a ready-made look…').addOptions(Object.entries(sc.STYLES).map(([value, st]) => ({ label: st.label, value, description: st.make(sc.STATS[sel.stat]).replace('{count}', '1,204'), default: !sel.template && (sel.style || 'plain') === value })))));
-  comps.push(row(button(`setup:statchan:txt:${sel?.id || 0}`, 'Write my own wording', ButtonStyle.Secondary, !sel), button(`setup:statchan:rst:${sel?.id || 0}`, 'Back to the look', ButtonStyle.Secondary, !sel?.template), button(`setup:statchan:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('community', 'Back')));
+  comps.push(row(button(`setup:statchan:txt:${sel?.id || 0}`, 'Write my own wording', ButtonStyle.Secondary, !sel), button(`setup:statchan:rst:${sel?.id || 0}`, 'Back to the look', ButtonStyle.Secondary, !sel?.template), button(`setup:statchan:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('home', 'Back')));
   return { embeds: [embedOf('Stat channels', [note, 'Voice channels whose name shows a number. Nobody can join them. The name updates about every 10 minutes (a Discord limit).', 'Wording uses `{count}` for the number, like `Members: {count}`.', '', ...(rows.length ? rows.map(r => { const now = sc.nameFor(r, guild), cur = guild.channels.cache.get(r.id)?.name; return `${sc.STATS[r.stat].label}: <#${r.id}> → ${now}${cur && cur !== now ? ' _(not renamed yet)_' : ''}`; }) : ['None yet.'])])], components: comps };
 }
 

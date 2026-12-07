@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.18.0
+
+Setup is easier to find your way around, welcome roles can wait for Discord's own rules and onboarding, and role menus and posts can look like the ones in other bots. Nothing here needs a change in the Developer Portal. Everything you set up before keeps working.
+
+**Setup**
+
+- **Four menus.** `/setup` is now four menus instead of one long list: Members & roles, Safety & moderation, Community & voice, and Alerts, feeds & looks. Suggestions, Custom replies, Scheduled posts, Stat channels and Events are their own entries, and so is Command rules.
+- **Auto roles.** `/setup` > Auto roles gives every new member a role (up to five). Pick when: straight away, after they accept Discord's rules screening, after they finish Discord's onboarding, or after both. It used to sit under Welcome & leave. Bots never get these roles, and a role the bot should not hand out (powerful permissions, above the bot's role) is refused with the reason.
+- **Verification is optional.** It no longer counts towards the core setup, and a Reset verification button puts every verification setting back to off. Clearing the verified role with the × now works.
+- **Approve and Kick buttons are a choice.** The staff log only shows them when verification is set up and Staff buttons is switched on in `/setup` > Verification. They are off until you switch them on.
+- **One raid number.** The raid alert inside Verification is gone. When Raid protection is off, the bot still warns staff about a burst of joins, using the joins number from Raid protection.
+- **One time zone.** Birthdays follow the server time zone from Display unless you set a different one for birthdays.
+
+**Role menus and posts**
+
+- **Four formats.** A role menu can be a message, an embed, an embed with fields (with a banner image) or a container. Choose it in `/setup` > Role menus. New menus use the embed with fields and a banner, and a menu you already made keeps its look until you change it.
+- **Button colours.** A menu with buttons can use grey, blue, green or red buttons.
+- **Names match Discord.** Screens, help and wording now call the formats what Discord calls them: message, embed, image and container.
+
 ## 5.17.0
 
 Role menus work like the ones in MEE6 and Carl-bot. Nothing here needs a change in the Developer Portal. Role menus you already made keep working.

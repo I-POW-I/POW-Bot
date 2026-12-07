@@ -36,7 +36,7 @@ const AREAS = [
   { key: 'basics',     label: 'Basics',              desc: 'Announcement channel, voice panel, who may control the bot, time zone', has: (k) => /^(announceChannelId|panelChannelId|panelMessageId|panelRepostMinutes|botControlRoleId|access|timezone|problemNotify|commandCooldowns)$/.test(k) },
   { key: 'look',       label: 'Look and wording',    desc: 'Images or embeds, accent colour, reworded messages', has: (k) => /^(uiStyle|accent|messageOverrides)$/.test(k) },
   { key: 'logs',       label: 'Logs',                desc: 'Which logs are on, where they go, what they leave out', has: (k) => /^(log[A-Z]|otherLogOff|profileLogOff|voiceKindsSplit|removalKindsSplit|verifyLogSplit)/.test(k) },
-  { key: 'verify',     label: 'Verification',        desc: 'The verification message, roles, rules and raid alert', has: (k) => /^(verify|unverifiedRoleId|raidThreshold)/.test(k) },
+  { key: 'verify',     label: 'Verification',        desc: 'The verification message, roles and rules', has: (k) => /^(verify|unverifiedRoleId)/.test(k) },
   { key: 'welcome',    label: 'Welcome and leave',   desc: 'Welcome and leave posts, the welcome message and join roles', has: (k) => /^(welcome|leave)[A-Z]/.test(k) },
   { key: 'onboarding', label: 'Onboarding',          desc: 'The new-member steps, rules and roles', has: (k) => /^onboard/.test(k) },
   { key: 'protection', label: 'Protection',          desc: 'AutoMod, raid protection, the trap channel, moderation and anti-nuke', has: (k) => /^(automod|raid|checkpoint|moderation|nuke[A-Z]\w*|protectionBefore|snapshotsOn|snapshotHours)$/.test(k) },
@@ -74,7 +74,7 @@ const LABELS = {
   logChannels: 'Log channels', logRoutes: 'Where each log goes', logOff: 'Logs switched off', logIncludeOwn: 'Include this bot\'s own changes', logBotMessages: 'Log other bots\' deleted messages', logWhoOff: 'Who-did-it lookups off',
   logIgnoreChannelIds: 'Channels left out of logs', logIgnoreRoleIds: 'Roles left out of logs', logIgnoreUserIds: 'People left out of logs',
   verifyMode: 'Verification method', verifyRoleId: 'Verified role', unverifiedRoleId: 'Unverified role', verifyChannelId: 'Verification channel', verifyMessageId: 'Verification message',
-  verifyMinAccountDays: 'Minimum account age (days)', verifyKickMinutes: 'Remove unverified after (minutes)', raidThreshold: 'Raid alert (joins per minute)', verifyDmOnJoin: 'Message new members to verify',
+  verifyMinAccountDays: 'Minimum account age (days)', verifyKickMinutes: 'Remove unverified after (minutes)', verifyDmOnJoin: 'Message new members to verify', verifyStaffButtons: 'Approve and Kick buttons on the staff log',
   welcomeEnabled: 'Welcome posts', leaveEnabled: 'Leave posts', welcomeChannelId: 'Welcome channel', leaveChannelId: 'Leave channel', welcomeRoleWhen: 'When new members get their roles', welcomeDm: 'Welcome message to the member', welcomeRoleIds: 'Roles given on join',
   onboardOn: 'Onboarding', onboardChannelId: 'Onboarding channel', onboardMessageId: 'Onboarding message', onboardRulesOn: 'Rules step', onboardRules: 'Rules text', onboardRoleIds: 'Onboarding roles', onboardFinalRoleId: 'Role given at the end', onboardIntroChannelId: 'Introductions channel',
   automod: 'AutoMod', raid: 'Raid protection', checkpoint: 'Security check point', moderation: 'Moderation', nukeEnabled: 'Anti-nuke', snapshotsOn: 'Server snapshots', snapshotHours: 'Snapshot spacing (hours)',
@@ -105,14 +105,13 @@ const FIELDS = {
   welcomeEnabled: { type: 'bool', def: true }, leaveEnabled: { type: 'bool', def: true }, welcomeDm: { type: 'bool', def: false },
   birthdayEnabled: { type: 'bool', def: true }, birthdayShowAge: { type: 'bool', def: false }, birthdayRoleOn: { type: 'bool', def: false },
   suggestOn: { type: 'bool', def: false }, suggestThreads: { type: 'bool', def: false }, suggestDm: { type: 'bool', def: true }, repliesOn: { type: 'bool', def: false },
-  digestOn: { type: 'bool', def: false }, problemNotify: { type: 'bool', def: true }, verifyDmOnJoin: { type: 'bool', def: false }, logBotMessages: { type: 'bool', def: false },
+  digestOn: { type: 'bool', def: false }, problemNotify: { type: 'bool', def: true }, verifyDmOnJoin: { type: 'bool', def: false }, verifyStaffButtons: { type: 'bool', def: false }, logBotMessages: { type: 'bool', def: false },
   panelRepostMinutes: { type: 'choice', choices: REFRESH_CHOICES, def: 0, number: true },
   verifyMode: { type: 'choice', choices: VERIFY_CHOICES, def: 'button' }, birthdayWho: { type: 'choice', choices: WHO_CHOICES, def: 'anyone' },
   digestDay: { type: 'choice', choices: Object.fromEntries(DAY_NAMES.map((d, i) => [i, d])), def: 1, number: true },
   digestHour: { type: 'number', min: 0, max: 23, def: 9, unit: 'o\'clock' }, birthdayHour: { type: 'number', min: 0, max: 23, def: 9, unit: 'o\'clock' },
   verifyMinAccountDays: { type: 'number', min: 0, max: 365, def: 0, unit: 'days (0 = off)' },
   verifyKickMinutes: { type: 'number', min: 0, max: 10080, def: 0, unit: 'minutes (0 = off, or 10 or more)', not: [[1, 9]] },
-  raidThreshold: { type: 'number', min: 3, max: 100, def: 8, unit: 'joins per minute' },
 };
 const isEditable = (key) => !!FIELDS[key];
 const editableIn = (area) => Object.keys(FIELDS).filter(k => areaOf(k) === area);

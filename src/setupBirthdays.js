@@ -32,7 +32,7 @@ async function viewMain(guild, user, note) {
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthdays').setDescription([note,
     'Members save their birthday with `/birthday`, and friends can add one there too. On the day the bot posts in the channel below and mentions them.', '',
     `**Channel:** ${chan(s.channelId)} · ${onOff(s.enabled)}`,
-    `**Posts at:** ${hourText(s.hour)} in the **${s.tz}** time zone (a member can set their own zone)`,
+    `**Posts at:** ${hourText(s.hour)} in the **${s.tz}** time zone ${s.ownTz ? '(set here)' : '(the server time zone from Display)'}. A member can set their own zone.`,
     `**Who can add for others:** ${b.WHO[s.who]}`,
     `**Ages:** ${s.showAge ? 'shown when the member gave a year' : 'never shown'}`,
     `**Birthday role:** ${s.roleOn ? `${role(s.roleId)} for 24 hours` : 'off'}`,
@@ -79,7 +79,7 @@ const embedModal = (guild) => { const o = cards.options(guild.id, TYPE); return 
   input('text', 'Embed text', TextInputStyle.Paragraph, o.embedText, cards.LIMITS.embedText, '{mention} is celebrating today.'),
   input('footer', 'Footer (blank = none)', TextInputStyle.Short, o.embedFooter, cards.LIMITS.embedFooter, '{date}')); };
 const zoneModal = (guild) => new ModalBuilder().setCustomId('setup:birthdays:tzm').setTitle('Server time zone').addComponents(
-  input('zone', 'Time zone name', TextInputStyle.Short, b.settings(guild.id).tz, 60, 'Europe/London or America/New_York', true));
+  input('zone', 'Time zone (blank = server time zone)', TextInputStyle.Short, b.settings(guild.id).ownTz ? b.settings(guild.id).tz : '', 60, 'Europe/London or America/New_York', false));
 
 // ── Role ──────────────────────────────────────────────────────────────────────
 
@@ -137,6 +137,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'tz') return interaction.showModal(zoneModal(guild)), true;
   if (action === 'tzm') {
     const zone = text('zone');
+    if (!zone) { patch({ birthdayTz: null }); done('time zone', 'follows the server time zone'); return main(noteGood('Birthdays now use the server time zone from Display.')); }
     if (!b.validZone(zone)) return main(noteBad(`\`${zone}\` is not a time zone I know. Use a name like \`Europe/London\` or \`America/New_York\`.`));
     patch({ birthdayTz: zone }); done('time zone', zone); return main(noteGood(`The server time zone is **${zone}**.`));
   }
