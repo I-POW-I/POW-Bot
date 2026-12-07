@@ -13,6 +13,7 @@ const cards = require('./cards');
 const messages = require('./messages');
 const { generateCard } = require('./imageGenerator');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -85,6 +86,7 @@ async function upcoming(guildId, limit = 10, now = Date.now()) {
 
 const isStaff = (member) => !!member?.permissions?.has(PermissionFlagsBits.ManageGuild);
 const adds = new Map();   // adder → timestamps, to stop a flood of adds
+expiry.track('birthdays.adds', adds, { stale: expiry.olderThan(2 * 3_600_000) });
 
 /** May `by` save a birthday for `target`? → { ok } or { ok: false, why: 'locked'|'off'|'staff'|'own'|'rate' } */
 async function mayChange({ guild, by, target }) {

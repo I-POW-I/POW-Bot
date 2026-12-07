@@ -65,4 +65,4 @@ function history(n = 8) {
   return { list, grew: first && last && first !== last ? { days: list.length - 1, size: last.size - first.size, rows: last.rows - first.rows } : null };
 }
 
-module.exports = { leftovers, kept, removeLeftovers, snapshotDaily, history, mb };
+module.exports = { leftovers, kept, removeLeftovers, snapshotDaily, history, mb, OLD };

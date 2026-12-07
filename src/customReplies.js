@@ -24,8 +24,10 @@ async function add({ guildId, kind, trigger, reply, embedTitle = null, cooldown 
   if (!String(reply).trim()) throw new Error('Write a reply.');
   if ((await all(guildId)).length >= MAX) throw new Error(`A server can have ${MAX} custom replies.`);
   if ((await all(guildId)).some(r => r.kind === kind && r.trigger === trigger)) throw new Error(`There is already a ${kind} called "${trigger}".`);
-  await database.run('INSERT INTO custom_replies (guild_id, kind, trigger, reply, embed_title, cooldown_s, uses, created_by) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', [String(guildId), kind, trigger, String(reply).slice(0, 1800), embedTitle ? String(embedTitle).slice(0, 200) : null, Math.min(3600, Math.max(0, cooldown)), by]);
-  return database.selectOne('SELECT * FROM custom_replies WHERE guild_id = ? ORDER BY id DESC LIMIT 1', [String(guildId)]);
+  const wait = Number.isFinite(Number(cooldown)) ? Math.min(3600, Math.max(0, Number(cooldown))) : 5;
+  const saved = await database.run('INSERT INTO custom_replies (guild_id, kind, trigger, reply, embed_title, cooldown_s, uses, created_by) VALUES (?, ?, ?, ?, ?, ?, 0, ?)', [String(guildId), kind, trigger, String(reply).slice(0, 1800), embedTitle ? String(embedTitle).slice(0, 200) : null, wait, by]);
+  if (!saved) throw new Error('The reply could not be saved. Try again in a moment.');
+  return database.selectOne('SELECT * FROM custom_replies WHERE guild_id = ? AND kind = ? AND trigger = ?', [String(guildId), kind, trigger]);
 }
 const remove = (guildId, id) => database.run('DELETE FROM custom_replies WHERE guild_id = ? AND id = ?', [String(guildId), id]);
 const limit = (guildId, id, { roles, channels }) => database.run('UPDATE custom_replies SET role_ids = ?, channel_ids = ? WHERE guild_id = ? AND id = ?', [roles.join(','), channels.join(','), String(guildId), id]);

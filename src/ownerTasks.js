@@ -14,7 +14,7 @@ const KINDS = { daily: 'Every day', weekly: 'Every week', once: 'Once' };
 function line(t) {
   const next = tasks.nextRun(t);
   const last = t.lastResult ? `${t.lastResult.ok ? '✅' : '⚠️'} ${t.lastResult.text}` : 'not run yet';
-  return `${t.enabled ? '▶️' : '⏸️'} **${tasks.TYPES[t.type]?.label || t.type}**: ${tasks.describe(t)}\n-# Next: ${next ? ts(next) : (t.enabled ? 'none' : 'paused')} · Last: ${last}`;
+  return `${t.enabled ? '▶️' : '⏸️'} **${tasks.labelOf(t)}**: ${tasks.describe(t)}\n-# Next: ${next ? ts(next) : (t.enabled ? 'none' : 'paused')} · Last: ${last}`;
 }
 
 function viewList(note) {
@@ -23,10 +23,10 @@ function viewList(note) {
     'Jobs the bot does by itself. Times are UK time. If the bot was off at the time, a task still runs when it comes back (within six hours); later than that it is skipped.', '',
     list.length ? list.map(line).join('\n\n') : 'No tasks yet. Pick one below to add it.'].filter(Boolean).join('\n').slice(0, 4000));
   const add = new StringSelectMenuBuilder().setCustomId('owner:tk_type').setPlaceholder('Add a task…')
-    .addOptions(Object.entries(tasks.TYPES).map(([k, v]) => ({ label: v.label, value: k, description: v.desc.slice(0, 100) })));
+    .addOptions(Object.entries(tasks.TYPES).filter(([, v]) => !v.hidden).map(([k, v]) => ({ label: v.label, value: k, description: v.desc.slice(0, 100) })));
   const rows = [row(add)];
   if (list.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('owner:tk_pick').setPlaceholder('Open a task…')
-    .addOptions(list.slice(0, 25).map(t => ({ label: `${tasks.TYPES[t.type]?.label || t.type}`.slice(0, 100), value: t.id, description: tasks.describe(t).slice(0, 100) })))));
+    .addOptions(list.slice(0, 25).map(t => ({ label: tasks.labelOf(t).slice(0, 100), value: t.id, description: tasks.describe(t).slice(0, 100) })))));
   rows.push(row(btn('owner:to:grp_control', 'Back')));
   return { embeds: [embed], components: rows };
 }
@@ -38,7 +38,7 @@ function viewKind(type) {
 
 function viewTask(id, note) {
   const t = tasks.find(id); if (!t) return viewList('That task no longer exists.');
-  const embed = new EmbedBuilder().setColor(t.enabled ? GREEN : AMBER).setTitle(tasks.TYPES[t.type]?.label || t.type).setDescription([note, line(t)].filter(Boolean).join('\n\n'));
+  const embed = new EmbedBuilder().setColor(t.enabled ? GREEN : AMBER).setTitle(tasks.labelOf(t).slice(0, 256)).setDescription([note, line(t), t.type === 'announce' && t.data ? `-# Goes to ${t.data.guildIds?.length || 0} server(s) chosen when it was scheduled. A server that has since left or been blocked is skipped.` : null].filter(Boolean).join('\n\n'));
   return { embeds: [embed], components: [row(btn(`owner:tk_run:${id}`, 'Run now', ButtonStyle.Primary), btn(`owner:tk_tog:${id}`, t.enabled ? 'Pause' : 'Resume'), btn(`owner:tk_del:${id}`, 'Delete', ButtonStyle.Danger), btn('owner:tk_list', 'Back'))] };
 }
 
@@ -62,13 +62,13 @@ async function handle(interaction, client) {
     return true;
   }
   if (interaction.isStringSelectMenu()) {
-    if (action === 'tk_type') return tasks.TYPES[interaction.values[0]] ? go(viewKind(interaction.values[0])) : go(viewList('That is not a task type.'));
+    if (action === 'tk_type') return tasks.TYPES[interaction.values[0]] && !tasks.TYPES[interaction.values[0]].hidden ? go(viewKind(interaction.values[0])) : go(viewList('That is not a task type.'));
     if (action === 'tk_pick') return go(viewTask(interaction.values[0]));
     return false;
   }
   switch (action) {
     case 'tk_list': return go(viewList());
-    case 'tk_kind': return tasks.TYPES[arg] && KINDS[parts[3]] ? interaction.showModal(modal(arg, parts[3])).then(() => true) : go(viewList());
+    case 'tk_kind': return tasks.TYPES[arg] && !tasks.TYPES[arg].hidden && KINDS[parts[3]] ? interaction.showModal(modal(arg, parts[3])).then(() => true) : go(viewList());
     case 'tk_tog': { const t = tasks.find(arg); if (t) tasks.setEnabled(arg, !t.enabled, interaction.user); return go(viewTask(arg, t ? (t.enabled ? 'Paused.' : 'Resumed.') : undefined)); }
     case 'tk_del': tasks.remove(arg, interaction.user); return go(viewList('Deleted.'));
     case 'tk_run': {

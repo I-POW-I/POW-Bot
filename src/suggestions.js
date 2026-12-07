@@ -40,9 +40,11 @@ async function submit(guild, user, text) {
   if (!st.on || !st.channelId) return { ok: false, text: messages.plain('suggest.notSetUp', guild.id, {}) };
   const ch = await guild.channels.fetch(st.channelId).catch(() => null);
   if (!ch?.isTextBased()) return { ok: false, text: messages.plain('suggest.gone', guild.id, {}) };
-  await database.run('INSERT INTO suggestions (guild_id, channel_id, author_id, text, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', [guild.id, ch.id, user.id, text.slice(0, MAX_TEXT), 'open', Date.now()]);
-  const s = await database.selectOne('SELECT * FROM suggestions WHERE guild_id = ? ORDER BY id DESC LIMIT 1', [guild.id]);
-  const msg = await ch.send({ embeds: [await embed(s)], components: [buttons(s)] });
+  const saved = await database.run('INSERT INTO suggestions (guild_id, channel_id, author_id, text, status, created_at) VALUES (?, ?, ?, ?, ?, ?)', [guild.id, ch.id, user.id, text.slice(0, MAX_TEXT), 'open', Date.now()]);
+  if (!saved) return { ok: false, text: messages.plain('suggest.gone', guild.id, {}) };   // the save failed: never show an older suggestion in its place
+  const s = await database.selectOne('SELECT * FROM suggestions WHERE guild_id = ? AND author_id = ? ORDER BY id DESC LIMIT 1', [guild.id, user.id]);
+  const msg = await ch.send({ embeds: [await embed(s)], components: [buttons(s)] }).catch(async () => { await database.run('DELETE FROM suggestions WHERE id = ?', [s.id]); return null; });   // could not post: the idea is not kept without a post
+  if (!msg) return { ok: false, text: messages.plain('suggest.gone', guild.id, {}) };
   let threadId = null;
   if (st.threads && msg.startThread) threadId = (await msg.startThread({ name: `Suggestion ${s.id}`.slice(0, 90) }).catch(() => null))?.id || null;
   await database.run('UPDATE suggestions SET message_id = ?, thread_id = ? WHERE id = ?', [msg.id, threadId, s.id]);

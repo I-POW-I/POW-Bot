@@ -22,7 +22,8 @@ function shift(startMs, repeat) {
 }
 
 async function create(guild, o) {
-  if (Object.keys(plans(guild.id)).length >= MAX) throw new Error(`There are already ${MAX} planned events.`);
+  const cap = require('./limits').of(guild.id, 'plannedEvents');
+  if (Object.keys(plans(guild.id)).length >= cap) throw new Error(`There are already ${cap} planned events.`);
   const type = TYPES[o.type]; if (!type) throw new Error('Pick voice, stage or external.');
   if (o.startMs < Date.now() + 60_000) throw new Error('The start has to be at least a minute from now.');
   const payload = { name: o.name.slice(0, 100), description: (o.description || '').slice(0, 1000) || undefined, scheduledStartTime: new Date(o.startMs), scheduledEndTime: o.type === 'external' || o.durationMs ? new Date(o.startMs + (o.durationMs || 3_600_000)) : undefined, privacyLevel: Privacy.GuildOnly, entityType: type, reason: 'Created with /event' };
@@ -46,7 +47,7 @@ async function tick(client, now = Date.now()) {
   for (const guild of client.guilds.cache.values()) {
     for (const [id, plan] of Object.entries(plans(guild.id))) {
       try {
-        const ev = await guild.scheduledEvents.fetch(id).catch(() => null);
+        const ev = await guild.scheduledEvents.fetch(id).catch(err => (err?.code === 10070 ? null : Promise.reject(err)));   // only "that event no longer exists" forgets the plan: a slow or failed answer from Discord must not end a repeating event
         if (!ev || ev.status === S.Canceled) { forget(guild.id, id); continue; }
         if (ev.status === S.Scheduled && plan.remind && !plan.reminded && ev.scheduledStartTimestamp - now <= plan.remind * 60_000 && ev.scheduledStartTimestamp > now) {
           await remind(guild, ev, plan); savePlans(guild.id, { ...plans(guild.id), [id]: { ...plan, reminded: true } }); n++;

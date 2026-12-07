@@ -12,17 +12,21 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Logs for voice activity, deleted and edited messages, members (joins, leaves, kicks, bans and softbans, with who did it and why) and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it), plus what the bot's own protection did (Do not post catches, message filters, raid and anti-nuke alerts). Every log can be switched on and off by kind of event (51 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer and free game posts are dark picture cards; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is a classic Discord embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
 - Welcome and leave posts: image card, rich embed or both, five card styles, welcome-back for returning members, welcome message and roles for new members
 - Human verification with staff approval, quarantine and auto-removal
-- Role menus (members pick their own roles), join-to-create voice rooms and polls
+- Role menus (members pick their own roles) and polls
+- Join-to-create voice rooms: the owner of a room runs it from a card in the room's chat (rename, limit, lock, chat on or off, claim). Staff set the name pattern, starting limit, room chat, blocked words and the wait between rooms
 - Moderation: warn, timeout, kick, softban, ban and unban as numbered cases with a history and a mod log, plus lock and slowmode
 - Security Check Point: a trap channel that catches spam bots and hacked accounts and softbans, kicks, bans or times them out (staff choose)
 - Raid protection: join-flood detection, raid mode with invite pause, account age gate, `/raidmode`
 - AutoMod: filters for invites, scam links, links, spam, mentions, capitals, emoji and your own words, with strikes, plus one-click Discord built-in rules
 - Streamer alerts (Twitch, Kick, YouTube), free game alerts (Epic, Steam, GOG) and game update alerts (Steam, Minecraft, Riot, any RSS feed)
+- Feeds: follow a subreddit, any RSS or Atom feed, a YouTube channel (videos, or Shorts only) and post what is new as a card or a link, with a role ping and word filters. Only posts that appear after the feed was added are sent, and a feed that keeps failing pauses itself
+- Server templates: save a server's roles, categories, channels and permissions and add them to another server (add-only, matched by name), with five ready-made starters, optional bot settings that can be undone, a share code and a public library the bot owner reviews first
+- Protection levels (Light, Standard, Strict) that set Raid protection, AutoMod and Anti-nuke together, command rules with cooldowns, fix guides and a permission check
 - Onboarding for new members: accept the rules, pick roles, write an intro, with a role at the end
 - Giveaways with several prizes and winner tiers, entry rules (role, voice time, account age, time in the server, messages, blocked and skip roles), bonus entries, a minimum number of entrants, winner roles and messages, claim time with an automatic new winner, repeats and templates. Birthdays, suggestions with votes, server events, custom commands and replies, scheduled posts, and stat channels (members, people online, people in voice and more)
 - Anti-nuke, server snapshots you can restore, a lockdown panic button, a server health check-up and a weekly staff digest
-- Almost every message the bot sends can be reworded by the bot owner: pick a ready-made version, edit it, or write your own. Servers can change the verification message, the Do not post in this channel post and the giveaway posts, and the owner can unlock more
-- Owner tools: announcements, status editor, maintenance mode, alerts, usage stats, server inspector, scheduled tasks, weekly backups with restore
+- Almost every message the bot sends can be reworded by the bot owner: pick a ready-made version, edit it, or write your own. Servers can change the verification message, the Do not post in this channel post, the giveaway posts and replies, the welcome and leave text, and the names of temporary voice rooms, and the owner can unlock more
+- Owner tools: announcements (now or scheduled), status editor, maintenance mode, alerts, usage stats, server inspector, a settings editor for any server (read, change, reset with a 7-day undo), feed monitor with a switch for each source, template review queue, beta features, per-server limits, temporary blocks, scheduled tasks, erasing one member, an export of recent changes, weekly backups with restore of everything or one server
 
 ---
 
@@ -65,6 +69,14 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 ---
 
+## Feeds: what to check after updating
+
+Reddit and YouTube sometimes refuse requests from cloud hosts, and Discloud's addresses are shared. After updating, open `/owner` > Feeds and press **Check sources**. It reads a real example of each source from the machine the bot runs on and says which ones answered. If one is refused, switch it off there so servers are not left with feeds that cannot work. Nothing is lost, and feeds carry on when it is switched back on.
+
+**Feeds and Templates start in beta.** Until you add a server under `/owner` > Features > Feeds (or Templates) > **Beta servers**, no server can use them, and they answer with a short "in beta" message. Add your own test server first, try them there, then take the feature out of beta to open it to everyone.
+
+---
+
 ## Server setup advice
 
 `/setup` > Permission check shows what is missing. When the bot is refused somewhere it tells the member what permission it needs, notes it under Permission check and messages the server owner once a day (switchable there). The two things that cause most problems: keep the bot's own role near the top of the role list (it cannot manage roles or members above it), and do not block it in channel or category permissions.
@@ -77,6 +89,8 @@ What is stored and for how long:
 
 - Stored message text: 7 days
 - Join and leave history: 90 days
+- Long game patch notes (the public text, for the "Read the rest" button): 30 days
+- Feeds and saved templates: until the server removes them, or the bot leaves the server. A template holds role and channel names and permissions, never members or messages
 - Birthdays, giveaway entries and suggestions: until the member removes them with `/privacy`, or the bot leaves the server
 - Voice and live stats: kept until the bot leaves the server, unless the server turns on the yearly reset (1 January)
 - Everything for a server is deleted when the bot is removed from it

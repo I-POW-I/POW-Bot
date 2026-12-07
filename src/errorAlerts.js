@@ -136,7 +136,7 @@ function ownerIds() { try { return require('./permissions').ownerIds(); } catch 
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-const SECRET_ENV = /(TOKEN|SECRET|API_KEY|WEBHOOK_URL|PASSWORD|SERVICE_KEY)/i;
+const SECRET_ENV = /(TOKEN|SECRET|API_KEY|WEBHOOK_URL|PASSWORD|SERVICE_KEY|DATABASE_URL)/i;   // DATABASE_URL holds the database password
 
 /** Remove anything that looks like a credential before text leaves the process. */
 function redact(text) {
@@ -146,6 +146,7 @@ function redact(text) {
   }
   const savedUrl = saved().webhookUrl; if (savedUrl) out = out.split(savedUrl).join('[redacted]');
   out = out.replace(/[MNO][A-Za-z0-9_-]{23,26}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}/g, '[redacted-token]');
+  out = out.replace(/\bpostgres(?:ql)?:\/\/[^\s'"]+/gi, '[redacted-database-address]');
   out = out.replace(/https:\/\/(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d+\/[\w-]+/g, '[redacted-webhook]');
   return out;
 }

@@ -1,6 +1,5 @@
 const { Events, EmbedBuilder } = require('discord.js');
 const { log }                    = require('../src/logger');
-const { getEventLogChannel } = require('../src/guildConfig');
 const { duration } = require('../src/duration');
 
 module.exports = {

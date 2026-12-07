@@ -73,7 +73,7 @@ const STYLES = {
   sections: {
     label: 'Changelog (sections)', emoji: '🗂️', desc: 'A card with Added, Improved, Fixed and Removed boxes, like a patch note',
     fields: [
-      field('title', 'Title', { max: 80, placeholder: 'POW-Bot 5.15 update' }),
+      field('title', 'Title', { max: 80, placeholder: 'POW-Bot 5.16 update' }),
       field('added', '✨ Added (one per line)', { long: true, required: false, max: 1000 }),
       field('improved', '🔧 Improved (one per line)', { long: true, required: false, max: 1000 }),
       field('fixed', '🐛 Fixed (one per line)', { long: true, required: false, max: 1000 }),

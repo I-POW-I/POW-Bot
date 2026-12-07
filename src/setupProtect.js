@@ -293,14 +293,18 @@ async function handleAutomod(interaction, { guild, by, action, arg }) {
   if (key && action === 'resp') { await interaction.deferUpdate(); automod.patchFilter(guild.id, key, { response: interaction.values[0] }); done(`${key} response`, interaction.values[0]); return filter(key, noteGood('Saved.')); }
   if (key && action === 'edit') return interaction.showModal(filterModal(guild, key)), true;
   if (key && action === 'editm') {
-    const out = {};
+    const out = {}; let skipped = 0;
     for (const fl of automod.FILTERS[key].fields) {
       const raw = interaction.fields.getTextInputValue(fl.id).trim();
-      if (fl.list) out[fl.id] = [...new Set(lines(raw).map(v => key === 'words' ? v.toLowerCase() : v.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '')))];
+      if (fl.list && key === 'words') out[fl.id] = [...new Set(lines(raw).map(v => v.toLowerCase()))];
+      else if (fl.list) {   // site lists: "https://www.Example.com/page", "*.example.com" and "example.com" are the same site, and a line that is not a site is left out
+        const all = lines(raw), sites = all.map(automod.cleanSite).filter(Boolean);
+        skipped += all.length - sites.length; out[fl.id] = [...new Set(sites)];
+      }
       else { if (!/^\d+$/.test(raw) || +raw < fl.min || +raw > fl.max) return filter(key, noteBad(`**${fl.label}** must be a whole number from ${fl.min} to ${fl.max}.`)); out[fl.id] = +raw; }
     }
     automod.patchFilter(guild.id, key, out); done(`${key} limits`);
-    return filter(key, noteGood('Saved.'));
+    return filter(key, noteGood(skipped ? `Saved. ${skipped} ${skipped === 1 ? 'line was' : 'lines were'} left out because ${skipped === 1 ? 'it is' : 'they are'} not a site name.` : 'Saved.'));
   }
 
   if (action === 'log') {

@@ -12,7 +12,7 @@
  */
 
 const { EmbedBuilder, ChannelType, PermissionFlagsBits: P } = require('discord.js');
-const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig');
+const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration } = require('./duration');
 
@@ -52,12 +52,10 @@ function actionText(s) {
 
 // ── Who is never actioned ─────────────────────────────────────────────────────
 
-const STAFF_PERMS = [P.Administrator, P.ManageGuild, P.ManageMessages, P.ManageChannels, P.KickMembers, P.BanMembers, P.ModerateMembers];
-
 function isExempt(member, s) {
   if (!member) return false;
   if (member.id === member.guild.ownerId) return true;
-  if (STAFF_PERMS.some(p => member.permissions.has(p))) return true;
+  if (require('./staff').isStaff(member)) return true;
   return s.exemptRoleIds.some(id => member.roles.cache.has(id));
 }
 

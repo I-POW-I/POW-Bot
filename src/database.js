@@ -75,6 +75,10 @@ async function init() {
       backend = b;
       if (mode === 'sqlite') b.flush();
       if (ran.length) log('INFO', `Database layout updated (steps ${ran.join(', ')})`, { tag: 'DATA' });
+      try {
+        const fixed = await require('./db/migrate').repairCounters(b);
+        if (fixed.length) log('WARN', `Moved the id counter forward on ${fixed.join(', ')} (it was behind the saved rows)`, { tag: 'DATA' });
+      } catch (err) { log('WARN', 'Could not check the id counters', { tag: 'DATA', err }); }
       try { await require('./settingsStore').init(backend); } catch (err) { log('ERROR', 'Could not load the saved settings', { tag: 'DATA', err }); }
       log('INFO', b.name === 'sqlite' ? 'SQLite database ready (data/pow-bot.db)' : 'PostgreSQL database ready', { tag: 'DATA' });
     } catch (err) {

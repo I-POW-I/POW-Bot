@@ -12,11 +12,13 @@
 
 const { EmbedBuilder } = require('discord.js');
 const { getGuildConfig } = require('./guildConfig');
+const expiry = require('./expiry');
 
 const DAY = 86_400_000, MAX_DMS = 5, KEEP = 8;
 let client = null;
 const recentBy = new Map();   // guildId -> [{ key, at, count, what, channelId, needs, code }]
 const sentBy = new Map();     // guildId -> { at: [timestamps], keys: Map(key -> timestamp) }
+expiry.track('serverProblems.sentBy', sentBy, { stale: (s, _k, now) => !s.at.length || now - s.at[s.at.length - 1] > 25 * 3_600_000 });   // it only looks back one day
 
 /** Is the message to the server owner on? (On unless staff switch it off.) */
 const notifyOn = (guildId) => getGuildConfig(guildId).problemNotify !== false;

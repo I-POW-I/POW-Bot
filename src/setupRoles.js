@@ -15,6 +15,7 @@ const kit = require('./setupKit');
 const menus = require('./roleMenus');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, missingIn, respond } = kit;
 const PAGES = ['roles'];
@@ -25,6 +26,7 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const frame = (title, description) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Role menus' }).setTitle(title).setDescription(description);
 
 const drafts = new Map();                       // "guild:user" → draft
+expiry.track('setupRoles.drafts', drafts, { max: 200 });   // an abandoned draft is never cleared otherwise
 const key = (guild, user) => `${guild.id}:${user.id}`;
 
 function viewRoles(guild, user, note) {
@@ -36,7 +38,7 @@ function viewRoles(guild, user, note) {
     '', '*My role has to be above the roles a menu hands out.*'].filter(v => v != null).join('\n');
   const components = [];
   if (list.length) components.push(row(new StringSelectMenuBuilder().setCustomId('setup:roles:open').setPlaceholder('Open a menu…').addOptions(list.map(m => ({ label: m.title.slice(0, 100), value: m.id, description: `${m.roleIds.length} roles` })))));
-  components.push(row(btn('setup:roles:new', 'New menu', ButtonStyle.Primary, list.length >= menus.MAX_MENUS), backButton()));
+  components.push(row(btn('setup:roles:new', 'New menu', ButtonStyle.Primary, list.length >= menus.limitFor(guild.id)), backButton()));
   return { embeds: [frame('Role menus', lines)], components };
 }
 const VIEWS = { roles: (guild, user, note) => viewRoles(guild, user, note) };
@@ -90,6 +92,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     if (!channel) return respond(interaction, viewDraft(guild, by, noteBad('Choose a channel.')));
     const missing = missingIn(channel, guild);
     if (missing.length) return respond(interaction, viewDraft(guild, by, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+    if (!d.roleIds.length) return respond(interaction, viewDraft(guild, by, noteBad('Choose at least one role first.')));
     const bad = menus.problems(guild, d.roleIds);
     if (bad.length) return respond(interaction, viewDraft(guild, by, noteBad(bad.join('. '))));
     const menu = { id: menus.newId(), channelId: channel.id, messageId: null, title: d.title, description: d.description, mode: d.mode, roleIds: d.roleIds };
@@ -108,7 +111,10 @@ async function handle(interaction, { guild, by, action, arg }) {
     try {
       const old = menu.messageId && await channel.messages.fetch(menu.messageId).catch(() => null);
       menu.messageId = await menus.post(guild, menu, channel); if (old) await old.delete().catch(() => {});
-    } catch (err) { log('WARN', 'Could not repost a role menu', { guild: guild.name, err }); return respond(interaction, viewMenu(guild, menu, noteBad('Discord refused the message.'))); }
+    } catch (err) {
+      if (err.code === 'NO_ROLES') return respond(interaction, viewMenu(guild, menu, noteBad(err.message)));
+      log('WARN', 'Could not repost a role menu', { guild: guild.name, err }); return respond(interaction, viewMenu(guild, menu, noteBad('Discord refused the message.')));
+    }
     menus.saveMenus(guild.id, menus.menus(guild.id).map(m => m.id === menu.id ? menu : m));
     return respond(interaction, viewMenu(guild, menu, noteGood('Posted again.')));
   }

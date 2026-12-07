@@ -11,6 +11,7 @@
 const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const MAX = 6, EVERY_MS = 10 * 60_000;
 const online = (g, humansOnly) => g.presences.cache.filter(p => p.status && p.status !== 'offline' && (!humansOnly || !g.members.cache.get(p.userId)?.user.bot)).size;
@@ -33,7 +34,8 @@ const nameFor = (row, guild) => String(templateOf(row)).replace(/\{count\}/gi, N
 
 async function add(guild, stat, existingChannel = null, template = null) {
   if (!STATS[stat]) throw new Error('Pick a stat.');
-  if (list(guild.id).length >= MAX) throw new Error(`A server can have ${MAX} stat channels.`);
+  const cap = require('./limits').of(guild.id, 'statChannels');
+  if (list(guild.id).length >= cap) throw new Error(`A server can have ${cap} stat channels.`);
   let ch = existingChannel;
   if (!ch) {
     if (!guild.members.me.permissions.has(P.ManageChannels)) throw new Error('I need the **Manage Channels** permission to make the channel.');
@@ -47,6 +49,7 @@ const remove = (guildId, channelId) => save(guildId, list(guildId).filter(r => r
 // Discord lets a channel be renamed twice every 10 minutes. Past that, the request is held in a queue for minutes, which used to
 // freeze the /setup page. We count our own renames and leave the rest for the next check (every 5 minutes).
 const renames = new Map();   // channelId → [timestamps]
+expiry.track('statChannels.renames', renames, { stale: expiry.olderThan(60 * 60_000) });
 const recent = (id, now) => { const l = (renames.get(id) || []).filter(t => now - t < EVERY_MS); renames.set(id, l); return l; };
 const canRename = (id, now = Date.now()) => recent(id, now).length < 2;
 
@@ -66,8 +69,8 @@ async function refresh(guild, row, force = false, now = Date.now()) {
   }
 }
 async function tick(client, now = Date.now()) {
-  let n = 0;
-  for (const guild of client.guilds.cache.values()) { if (!require('./features').on('statChannels', guild.id)) continue; for (const row of list(guild.id)) { if (!guild.channels.cache.has(row.id)) { remove(guild.id, row.id); continue; } if ((await refresh(guild, { ...row }, false, now)) === 'renamed') n++; } }
+  let n = 0;   // a server Discord reports as down (guild.available false) is skipped: it has no channel list to compare against
+  for (const guild of client.guilds.cache.values()) { if (guild.available === false || !require('./features').on('statChannels', guild.id)) continue; for (const row of list(guild.id)) { if (!guild.channels.cache.has(row.id)) { remove(guild.id, row.id); continue; } if ((await refresh(guild, { ...row }, false, now)) === 'renamed') n++; } }
   return n;
 }
 let timer = null;

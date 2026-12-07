@@ -165,7 +165,6 @@ async function handleStreamers(interaction, { guild, by, action }) {
 
 // ── Game updates ──────────────────────────────────────────────────────────────
 
-const MAX_UPDATES = 20;
 const subsOf = async (guildId) => await selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS} ORDER BY game_name`, [guildId]);
 const sourceLabel = (sub) => SOURCES[parseKey(sub.app_id).source]?.label || 'Steam';
 const alertLabel = (sub) => `${sub.game_name || sub.app_id} (${sourceLabel(sub)})`;
@@ -250,7 +249,8 @@ async function addUpdate(guild, by, d) {
   if (!channel) return fail('The channel no longer exists. Pick it again.');
   const missing = missingIn(channel, guild);
   if (missing.length) return fail(`I can't post in ${channel}: missing **${missing.join(', ')}**.`);
-  if ((await subsOf(guild.id)).length >= MAX_UPDATES) return fail(`This server already watches ${MAX_UPDATES} games. Remove one first.`);
+  const cap = require('./limits').of(guild.id, 'watchedGames');
+  if ((await subsOf(guild.id)).length >= cap) return fail(`This server already watches ${cap} games. Remove one first.`);
 
   const key = makeKey(d.source, d.value);
   if (await selectOne('SELECT id FROM game_subscriptions WHERE guild_id = ? AND app_id = ?', [guild.id, key])) return fail('This server already has that alert. Use **Manage alerts** to change it.');
@@ -298,7 +298,9 @@ async function handleUpdates(interaction, { guild, by, action, arg, client }) {
     await interaction.deferUpdate();
     const q = interaction.fields.getTextInputValue('q').trim();
     if (d.source === 'rss') {
-      if (!/^https?:\/\/\S+$/i.test(q)) return await show(noteBad('Paste the full feed URL, starting with https://'));
+      if (/\s/.test(q)) return await show(noteBad('Paste the full feed URL, starting with https://'));
+      try { await require('./safeFetch').check(q); }
+      catch (err) { return await show(noteBad(err.name === 'UnsafeUrl' ? err.message : 'I could not check that address. Try again in a moment.')); }
       d.value = q; d.name = null; return await show();
     }
     const found = await require('./platforms/steam').searchGames(q);

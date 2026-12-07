@@ -8,10 +8,11 @@
  * Settings live in the server's config under `automod`. Strikes are kept in memory only and forgotten after the window.
  */
 
-const { EmbedBuilder, PermissionFlagsBits: P, AutoModerationRuleEventType: Event, AutoModerationRuleTriggerType: Trigger,
+const { EmbedBuilder, AutoModerationRuleEventType: Event, AutoModerationRuleTriggerType: Trigger,
   AutoModerationActionType: Do, AutoModerationRuleKeywordPresetType: Preset } = require('discord.js');
-const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig');
+const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const MINUTE = 60_000;
 
@@ -24,7 +25,7 @@ const TIMEOUTS = { 5: '5 minutes', 10: '10 minutes', 60: '1 hour', 1440: '1 day'
 
 const FILTERS = {
   invites:  { label: 'Invite links',     emoji: '🔗', desc: 'Links to other Discord servers', response: 'delete', fields: [] },
-  scam:     { label: 'Scam links',       emoji: '🎣', desc: 'Fake Discord and Steam sites, "free nitro" lures and your own blocked sites', response: 'timeout', fields: [{ id: 'list', label: 'Extra blocked sites (one per line)', list: true, example: 'free-nitro.example' }] },
+  scam:     { label: 'Scam links',       emoji: '🎣', desc: 'Fake Discord and Steam sites, "free nitro" lures and your own blocked sites', response: 'timeout', fields: [{ id: 'list', label: 'Extra blocked sites (one per line)', list: true, example: 'free-nitro.example' }, { id: 'allow', label: 'Sites that are always fine (one per line)', list: true, example: 'discord.js.org\nsteamdb.info' }] },
   links:    { label: 'All links',        emoji: '🌐', desc: 'Every link, except sites you allow', response: 'delete', fields: [{ id: 'list', label: 'Allowed sites (one per line)', list: true, example: 'youtube.com\ntwitch.tv' }] },
   spam:     { label: 'Message spam',     emoji: '💬', desc: 'Too many messages too fast, or the same message again and again', response: 'delete', fields: [{ id: 'count', label: 'Messages allowed…', min: 2, max: 30, def: 5 }, { id: 'seconds', label: '…within this many seconds', min: 2, max: 120, def: 6 }] },
   mentions: { label: 'Mass mentions',    emoji: '📣', desc: 'Too many people or roles mentioned in one message', response: 'timeout', fields: [{ id: 'limit', label: 'Most mentions in one message', min: 2, max: 50, def: 5 }] },
@@ -63,57 +64,139 @@ function filterSummary(f, key) {
   if (key === 'spam') bits.push(`${f.count} per ${f.seconds}s`);
   if (key === 'mentions' || key === 'emoji') bits.push(`over ${f.limit}`);
   if (key === 'caps') bits.push(`over ${f.percent}%`);
-  if (['links', 'scam', 'words'].includes(key)) bits.push(`${f.list.length} ${key === 'links' ? 'allowed' : key === 'scam' ? 'extra' : 'listed'}`);
+  if (['links', 'scam', 'words'].includes(key)) bits.push(`${f.list.length} ${key === 'links' ? 'allowed' : key === 'scam' ? 'blocked' : 'listed'}`);
+  if (key === 'scam' && f.allow?.length) bits.push(`${f.allow.length} always fine`);
   return bits.join(' · ');
 }
 
 // ── Detection ─────────────────────────────────────────────────────────────────
 
-const URL_RE = /\b((?:https?:\/\/|www\.)[^\s<>()]+|(?:[a-z0-9-]+\.)+(?:com|net|org|io|gg|gift|xyz|ru|tk|ml|ga|cf|top|club|info|co|me|app|link|click|live|site|online|store|shop|cc|ws|to)(?:\/[^\s<>()]*)?)/gi;
+// A link is a web address with a scheme or www., or a bare name.tld with a tld that is really used for links. A bare name is only counted
+// when the tld ends there (so "end.Tomorrow" is not "end.to"), when it does not sit inside an email address, and, for the tlds that are also
+// ordinary words (.to .me .co ...), only when a path follows ("go.to" is not a link, "t.co/abc" is).
+const SURE_TLDS = 'com|net|org|io|gg|gift|xyz|ru|tk|ml|ga|cf|top|club|info|app|link|click|live|site|online|store|shop|ly|gd|tv|vip|icu|buzz|pw|fun|win|rest|today|dev|page|cloud|zip|mov';
+const WORDY_TLDS = 'to|me|co|cc|ws|is|im|sh|fm';
+const URL_RE = new RegExp(`(?<![@\\w.-])((?:https?:\\/\\/|www\\.)[^\\s<>()]+|(?:[a-z0-9-]+\\.)+(?:${SURE_TLDS})(?![a-z0-9-])(?:\\/[^\\s<>()]*)?|(?:[a-z0-9-]+\\.)+(?:${WORDY_TLDS})\\/[^\\s<>()]*)`, 'gi');
 const INVITE_RE = /(?:discord(?:app)?\.(?:gg|com\/invite|me|io|li)|dsc\.gg|invite\.gg)\/[a-z0-9-]+/i;
 
 const hostOf = (raw) => { try { return new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `http://${raw}`).hostname.replace(/^www\./i, '').toLowerCase(); } catch { return ''; } };
 const links = (text) => [...String(text).matchAll(URL_RE)].map(m => hostOf(m[0])).filter(Boolean);
+/** A site typed by a person, made ready to compare: "https://www.Example.com:8080/page" and "*.example.com" both become "example.com". Null when it is not a site name. */
+function cleanSite(raw) {
+  let s = String(raw || '').trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:\/\//, '').replace(/^[^/?#@\s]*@/, '').replace(/[/?#].*$/, '').replace(/:\d+$/, '').replace(/^(?:\*\.|www\.)+/, '').replace(/\.+$/, '');
+  if (!s || /\s/.test(s)) return null;
+  try { s = new URL(`http://${s}`).hostname; } catch { return null; }
+  return /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/.test(s) ? s : null;
+}
 const onDomain = (host, domain) => host === domain || host.endsWith(`.${domain}`);
 
+// Sites that really belong to, or are well known and harmless around, Discord and Steam. Anything else that looks like them is a lookalike.
 const OFFICIAL = {
-  discord: ['discord.com', 'discord.gg', 'discord.gift', 'discordapp.com', 'discordapp.net', 'discord.new', 'discord.media', 'discordstatus.com', 'discord.dev', 'discord.design', 'discord.store', 'discord.co', 'discordbotlist.com', 'discordservers.com', 'discord.bots.gg'],
-  steam:   ['steampowered.com', 'steamcommunity.com', 'steamgames.com', 'steamstatic.com', 'steamusercontent.com', 'steam.com', 'valvesoftware.com', 'steamdb.info', 'steamgifts.com', 'steamcharts.com', 'steamladder.com', 'steamrep.com'],
+  discord: ['discord.com', 'discord.gg', 'discord.gift', 'discordapp.com', 'discordapp.net', 'discord.new', 'discord.media', 'discordstatus.com', 'discord.dev', 'discord.design', 'discord.store', 'discord.co', 'dis.gd', 'discordmerch.com',
+    'discordbotlist.com', 'discordservers.com', 'discord.bots.gg', 'discord.js.org', 'discordjs.dev', 'discordjs.guide', 'discord.me', 'discord.bio', 'discordlookup.com', 'discord.id', 'discordpy.readthedocs.io'],
+  steam:   ['steampowered.com', 'steamcommunity.com', 'steamgames.com', 'steamstatic.com', 'steamusercontent.com', 'steam.com', 'valvesoftware.com', 'steamdb.info', 'steamgifts.com', 'steamcharts.com', 'steamladder.com', 'steamrep.com',
+    'steam-chat.com', 'steamcontent.com', 'steamserver.net', 'steamdeck.com', 'steamcdn-a.akamaihd.net', 'steamid.io', 'steamidfinder.com', 'steamspy.com', 'steamcardexchange.net', 'steamgriddb.com'],
 };
+const BRANDS = { discord: ['discord'], steam: ['steam', 'steamcommunity', 'steampowered'] };
+// Words a fake site adds to a brand name: discord-gift, steamnitro, discordapp-support ...
+const LURE_WORDS = /^(?:gifts?|nitro|apps?|free|promos?|airdrops?|drops?|claim|give|giveaways?|login|signin|verify|verification|support|help|store|events?|partners?|safe|security|trades?|tradeoffers?|offers?|community|commmunity|powered|official|bots?|cdn|status|download|new|team|staff|moderators?|hub|boosts?|rewards?|prizes?|win|winner|bonus|tools?|games?|wallet|connect|account|billing)$/;
+const BAD_TLDS = new Set(['gift', 'xyz', 'ru', 'tk', 'ml', 'ga', 'cf', 'top', 'club', 'click', 'link', 'live', 'site', 'online', 'shop', 'cc', 'ws', 'to', 'icu', 'pw', 'buzz', 'rest', 'fun', 'win', 'zip', 'mov', 'vip', 'today']);
 const LURE_RE = /\b(free\s+nitro|nitro\s+(?:gift|giveaway|for\s+free)|claim\s+(?:your\s+)?(?:gift|nitro|reward)|steam\s+gift|airdrop|gifted\s+you\s+nitro)\b/i;
 
-/** Is this link a fake Discord or Steam site, or on the server's own blocked list? Returns the reason or null. */
-function scamReason(text, extra = []) {
-  const hosts = links(text);
-  for (const h of hosts) {
-    if (extra.some(d => onDomain(h, d.toLowerCase()))) return `blocked site (${h})`;
-    for (const [brand, ok] of Object.entries(OFFICIAL)) {
-      const squashed = h.replace(/[^a-z0-9]/g, '').replace(/0/g, 'o').replace(/cl/g, 'd').replace(/1|l(?=[a-z])/g, 'i');
-      if ((squashed.includes(brand) || h.includes(brand)) && !ok.some(d => onDomain(h, d))) return `fake ${brand[0].toUpperCase() + brand.slice(1)} site (${h})`;
+/** The tricks fake sites use to look like a real one, undone: rn→m, vv→w, cl→d, 0→o, 1/l→i, and anything that is not a letter or digit removed. */
+const squash = (label) => label.replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/cl/g, 'd').replace(/0/g, 'o').replace(/[1|]/g, 'i').replace(/l(?=[a-z])/g, 'i').replace(/[^a-z0-9]/g, '');
+/** One letter wrong, missing, extra or two swapped. */
+function nearly(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+  return (a.length > b.length ? a.slice(i + 1) === b.slice(i) : b.slice(i + 1) === a.slice(i));
+}
+
+/** Does this host dress up as the brand? ('mainstream.com' contains "steam" and is not a fake; 'steam-gift.com' and 'dlscord.gift' are.) */
+function lookalike(host, brand) {
+  const labels = host.split('.'), tld = labels[labels.length - 1];
+  for (const label of labels.slice(0, -1)) {
+    const sq = squash(label);
+    for (const name of BRANDS[brand]) {
+      const at = sq.indexOf(name);
+      if (at < 0) {
+        // a near miss of the long names (one letter off), never of "steam" itself: steal, stream and steak are real words
+        if (name.length >= 7 && nearly(sq, name)) return true;
+        continue;
+      }
+      const rest = sq.slice(0, at) + sq.slice(at + name.length);
+      if (rest === '' || LURE_WORDS.test(rest) || label !== sq || BAD_TLDS.has(tld) || (name.length >= 7 && rest.length <= 1)) return true;   // exact name, name + lure word, a trick used, a throwaway tld, or one extra letter on a long name
     }
   }
-  if (hosts.length && LURE_RE.test(text)) return 'a "free gift" lure with a link';
+  return false;
+}
+
+/** Is this link a fake Discord or Steam site, or on the server's own blocked list? Returns the reason or null. `allow` are sites that are never flagged. */
+function scamReason(text, extra = [], allow = []) {
+  const hosts = links(text);
+  for (const h of hosts) {
+    if (allow.some(d => onDomain(h, d.toLowerCase()))) continue;
+    if (extra.some(d => onDomain(h, d.toLowerCase()))) return `blocked site (${h})`;
+    for (const [brand, ok] of Object.entries(OFFICIAL)) {
+      if (!ok.some(d => onDomain(h, d)) && lookalike(h, brand)) return `fake ${brand[0].toUpperCase() + brand.slice(1)} site (${h})`;
+    }
+  }
+  if (hosts.some(h => !allow.some(d => onDomain(h, d.toLowerCase()))) && LURE_RE.test(text)) return 'a "free gift" lure with a link';
   return null;
 }
 
-const wildcard = (word) => new RegExp(`(?<![\\p{L}\\p{N}])${word.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^\\n]*?')}(?![\\p{L}\\p{N}])`, 'iu');
+// A blocked word may hold * for "anything". It is matched by looking for its pieces in order, one line at a time, which cannot slow down
+// however many stars there are (the same thing as a regular expression with several lazy wildcards can take minutes on a long message).
+const isWordChar = (ch) => !!ch && /[\p{L}\p{N}]/u.test(ch);
+const charBefore = (str, i) => (i > 0 ? ([...str.slice(Math.max(0, i - 2), i)].pop() || '') : '');
+const charAt = (str, i) => (i < str.length ? String.fromCodePoint(str.codePointAt(i)) : '');
+/** A word to block, ready to match: its pieces between the stars. Null when there is nothing to match (an empty line or only stars). */
+function compileWord(word) {
+  const text = String(word || '').trim().toLowerCase().slice(0, 100);
+  if (!text.replace(/\*/g, '')) return null;
+  return text.split('*');
+}
+function lineHas(line, segs) {
+  const first = segs[0], rest = segs.slice(1);
+  const afterOk = (end) => !isWordChar(charAt(line, end));
+  const from = (s) => {
+    let pos = s + first.length;
+    if (!rest.length) return afterOk(pos);
+    for (const seg of rest.slice(0, -1)) { const i = line.indexOf(seg, pos); if (i < 0) return false; pos = i + seg.length; }
+    const last = rest[rest.length - 1];
+    if (last === '') return true;                                              // the word ends in *: the end of the line always works
+    for (let i = line.indexOf(last, pos); i >= 0; i = line.indexOf(last, i + 1)) if (afterOk(i + last.length)) return true;
+    return false;
+  };
+  if (first === '') return from(0);
+  for (let i = line.indexOf(first); i >= 0; i = line.indexOf(first, i + 1)) if (!isWordChar(charBefore(line, i)) && from(i)) return true;
+  return false;
+}
+/** Does the text contain this blocked word? */
+function hasWord(text, word) {
+  const segs = compileWord(word);
+  return !!segs && String(text).toLowerCase().split('\n').some(line => lineHas(line, segs));
+}
 
 const EMOJI_RE = /<a?:\w+:\d+>|\p{Extended_Pictographic}/gu;
 
 const recentMessages = new Map();   // guild:user -> [{ at, text }]
+expiry.track('automod.recentMessages', recentMessages, { stale: expiry.olderThan(3 * 60_000) });   // the longest window is 120 seconds
 
 /** Which filter does this message break? Returns { key, reason } or null. */
 function check(message, s, edited = false) {
   const text = message.content || '';
   const F = s.filters;
   if (F.invites.on && INVITE_RE.test(text)) return { key: 'invites', reason: 'Posted a Discord invite link' };
-  if (F.scam.on) { const r = scamReason(text, F.scam.list); if (r) return { key: 'scam', reason: `Posted a scam link: ${r}` }; }
+  if (F.scam.on) { const r = scamReason(text, F.scam.list, F.scam.allow); if (r) return { key: 'scam', reason: `Posted a scam link: ${r}` }; }
   if (F.links.on) {
     const bad = links(text).find(h => !F.links.list.some(d => onDomain(h, d.toLowerCase().replace(/^www\./, ''))));
     if (bad) return { key: 'links', reason: `Posted a link that is not allowed (${bad})` };
   }
   if (F.words.on && F.words.list.length) {
-    const hit = F.words.list.find(w => w.trim() && wildcard(w).test(text));
+    const hit = F.words.list.find(w => hasWord(text, w));
     if (hit) return { key: 'words', reason: 'Used a blocked word' };
   }
   if (F.mentions.on) {
@@ -144,18 +227,18 @@ function check(message, s, edited = false) {
 
 // ── Who is never touched ──────────────────────────────────────────────────────
 
-const STAFF_PERMS = [P.Administrator, P.ManageGuild, P.ManageMessages, P.ManageChannels, P.KickMembers, P.BanMembers, P.ModerateMembers];
 function isExempt(member, channelId, s) {
   if (s.exemptChannelIds.includes(channelId)) return true;
   if (!member) return false;
   if (member.id === member.guild.ownerId) return true;
-  if (STAFF_PERMS.some(p => member.permissions.has(p))) return true;
+  if (require('./staff').isStaff(member)) return true;
   return s.exemptRoleIds.some(id => member.roles.cache.has(id));
 }
 
 // ── Acting ────────────────────────────────────────────────────────────────────
 
 const strikeLog = new Map();   // guild:user -> [timestamps]
+expiry.track('automod.strikeLog', strikeLog, { stale: expiry.olderThan(125 * 60_000) });          // the longest strike window is 120 minutes
 const busy = new Set();
 
 async function logTo(guild, s, embed) {
@@ -258,9 +341,9 @@ async function createNative(guild, kind) {
   if (!NATIVE[kind]) return { ok: false, text: 'Unknown rule.' };
   try {
     const existing = await guild.autoModerationRules.fetch();
-    const old = existing.find(r => r.name === NATIVE[kind].name);
-    if (old) await old.delete('POW-Bot: replaced').catch(() => {});
-    await guild.autoModerationRules.create(nativeRule(kind, guild, s));
+    const old = existing.filter(r => r.name === NATIVE[kind].name);
+    await guild.autoModerationRules.create(nativeRule(kind, guild, s));   // the new rule first: if Discord refuses it, the working one is still there
+    for (const r of old.values()) await r.delete('POW-Bot: replaced').catch(() => {});
     return { ok: true, text: `Added Discord's built-in rule: ${NATIVE[kind].label}.` };
   } catch (err) {
     const perms = /Missing Permissions|50013|Missing Access/i.test(err.message + err.code);
@@ -284,4 +367,4 @@ function diagnose(guild) {
   return out;
 }
 
-module.exports = { RESPONSES, TIMEOUTS, FILTERS, NATIVE, DEFAULTS, settings, save, patch, patchFilter, filterSummary, check, scamReason, links, isExempt, handleMessage, createNative, nativeStatus, diagnose };
+module.exports = { RESPONSES, TIMEOUTS, FILTERS, NATIVE, DEFAULTS, settings, save, patch, patchFilter, filterSummary, check, scamReason, cleanSite, links, hasWord, lookalike, isExempt, handleMessage, createNative, nativeStatus, diagnose };

@@ -9,6 +9,7 @@ const { selectOne } = require('./database');
 const { generateCard } = require('./imageGenerator');
 const cards = require('./cards');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const BLUE = 0x5865F2, GREY = 0x747F8D;
 const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : fallback);
@@ -17,7 +18,7 @@ const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseIn
  * The message for a welcome or leave post: { content, embeds, files, allowedMentions }.
  * `target` is a member (or a user, for the preview), `count` and `joinedMs` describe the moment.
  */
-async function buildPost(guild, type, member, { count, joinedMs = null, returning = false, avatarUrl = null, mention = true } = {}) {
+async function buildPost(guild, type, member, { count, joinedMs = null, returning = false, avatarUrl = null, mention = true, drawCard = true } = {}) {
   const ctx = cards.contextFor(member, { count, joinedMs, returning });
   const post = cards.compose(guild.id, type, ctx);
   const user = member.user || member;
@@ -25,7 +26,7 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
   const payload = { allowedMentions: mention ? { users: [member.id] } : { parse: [] } };
   if (post.text) payload.content = post.text;
 
-  if (post.card) {
+  if (post.card && drawCard) {
     const buffer = await generateCard(type, ctx.user, avatar, ctx.count, post.image);
     payload.files = [new AttachmentBuilder(buffer, { name: `${type}.png` })];
   }
@@ -35,11 +36,22 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
     if (e.title) embed.setTitle(e.title);
     if (e.description) embed.setDescription(e.description);
     if (e.footer) embed.setFooter({ text: e.footer });
-    if (post.format === 'both' && post.card) embed.setImage(`attachment://${type}.png`);
+    if (post.format === 'both' && post.card && drawCard) embed.setImage(`attachment://${type}.png`);
     else if (e.avatar) embed.setThumbnail(avatar);
     payload.embeds = [embed];
   }
   return payload;
+}
+
+// Drawing a welcome picture costs real work (fetching the avatar, painting a card). In a raid, hundreds of people can arrive in a minute,
+// so only the first few joins each minute get a picture; the rest still get the text, if the welcome has any.
+const CARD_BURST = 8, BURST_MS = 60_000;
+const recentJoins = new Map();   // guild id → [join times]
+expiry.track('welcome.recentJoins', recentJoins, { stale: expiry.olderThan(5 * 60_000) });
+function cardAllowed(guildId, now = Date.now()) {
+  const list = (recentJoins.get(guildId) || []).filter(t => now - t < BURST_MS);
+  list.push(now); recentJoins.set(guildId, list);
+  return list.length <= CARD_BURST;
 }
 
 const hasContent = (p) => !!(p.content || p.files?.length || p.embeds?.length);
@@ -63,7 +75,7 @@ async function onJoin(member) {
 
   if (c.welcomeChannelId && c.welcomeEnabled !== false) {
     try {
-      const payload = await buildPost(guild, 'welcome', member, { returning: await isReturning(guild.id, member.id) });
+      const payload = await buildPost(guild, 'welcome', member, { returning: await isReturning(guild.id, member.id), drawCard: cardAllowed(guild.id) });
       await postTo(guild, c.welcomeChannelId, payload, 'welcome');
     } catch (err) { log('WARN', 'Failed to build the welcome post', { guild: guild.name, err }); }
   }
@@ -104,4 +116,4 @@ async function onLeave(member) {
   } catch (err) { log('WARN', 'Failed to build the leave post', { guild: guild.name, err }); }
 }
 
-module.exports = { buildPost, onJoin, onLeave, giveJoinRoles, isReturning, hasContent };
+module.exports = { buildPost, onJoin, onLeave, giveJoinRoles, isReturning, hasContent, cardAllowed, CARD_BURST };

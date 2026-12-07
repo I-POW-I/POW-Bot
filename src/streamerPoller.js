@@ -22,6 +22,7 @@ const kick    = require('./platforms/kick');
 const twitch  = require('./platforms/twitch');
 const youtube = require('./platforms/youtube');
 const twitchEventSub = require('./platforms/twitchEventSub');
+const expiry = require('./expiry');
 
 const INTERVALS      = { kick: 60_000, twitch: 60_000, youtube: 5 * 60_000 };
 const UPDATE_COOLDOWN = 5 * 60_000;   // Min time between live embed refreshes
@@ -62,6 +63,7 @@ function freshPicture(url) {
 
 // Track last error log time per streamer to avoid spam
 const errorLastLogged = new Map();
+expiry.track('streamerPoller.errorLastLogged', errorLastLogged, { stale: expiry.olderThan(24 * 3_600_000) });
 
 function throttleLog(key, message, extra = {}) {
   const last = errorLastLogged.get(key) || 0;
@@ -197,7 +199,8 @@ async function checkSubscriptionLocked(client, sub) {
         [message.id, reason === 'new' ? Date.now() : null, status.title, Date.now(), sub.id]
       );
     } catch (err) {
-      log('WARN', `Failed to post live notification for ${sub.display_name || sub.username}`, { err });
+      // a channel that was deleted would otherwise be reported again every minute for as long as the stream lasts
+      throttleLog(`post:${sub.id}`, `Failed to post live notification for ${sub.display_name || sub.username}`, { guild: sub.guild_id, err });
     }
   };
 

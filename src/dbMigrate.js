@@ -238,13 +238,20 @@ async function switchToFile({ client, by, onStep = () => {} }) {
 }
 
 /** Extra files for the weekly backup when the data lives in PostgreSQL (the files on disk are then out of date). */
-async function backupFiles() {
+/**
+ * The database part of a backup as files. On PostgreSQL the files in data/ are out of date, so this is always used there.
+ * On the file database it is only used when tables have to be left out (`omit`), because the file itself cannot be trimmed.
+ * Returns null when the plain files in data/ are already the right thing to back up.
+ */
+async function backupFiles({ omit = [] } = {}) {
   const b = database.active();
-  if (!b || b.name !== 'postgres') return null;
+  if (!b) return null;
+  if (b.name !== 'postgres' && !omit.length) return null;
   await settingsStore.flush();
-  const exported = await migrate.exportAll(b);
+  const exported = await migrate.exportAll(b, { omit });
   const d = docs();
   return {
+    leftOut: exported.leftOut || [],
     skip: new Set(['data/pow-bot.db', 'data/guild-config.json', 'data/global-config.json']),
     files: [
       { name: 'data/database-export.json', data: Buffer.from(JSON.stringify(exported)) },

@@ -11,7 +11,7 @@
 const { EmbedBuilder, PermissionFlagsBits: P } = require('discord.js');
 const { run, selectOne, selectAll } = require('./database');
 const { withLock } = require('./db/lock');
-const { getGuildConfig, getLogChannel } = require('./guildConfig');
+const { getGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration } = require('./duration');
 

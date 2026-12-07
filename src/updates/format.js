@@ -210,7 +210,7 @@ function renderLines(blocks, title) {
 function renderPages(blocks, title, limits = [BODY_LIMIT]) {
   const lines = renderLines(blocks, title);
   const pages = [];
-  let cur = [], used = 0, n = 0, left = 0;
+  let cur = [], used = 0, left = 0;
   const close = () => {
     while (cur.length && (cur[cur.length - 1].head)) cur.pop();   // never end a page on a bare heading
     if (cur.length) pages.push(cur.map(l => (l.gap && cur.indexOf(l) > 0 ? '\n' : '') + l.text).join('\n'));
@@ -223,7 +223,7 @@ function renderPages(blocks, title, limits = [BODY_LIMIT]) {
     if (pages.length >= limits.length) { if (l.item) left++; continue; }
     const lim = limits[Math.min(pages.length, limits.length - 1)];
     if (size > lim) continue;   // cannot happen: lines are at most 900 long
-    cur.push(l); used += size; n++;
+    cur.push(l); used += size;
   }
   if (pages.length < limits.length) close();
   return { pages, left };
@@ -235,28 +235,36 @@ function renderBody(blocks, title) {
   return (pages[0] || '') + (left ? `\n\n*…and ${left} more in the full notes*` : '');
 }
 
+// What the channel shows of a long update: the first part. The remaining parts open from a button, in a private message (see patchReader.js).
+const FIRST_PART = 3600, LATER_PART = 3000, LATER_PARTS = 8;
+
 /**
  * Build the Discord message for one update.
+ * The post in the channel holds the first part. If there is more, `rest` lists the remaining parts (each fits one embed) and,
+ * when `readerId` is given, a "Read the rest" button that opens them.
  * @param {object} u  { game, source, title, url, body, bodyKind, image, icon, buttons }
- * @returns {{ embeds: EmbedBuilder[], components: ActionRowBuilder[] }}
+ * @param {number|null} [readerId]  the stored copy of the remaining parts (patchReader.save), once there is one
+ * @returns {{ embeds: EmbedBuilder[], components: ActionRowBuilder[], rest: string[] }}
  */
-function buildUpdateCard(u) {
+function buildUpdateCard(u, readerId = null) {
   const { blocks, images } = toBlocks(u.body, u.bodyKind || 'auto');
   const thumb = u.icon || u.image || images.find(x => /^https?:\/\//.test(x)) || null;
 
   const embed = new EmbedBuilder().setColor(Number.isInteger(u.colour) ? u.colour : ORANGE).setAuthor({ name: truncate(u.game || u.source || 'Game update', 250) });
   if (u.title) embed.setTitle(truncate(u.title, 250));
   if (u.url) embed.setURL(u.url);
-  const { pages, left } = renderPages(blocks, u.title, [3600, 1800]);   // two embeds keep the whole post for normal updates; both together stay under Discord's 6000 limit
+  const { pages, left } = renderPages(blocks, u.title, [FIRST_PART, ...Array(LATER_PARTS).fill(LATER_PART)]);
   if (left && pages.length) pages[pages.length - 1] += `\n\n*…and ${left} more in the full notes*`;
+  const rest = pages.slice(1);
   embed.setDescription(pages[0] || '*Open the full notes to read this update.*');
   if (thumb) embed.setThumbnail(thumb);
 
   const buttons = [];
+  const reader = rest.length && readerId;
+  if (reader) buttons.push(new ButtonBuilder().setCustomId(`patch:open:${readerId}`).setLabel('Read the rest').setStyle(ButtonStyle.Primary));
   if (u.url) buttons.push(new ButtonBuilder().setLabel('Read full notes').setStyle(ButtonStyle.Link).setURL(u.url));
-  for (const b of (u.buttons || []).slice(0, 4)) buttons.push(new ButtonBuilder().setLabel(b.label).setStyle(ButtonStyle.Link).setURL(b.url));
-  const more = pages.slice(1).map(text => new EmbedBuilder().setColor(embed.data.color).setDescription(text));
-  return { embeds: [embed, ...more], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [] };
+  for (const b of (u.buttons || []).slice(0, 5 - buttons.length)) buttons.push(new ButtonBuilder().setLabel(b.label).setStyle(ButtonStyle.Link).setURL(b.url));
+  return { embeds: [embed], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [], rest };
 }
 
 module.exports = { decode, truncate, bbcodeToHtml, htmlToBlocks, toBlocks, renderBody, renderPages, buildUpdateCard };

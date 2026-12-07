@@ -5,8 +5,11 @@
  */
 
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const { safeFetch, readBody } = require('../safeFetch');
+const expiry = require('../expiry');
 
 const cache = new Map();
+expiry.track('colour.cache', cache, { max: 500 });   // one entry per picture address; the newest 500 are kept
 
 function toRgb(h, s, v) {
   const f = (n) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
@@ -42,9 +45,9 @@ async function dominantColour(url) {
   if (cache.has(url)) return cache.get(url);
   let colour = null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const res = await safeFetch(url, { timeout: 8000 });
     if (res.ok) {
-      const img = await loadImage(Buffer.from(await res.arrayBuffer()));
+      const img = await loadImage(await readBody(res, 10 * 1024 * 1024));
       const canvas = createCanvas(32, 32), ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, 32, 32);
       colour = pick(ctx.getImageData(0, 0, 32, 32).data);

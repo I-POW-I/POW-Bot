@@ -3,6 +3,7 @@
  */
 
 const { decode } = require('./format');
+const { safeFetch, readBody } = require('../safeFetch');
 
 const UA = 'Mozilla/5.0 (compatible; POW-Bot/5; Discord bot patch-note reader)';
 
@@ -14,11 +15,10 @@ const BROWSER_HEADERS = {
   'sec-ch-ua': '"Chromium";v="124", "Not-A.Brand";v="99"', 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"Windows"',
 };
 async function fetchText(url, { timeout = 15000, accept = 'text/html,application/xhtml+xml,application/xml,application/json;q=0.9,*/*;q=0.8', browser = false } = {}) {
-  const res = await fetch(url, { headers: browser ? BROWSER_HEADERS : { 'User-Agent': UA, 'Accept': accept, 'Accept-Language': 'en-US,en;q=0.9' }, signal: AbortSignal.timeout(timeout), redirect: 'follow' });
+  const res = await safeFetch(url, { headers: browser ? BROWSER_HEADERS : { 'User-Agent': UA, 'Accept': accept, 'Accept-Language': 'en-US,en;q=0.9' }, timeout });
   if (!res.ok) throw new Error(`${new URL(url).hostname} answered ${res.status}`);
-  const text = await res.text();
-  if (text.length > 4_000_000) throw new Error('page too large');
-  return text;
+  try { return (await readBody(res, 4_000_000)).toString('utf8'); }
+  catch (err) { throw new Error(err.message === 'too large' ? 'page too large' : err.message); }
 }
 async function fetchJson(url, opts) { return JSON.parse(await fetchText(url, { ...opts, accept: 'application/json' })); }
 

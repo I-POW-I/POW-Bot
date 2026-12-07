@@ -10,10 +10,11 @@
  * under `raid`. Nothing about joins is stored beyond the existing 90 day join history.
  */
 
-const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig');
+const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration, age } = require('./duration');
 const messages = require('./messages');
+const expiry = require('./expiry');
 
 const MINUTE = 60_000, DAY = 86_400_000;
 
@@ -148,6 +149,8 @@ function startTimer(client) {
 
 const recent = new Map();   // guild id -> [{ at, id }]
 const alertedAt = new Map();
+expiry.track('raid.recent', recent, { stale: expiry.olderThan(60 * 60_000) });
+expiry.track('raid.alertedAt', alertedAt, { stale: expiry.olderThan(60 * 60_000) });
 
 /**
  * Called for every new member before anything else happens. Returns true when the member was removed,

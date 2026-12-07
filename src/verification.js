@@ -31,6 +31,7 @@ const memberLog = require('./memberLog');
 const { log }   = require('./logger');
 const alerts    = require('./errorAlerts');
 const messages  = require('./messages');
+const expiry = require('./expiry');
 
 const ACCENT = 0x2F6FD6;
 const COLOURS = { High: 0xED4245, Medium: 0xFAA61A, Low: 0x57F287 };
@@ -353,6 +354,8 @@ async function complete({ guild, member, method, attempts = 0, startedAt = Date.
 
 const joinsByGuild = new Map();
 const raidAlerted  = new Map();
+expiry.track('verification.joinsByGuild', joinsByGuild, { stale: expiry.olderThan(60 * 60_000) });
+expiry.track('verification.raidAlerted', raidAlerted, { stale: expiry.olderThan(60 * 60_000) });
 
 async function checkRaid(guild, s) {
   if (require('./raid').settings(guild.id).enabled) return;   // Raid protection (/setup > Raid protection) does this, with more options

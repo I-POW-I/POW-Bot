@@ -169,7 +169,7 @@ async function buildOwnerEmbeds(client) {
     { name: 'Console digest',    value: c(settings.digestMinutes > 0 ? `every ${settings.digestMinutes} min` : 'off'), inline: true },
     { name: 'Maintenance mode',  value: cfg.maintenance.enabled ? `**ON** since ${ts(cfg.maintenance.since)}` : 'off', inline: true },
     { name: 'Memory auto-restart', value: c(settings.memoryPercent > 0 ? `at ${settings.memoryPercent}%` : 'off'), inline: true },
-    { name: 'Blocked',           value: c(`${Object.keys(cfg.blacklist.users).length} users · ${Object.keys(cfg.blacklist.guilds).length} servers`), inline: true },
+    { name: 'Blocked',           value: c(`${Object.keys(globalConfig.activeBlocks().users).length} users · ${Object.keys(globalConfig.activeBlocks().guilds).length} servers`), inline: true },
     { name: 'Feature switches',  value: flags, inline: false },
   );
 

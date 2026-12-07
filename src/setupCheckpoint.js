@@ -9,6 +9,7 @@
 
 const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 
 const kit = require('./setupKit');
@@ -66,7 +67,7 @@ function viewCheckpoint(guild, user, note) {
         button('setup:checkpoint:toggle', s.enabled ? 'Turn off' : 'Turn on', s.enabled ? ButtonStyle.Danger : ButtonStyle.Success, !channelOk),
         button('setup:checkpoint:test', 'Test it', ButtonStyle.Primary, !channelOk),
         button('setup:checkpoint:more', 'More options')),
-      new ActionRowBuilder().addComponents(backButton('home', 'Back to setup')),
+      new ActionRowBuilder().addComponents(backButton('home', 'Back to setup'), button('setup:checkpoint:look', 'Edit the warning message')),
     ],
   };
 }
@@ -96,6 +97,66 @@ function viewMore(guild, user, note) {
         backButton('checkpoint', 'Back')),
     ],
   };
+}
+
+
+// ── The warning message: preset, own wording, colour ──────────────────────────
+
+const WARNING = 'checkpoint.warning';
+const RED = 0xED4245;
+const hex = (n) => `#${Number(n).toString(16).padStart(6, '0').toUpperCase()}`;
+
+function viewLook(guild, note) {
+  const messages = require('./messages'), s = cp.settings(guild.id);
+  const locked = !messages.setting(WARNING).serversMayChange, own = messages.serverText(guild.id, WARNING);
+  const vars = { server: guild.name, action: cp.actionText(s) };
+  const now = messages.render(WARNING, guild.id, vars);
+  const info = new EmbedBuilder().setColor(BLUE).setTitle('Security Check Point · the warning message')
+    .setDescription([note,
+      'This is the message pinned in the trap channel. Pick a ready-made one, or write your own: the title, the text and the colour. It is updated in the channel as soon as you save.',
+      '',
+      locked ? '🔒 The bot owner has locked this message.' : own ? `Using **your own** message${Number.isInteger(own.colour) ? ` in **${hex(own.colour)}**` : ''}.` : 'Using the **standard** message in **red**.',
+      `**Placeholders:** \`{server}\` \`{action}\` (what happens to someone who posts there, for example "softbanned")`,
+      '', '**Preview**'].filter(v => v != null && v !== false).join('\n'));
+  const preview = new EmbedBuilder().setColor(now.colour ?? RED).setTitle(now.title).setDescription(now.description);
+  const presets = messages.get(WARNING).presets;
+  const menu = new StringSelectMenuBuilder().setCustomId('setup:checkpoint:lookpreset').setPlaceholder('Use a ready-made message…').setDisabled(locked)
+    .addOptions(presets.map(p => ({ label: p.label, value: p.id, description: String(p.title).slice(0, 100) })));
+  return {
+    embeds: [info, preview],
+    components: [
+      new ActionRowBuilder().addComponents(menu),
+      new ActionRowBuilder().addComponents(
+        button('setup:checkpoint:lookedit', 'Write my own…', ButtonStyle.Primary, locked),
+        button('setup:checkpoint:lookreset', 'Reset to the standard red message', ButtonStyle.Secondary, locked || !own),
+        backButton('checkpoint', 'Back')),
+    ],
+  };
+}
+
+function lookModal(guild) {
+  const messages = require('./messages');
+  const cur = messages.serverText(guild.id, WARNING) || messages.ownerText(WARNING);
+  const input = (id, label, style, max, value, required = true) => new ActionRowBuilder().addComponents(
+    new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setValue(String(value ?? '').slice(0, max)));
+  const own = messages.serverText(guild.id, WARNING);
+  return new ModalBuilder().setCustomId('setup:checkpoint:looksave').setTitle('The warning message').addComponents(
+    input('title', 'Title', TextInputStyle.Short, messages.TITLE_MAX, cur.title),
+    input('body', 'Text ({server} and {action} work here)', TextInputStyle.Paragraph, 2000, cur.body),
+    input('colour', 'Colour, like #ED4245 (empty = red)', TextInputStyle.Short, 7, Number.isInteger(own?.colour) ? hex(own.colour) : '', false));
+}
+
+/** Save what the modal sent. Returns { ok, error? }. */
+function saveLook(guild, fields) {
+  const messages = require('./messages'), cards = require('./cards');
+  const title = fields.getTextInputValue('title').trim(), body = fields.getTextInputValue('body').trim();
+  if (!title || !body) return { ok: false, error: 'The title and the text cannot be empty.' };
+  const raw = fields.getTextInputValue('colour').trim();
+  const parsed = raw ? cards.parseColour(raw) : null;
+  if (raw && !parsed) return { ok: false, error: `**${raw.slice(0, 20)}** is not a colour. Use six letters or numbers like \`#ED4245\`, or leave it empty for red.` };
+  const res = messages.setServerText(guild.id, WARNING, title, body, parsed ? parseInt(parsed.slice(1), 16) : null);
+  if (!res.ok) return res;
+  return { ok: true, unknown: messages.unknownVars(WARNING, title, body) };
 }
 
 const VIEWS = { checkpoint: (guild, user, note) => viewCheckpoint(guild, user, note) };
@@ -183,6 +244,35 @@ async function handle(interaction, { guild, by, action }) {
     try { sent = await cp.sendTest(guild, by); } catch (err) { log('WARN', 'Security Check Point test failed', { err }); }
     if (problems.length) return show(noteBad(`${sent ? 'Sent a sample log entry, but' : 'Not ready:'}\n${problems.map(p => `• ${p}`).join('\n')}`));
     return show(noteGood(sent ? 'Everything is in place. I sent a sample entry to the log channel. Nobody was actioned.' : 'Everything works, but there is no log channel yet, so nothing was sent. Choose one below.'));
+  }
+
+  // The warning message
+  if (action === 'look') return respond(interaction, viewLook(guild));
+  if (['lookpreset', 'lookedit', 'looksave', 'lookreset'].includes(action)) {
+    const messages = require('./messages');
+    if (!messages.setting(WARNING).serversMayChange) return respond(interaction, viewLook(guild, noteBad('The bot owner has locked this message.')));
+    if (action === 'lookedit') return interaction.showModal(lookModal(guild));
+    if (action === 'looksave') {
+      const res = saveLook(guild, interaction.fields);
+      if (!res.ok) return respond(interaction, viewLook(guild, noteBad(res.error)));
+      await interaction.deferUpdate();   // updating the pinned post can take a moment
+      changed('warning message changed');
+      s = await refreshWarning(guild, s); cp.save(guild.id, s);
+      return respond(interaction, viewLook(guild, noteGood(`Saved.${res.unknown.length ? ` ${res.unknown.map(v => `\`{${v}}\``).join(', ')} is not available here and will show as blank.` : ''}`)));
+    }
+    await interaction.deferUpdate();
+    if (action === 'lookpreset') {
+      const p = messages.get(WARNING).presets.find(x => x.id === interaction.values[0]);
+      if (!p) return respond(interaction, viewLook(guild, noteBad('That message does not exist.')));
+      const keepColour = messages.serverText(guild.id, WARNING)?.colour;
+      messages.setServerText(guild.id, WARNING, p.title, p.body, Number.isInteger(keepColour) ? keepColour : null);
+      changed('warning message changed', p.label);
+    } else {
+      messages.setServerText(guild.id, WARNING, null, null);
+      changed('warning message reset');
+    }
+    s = await refreshWarning(guild, s); cp.save(guild.id, s);
+    return respond(interaction, viewLook(guild, noteGood(action === 'lookreset' ? 'Back to the standard red message.' : 'Saved.')));
   }
 
   // More options

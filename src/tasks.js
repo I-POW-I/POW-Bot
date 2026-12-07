@@ -18,9 +18,13 @@ const TYPES = {
   backup:  { label: 'Send a backup',            desc: 'Sends a full backup to your DMs',                       run: async (client) => { const r = await require('../src/backup').run(client, 'scheduled'); if (!r.ok) throw new Error(r.error); return `Sent (${(r.size / 1048576).toFixed(1)} MB)`; } },
   dbcheck: { label: 'Check the database',       desc: 'Tests the database that is in use and logs how long it took', run: async () => { const b = require('./database').active(); if (!b) throw new Error('The database is not open'); const t0 = Date.now(); await b.one('SELECT 1 AS ok'); const rows = Object.values(await require('./db/migrate').fingerprint(b)).reduce((a, v) => a + v.rows, 0); return `${b.name === 'postgres' ? 'PostgreSQL' : 'File database'} answered in ${Date.now() - t0} ms, ${rows.toLocaleString('en-GB')} rows`; } },
   digest:  { label: 'Send the console digest',  desc: 'Sends the recent console lines to your alert destination', run: async () => { const done = await require('./ownerMonitor').runDigest(); if (done === false) throw new Error('Not sent: Discloud logs or a destination is not set up'); return 'Sent'; } },
-  restart: { label: 'Restart the bot',          desc: 'A planned restart, for example in the quiet hours',      run: async (client) => { const r = await require('./ownerMonitor').requestRestart({ reason: 'Scheduled task', by: 'scheduled task', client }); if (!r.ok) throw new Error(r.error); return 'Restart requested'; } },
+  // Made from Announcements > Review > Schedule, so it is not offered in the "Add a task" list. The announcement itself travels with the task.
+  announce: { label: 'Post an announcement',     desc: 'Posts an announcement you wrote to the servers you chose', hidden: true, run: async (client, task) => require('./ownerAnnounce').deliverScheduled(client, task.data) },
+  restart: { label: 'Restart the bot',          desc: 'A planned restart, for example in the quiet hours',      endsProcess: true, run: async (client) => { const r = await require('./ownerMonitor').requestRestart({ reason: 'Scheduled task', by: 'scheduled task', client }); if (!r.ok) throw new Error(r.error); return 'Restart requested'; } },
 };
 
+/** The name to show for one task (an announcement shows its title). */
+const labelOf = (task) => task.type === 'announce' && task.data?.title ? `Announcement: ${task.data.title}`.slice(0, 100) : (TYPES[task.type]?.label || task.type);
 const all = () => globalConfig.get().tasks || [];
 const find = (id) => all().find(t => t.id === id) || null;
 
@@ -77,8 +81,9 @@ function parseDate(text) {
 }
 
 /** Make a task from what the owner typed. Returns { ok, task } or { ok: false, error }. */
-function create({ type, kind, time, day, date, by }) {
+function create({ type, kind, time, day, date, by, data }) {
   if (!TYPES[type]) return { ok: false, error: 'That task type does not exist.' };
+  if (type === 'announce' && !data?.style) return { ok: false, error: 'An announcement task is made from Announcements, not from here.' };
   if (all().length >= MAX_TASKS) return { ok: false, error: `There is room for ${MAX_TASKS} tasks. Delete one first.` };
   const t = parseTime(time); if (!t) return { ok: false, error: 'The time should look like 03:30 (24-hour, UK time).' };
   let schedule;
@@ -90,13 +95,13 @@ function create({ type, kind, time, day, date, by }) {
     const dow = parseDay(day); if (dow === null) return { ok: false, error: 'The day should be Mon, Tue, Wed, Thu, Fri, Sat or Sun.' };
     schedule = { kind, dow, ...t };
   } else schedule = { kind: 'daily', ...t };
-  const task = { id: Math.random().toString(36).slice(2, 8), type, schedule, enabled: true, createdAt: Date.now(), lastRun: null, lastResult: null };
+  const task = { id: Math.random().toString(36).slice(2, 8), type, schedule, enabled: true, createdAt: Date.now(), lastRun: null, lastResult: null, ...(data ? { data } : {}) };
   globalConfig.update(s => { s.tasks = [...(s.tasks || []), task]; });
-  audit({ action: 'Scheduled task added', actor: by, details: `${TYPES[type].label}: ${describe(task)}` });
+  audit({ action: 'Scheduled task added', actor: by, details: `${labelOf(task)}: ${describe(task)}` });
   return { ok: true, task };
 }
-const remove = (id, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { s.tasks = (s.tasks || []).filter(x => x.id !== id); }); audit({ action: 'Scheduled task deleted', actor: by, details: TYPES[t.type]?.label }); return true; };
-const setEnabled = (id, on, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { const x = s.tasks.find(y => y.id === id); x.enabled = !!on; }); audit({ action: `Scheduled task ${on ? 'resumed' : 'paused'}`, actor: by, details: TYPES[t.type]?.label }); return true; };
+const remove = (id, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { s.tasks = (s.tasks || []).filter(x => x.id !== id); }); audit({ action: 'Scheduled task deleted', actor: by, details: labelOf(t) }); return true; };
+const setEnabled = (id, on, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { const x = s.tasks.find(y => y.id === id); x.enabled = !!on; }); audit({ action: `Scheduled task ${on ? 'resumed' : 'paused'}`, actor: by, details: labelOf(t) }); return true; };
 
 // ── Running ───────────────────────────────────────────────────────────────────
 
@@ -104,9 +109,15 @@ let running = false;
 async function runTask(id, client, how = 'on schedule', now = Date.now()) {
   const t = find(id); if (!t || !TYPES[t.type]) return { ok: false, text: 'That task does not exist.' };
   let ok = true, text;
-  try { text = await TYPES[t.type].run(client); } catch (err) { ok = false; text = String(err?.message || err).slice(0, 200); log('WARN', `Scheduled task failed: ${TYPES[t.type].label}`, { tag: 'OWNER', err }); }
+  // A task that ends the process must be written down as done BEFORE it runs: once the host restarts the bot, nothing after it runs,
+  // so the record would be missing and the same task would count as due again as soon as the bot is back.
+  if (TYPES[t.type].endsProcess) {
+    globalConfig.update(s => { const x = s.tasks.find(y => y.id === id); if (x) { x.lastRun = now; x.lastResult = { ok: true, text: 'Restart requested', how }; if (x.schedule.kind === 'once') x.enabled = false; } });
+    try { await require('./database').flush(); } catch { /* the restart request flushes again */ }
+  }
+  try { text = await TYPES[t.type].run(client, t); } catch (err) { ok = false; text = String(err?.message || err).slice(0, 200); log('WARN', `Scheduled task failed: ${labelOf(t)}`, { tag: 'OWNER', err }); }
   globalConfig.update(s => { const x = s.tasks.find(y => y.id === id); if (x) { x.lastRun = now; x.lastResult = { ok, text, how }; if (x.schedule.kind === 'once') x.enabled = false; } });
-  log(ok ? 'INFO' : 'WARN', `Scheduled task (${how}): ${TYPES[t.type].label}: ${text}`, { tag: 'OWNER' });
+  log(ok ? 'INFO' : 'WARN', `Scheduled task (${how}): ${labelOf(t)}: ${text}`, { tag: 'OWNER' });
   return { ok, text };
 }
 
@@ -129,12 +140,18 @@ async function tick(client, now = Date.now()) {
   return ran;
 }
 
+/** A temporary block that has run out is removed and written down. */
+function liftBlocks() {
+  try { for (const l of globalConfig.pruneBlocks()) audit({ action: l.kind === 'user' ? 'User block ended' : 'Server block ended', details: l.id }); }
+  catch (err) { log('WARN', 'Could not clear finished blocks', { tag: 'OWNER', err }); }
+}
+
 let timer = null;
 function start(client) {
   if (timer) return;
-  timer = setInterval(() => { tick(client).catch(err => log('WARN', 'Scheduled tasks check failed', { tag: 'OWNER', err })); require('./dbTidy').snapshotDaily().catch(() => {}); }, 60_000);
+  timer = setInterval(() => { liftBlocks(); tick(client).catch(err => log('WARN', 'Scheduled tasks check failed', { tag: 'OWNER', err })); require('./dbTidy').snapshotDaily().catch(() => {}); }, 60_000);
   timer.unref?.();
 }
 const stop = () => { clearInterval(timer); timer = null; };
 
-module.exports = { TYPES, DAYS, MAX_TASKS, all, find, create, remove, setEnabled, runTask, tick, start, stop, describe, nextRun, lastSlot, londonToUtc, londonParts, parseTime, parseDay, parseDate };
+module.exports = { liftBlocks, labelOf, TYPES, DAYS, MAX_TASKS, all, find, create, remove, setEnabled, runTask, tick, start, stop, describe, nextRun, lastSlot, londonToUtc, londonParts, parseTime, parseDay, parseDate };

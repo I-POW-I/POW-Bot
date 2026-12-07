@@ -1,5 +1,63 @@
 # Changelog
 
+## 5.16.0
+
+A big update: the bot is easier to set up, safer to run, and gets feeds, server templates and a rebuilt join-to-create. Nothing here needs a change in the Developer Portal. Servers that used 5.15 keep every setting they had.
+
+**New**
+
+- **Feeds.** `/setup` > Feeds follows a subreddit, any RSS or Atom feed, a YouTube channel (videos without Shorts) or a channel's Shorts, and posts what is new in a channel you pick, as a card or just the link. A role can be pinged, and include and exclude words filter what comes through. When you add a feed, what is already there counts as seen, so only newer posts are sent. Posts older than a week are never sent, at most five go out in a round, and a feed that fails twelve times in a row pauses itself and says why. Adult subreddits only go to age-restricted channels. A server follows up to 10 feeds by default.
+- **Server templates.** `/setup` > Templates (Administrator) saves a server's roles, categories, channels and permissions, and adds one to another server. It only adds what is missing, matched by name, and never changes or deletes anything. The Administrator permission is never carried, a permission the bot does not have itself is left off the role (and listed), and permission overrides for individual members are never saved. There are five ready-made starters (Gaming, Creator, Support, Study, Small friends). A template can also carry some of the bot's own settings (welcome, protection, logs, look, temp voice, digest), chosen group by group, with an undo. Templates are private. A server can share one with a code, or list it in a public library, and the bot owner reviews every shared template before it works for anyone else. Any change to a shared template sends it back for review. A server keeps up to 5.
+- **Join to create, rebuilt.** The person who owns a room runs it from a card in the room's chat: rename, set a limit, lock, turn chat on or off, and claim the room if the creator left. Staff choose the name pattern (ready-made or their own), the starting limit, room chat (creator decides, always on, always off), blocked words (their own list plus AutoMod's), and the wait between rooms, with a Reset. Names are checked against the blocked words, including swapped letters and spaces, when the room is made and on every rename. Room owners no longer get Discord's own Manage Channel, since it would bypass that check. Discord allows two renames per ten minutes and the card explains it.
+- **Protection levels.** `/setup` > Protection levels sets Raid protection, AutoMod and Anti-nuke together: Off, Light, Standard or Strict, with a preview of what changes and an undo for the last change. It never touches channels, log channels, exempt roles, trusted people or word lists.
+- **Command rules.** `/setup` > Who can do what > Command rules shows who sees which commands and lets a server set a cooldown for the commands members use. Staff, the server owner and the bot owner are never limited, and `/privacy` never is.
+- **Fix guides and two invite links.** `/setup` > Fix guides covers the usual problems (bot role too low, blocked in a channel, missing permission, closed messages and so on) with what you see, why it happens and the steps to fix it. The Permission check links to them. The standard invite asks only for what the bot needs and doubles as an "update permissions" link. The full invite adds Administrator for servers that want the strongest anti-nuke.
+- **A guide at the top of Logs.** `/setup` > Logs says what to do first and what is wrong, in plain words.
+- **Read the rest.** A long patch note now shows its first part in the channel and a button that opens the rest, a page at a time, for the person who pressed it. The pages are kept for 30 days.
+- **Giveaways.** Server boosters can get bonus entries, on their own or together with bonus roles.
+- **Do not post.** The warning the bot posts in the trap channel can be reworded by the server.
+- **Server limits.** What one server may create (role menus, giveaways, scheduled posts, planned events, stat channels, temp rooms, watched games, feeds, templates and leaderboard tiers) has one flat default, and the bot owner can raise or lower any of them for one server, up to what the screens can show.
+
+**New panel look**
+
+- `/setup` and `/owner` screens now use Discord's newer layout: one container with text, dividers and buttons inside it, instead of an embed. A message never switches from the new layout back to the old one, so an open screen keeps its look. The bot owner can turn it off in `/owner` (New panel look), and a server can keep the classic embeds for setup screens in `/setup` > Display. If Discord refuses a screen, the other look is tried once. Posts members see and the replies to other commands are not changed.
+
+**For the bot owner**
+
+- `/owner` > Feeds: how feeds are doing across every server, a switch for each source (Reddit, RSS, YouTube, Shorts) that stops reading it for everyone straight away and keeps every feed as it was, a list of feeds that are failing or paused (pause, resume or remove one), and a check that reads a real example of each source from the machine the bot runs on. Reddit and YouTube can refuse some hosts, so run this once after updating.
+- `/owner` > Templates: the review queue. You see the layout and the names of any bot settings in it, never anything about a server's members. You can approve, reject with a reason, or take down a shared template later, and its code stops working at once.
+- **A settings editor for any server.** `/owner` > Servers > a server > **Settings** shows everything that server has saved, in plain words, by area (basics, look, logs, verification, welcome, onboarding, protection, birthdays, community, leaderboard, join to create, alerts and feeds, digest, other). The common settings (channels, roles, switches, numbers, choices) can be changed there. Channels and roles are picked from that server's own list, and the same checks as `/setup` apply (the bot must be able to post in a channel, and a role it hands out cannot be a powerful one). Settings with lists or long text are read and reset here and changed in `/setup` inside the server. Every change is written to Recent changes.
+- **Reset and undo.** Reset one area, or the whole server. It removes settings and the watch lists and automatic posts (alerts, feeds, custom replies, scheduled posts, giveaway presets), and never member data (voice time, cases, birthdays, suggestions, counts) or messages the bot already posted. What describes right now (a raid in progress, open rooms, a lockdown, who holds a lock) is kept. Each reset can be undone for 7 days; the last three are kept.
+- **Beta features.** Any feature can be put in beta: only the servers you choose can use it, and the rest see a short "in beta" message. **Feeds** and **Server templates** start in beta, so add your test servers under `/owner` > Features first.
+- **Temporary blocks.** Block a user or a server for a set time (1 minute to 365 days) or until you unblock it. The block list shows when each one ends, and a block that has run out is lifted and written to Recent changes.
+- **Scheduled announcements.** On the review screen, **Schedule…** sends the announcement once, every day or every week at a UK time you choose, to the servers you picked. It runs through Scheduled tasks, where it can be paused, run now or deleted. A server that has left or been blocked since is skipped, and the task says how many were reached.
+- **Export of recent changes.** `/owner` > Recent changes > **Export all as a file (CSV)**. The list now keeps 1000 lines (it was 200).
+- **Erase one member.** `/owner` > Owner tools > **Erase a member** does what `/privacy` does, for one person, in every server or in one you choose. You see counts only, never what they wrote. Moderation cases stay.
+- **Restore one server.** After you send a backup file to Restore from a backup, **Only one server…** puts back just that server's data and saved settings and leaves every other server alone. It sends you a safety backup first, checks every table afterwards and puts the server back as it was if anything differs. It refuses if a row in the backup uses an id that another server holds now.
+- New things the owner can allow bot admins to do under Access (all off for admins unless you turn them on): Export recent changes, Erase a member, Server settings.
+- Server inspector: members joined and left this week, whether invites are open or paused (by Discord, or by raid mode), what is running there (feeds, giveaways, streamers, game alerts) and an "Its logs" screen with recent warnings, recent changes made through the bot and where its logs go.
+
+**Fixed and safer**
+
+- Backups step down in size instead of failing past Discord's upload limit, no longer freeze the bot while they are built, and say what was left out. Restore refuses a damaged zip cleanly.
+- Feed addresses and card pictures are fetched through a safe downloader: no private network addresses, size capped.
+- A scheduled restart is recorded before it happens.
+- The tables the bot keeps in memory for spam, raids and cooldowns now expire, so they no longer grow until the next restart.
+- Free game posts are saved one at a time, so one failure does not lose the rest. Feed polling cannot overlap and reads a few feeds at once.
+- Scam filter: fewer false positives, an allow list for each server, stricter link detection, and a blocked word can no longer freeze the bot.
+- `/privacy` and erasure now cover giveaway entries, suggestions and votes.
+- The snapshot schedule no longer reads every snapshot. Role menu advice and an empty menu are fixed. Welcome pictures are limited during a raid. One shared list of staff permissions is used everywhere.
+- On PostgreSQL, an id counter that could fall behind the data after a move is now repaired.
+- The Features list and the Access list had more entries than one Discord menu can hold (25); both now continue in a second menu.
+- The owner's "Switch commands off" menu only showed the first 25 commands, so `/streamers`, `/suggest`, `/suggestion`, `/timeout`, `/unban`, `/unlock`, `/untimeout` and `/warn` could not be switched off. It now continues in a second menu.
+- Every `/setup` and panel channel picker now refuses a channel the person choosing cannot see themselves, so nobody can point the bot at a staff-only room they have no access to.
+- Scam filter and All links: sites typed as `https://www.Example.com/page` or `*.example.com` are saved as `example.com`, and a line that is not a site is left out and counted instead of saved as junk. The Scam page shows how many sites are always fine.
+- A suggestion that cannot be posted is no longer kept, and two people suggesting at the same moment can no longer end up sharing one post. A custom reply is read back by what it is, not by being the newest.
+- A planned (repeating) event is only forgotten when Discord says it is gone, not when Discord was slow to answer. Stat channels are left alone while Discord reports a server as down.
+- A streamer's live post that cannot be sent (for example the channel was deleted) is reported once in a while, not every minute. YouTube channel links must have a real channel ID, and `m.` phone links for Kick, Twitch and YouTube are understood.
+- The database address (`DATABASE_URL`) is blanked out in alerts, like the bot token.
+- Tests were added for all of this: 291 now run with `npm test`.
+
 ## 5.15.0
 
 This is a big one. It brings in everything that was planned for 5.12 to 5.15.

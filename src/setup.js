@@ -35,14 +35,19 @@ const displayKit = require('./setupDisplay');
 const wrappedKit = require('./setupWrapped');
 const rolesKit = require('./setupRoles');
 const tempVoiceKit = require('./setupTempVoice');
+const feedsKit = require('./setupFeeds');
+const templatesKit = require('./setupTemplates');
 const birthdaysKit = require('./setupBirthdays');
 const safetyKit = require('./setupSafety');
 const communityKit = require('./setupCommunity');
 const wordingKit = require('./setupWording');
 const onboardingKit = require('./setupOnboarding');
 const verifyLookKit = require('./setupVerifyLook');
+const fixesKit = require('./setupFixes');
+const commandsKit = require('./setupCommands');
+const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, verifyLookKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, verifyLookKit, fixesKit, commandsKit, protectionKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -71,6 +76,7 @@ const PAGES = [
   { value: 'birthdays', label: 'Birthdays',                  emoji: '🎂', desc: 'Birthday posts, who can add one, the role and the look',},
   { value: 'antinuke',  label: 'Anti-nuke',                  emoji: '🛡️', desc: 'Limits, snapshots, panic lockdown',  },
   { value: 'digest',    label: 'Staff digest',               emoji: '📋', desc: 'A weekly summary for staff',          },
+  { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel',},
   { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events',},
   { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post',},
   { value: 'wording',   label: 'Message wording',            emoji: '✏️', desc: 'Word some of the bot\'s messages your own way',},
@@ -90,6 +96,7 @@ async function summary(guild) {
   const streamers = (await selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id]))?.n || 0;
   const games     = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS}`, [guild.id]))?.n || 0;
   const free      = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]))?.n || 0;
+  const feedCount = await require('./feeds').countFor(guild.id);
   const lbs       = require('./leaderboard').settings(guild.id);
   const cps       = require('./checkpoint').settings(guild.id);
   const rds       = require('./raid').settings(guild.id);
@@ -100,7 +107,7 @@ async function summary(guild) {
 
   return [
     { key: 'panel',   core: true,  done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Post the control panel' },
-    { key: 'logs',    core: true,  done: logsSet > 0,                              text: `${logsSet} of ${LOG_TYPES.length} log channels set` },
+    { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet. Start here' },
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
     { key: 'verify',  core: true,  done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Pick the verified role' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
     { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
@@ -114,6 +121,7 @@ async function summary(guild) {
     { key: 'raid', core: false, done: rds.enabled || rds.gateEnabled, text: rds.active ? '🔴 Raid mode is ON' : rds.enabled ? `On · ${rds.joins} joins in ${rds.seconds}s` : rds.gateEnabled ? 'Age gate on' : 'Off. Protects against join floods' },
     { key: 'automod', core: false, done: ams.enabled && amFilters > 0, text: ams.enabled ? `On · ${amFilters} filter${amFilters === 1 ? '' : 's'}` : 'Off. Invite, scam, spam and word filters' },
     { key: 'roles', core: false, done: require('./roleMenus').menus(guild.id).length > 0, text: require('./roleMenus').menus(guild.id).length ? `${require('./roleMenus').menus(guild.id).length} role menu${require('./roleMenus').menus(guild.id).length === 1 ? '' : 's'}` : 'No role menus yet' },
+    { key: 'feeds', core: false, done: feedCount > 0, text: feedCount ? `Following ${feedCount} feed${feedCount === 1 ? '' : 's'}` : 'Off. Reddit, RSS and YouTube posts' },
     { key: 'tempvoice', core: false, done: !!require('./tempVoice').settings(guild.id).hubId, text: require('./tempVoice').settings(guild.id).hubId ? 'Join to create is on' : 'Off' },
     { key: 'birthdays', core: false, done: !!c.birthdayChannelId && c.birthdayEnabled !== false, text: c.birthdayChannelId ? `On · ${chan(c.birthdayChannelId)}` : 'Off. Birthday posts and a birthday role' },
     { key: 'antinuke', core: false, done: require('./antinuke').settings(guild.id).enabled, text: require('./antinuke').settings(guild.id).enabled ? `On · ${require('./antinuke').settings(guild.id).level} level` : 'Off. Stops mass deletes and bans' },
@@ -152,6 +160,7 @@ async function checkPermissions(guild) {
   channelCheck(vs.channelId, 'Verification message', POST);
   for (const r of await selectAll('SELECT DISTINCT discord_channel_id AS id FROM streamer_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Streamer alerts', POST);
   for (const r of await selectAll('SELECT DISTINCT channel_id AS id FROM game_subscriptions WHERE guild_id = ?', [guild.id])) channelCheck(r.id, 'Game alerts', POST);
+  for (const r of await selectAll('SELECT DISTINCT channel_id AS id FROM feed_subscriptions WHERE guild_id = ? AND enabled = 1', [guild.id])) channelCheck(r.id, 'Feeds', POST);
 
   const roleCheck = (id, label) => {
     if (!id) return;
@@ -231,6 +240,9 @@ async function viewHome(guild, note) {
       new ActionRowBuilder().addComponents(menu),
       new ActionRowBuilder().addComponents(
         new ButtonBuilder().setCustomId('setup:check').setLabel('Permission check').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('setup:protection').setLabel('Protection levels').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:fixes').setLabel('Fix guides').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:templates').setLabel('Templates').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('setup:home').setLabel('Refresh').setStyle(ButtonStyle.Secondary),
       ),
     ],
@@ -251,10 +263,25 @@ async function viewCheck(guild) {
   if (seen.length) embed.addFields({ name: 'Seen recently (since the bot last restarted)', value: seen.slice(0, 5).map(e => `• ${e.what}${e.channelId ? ` in <#${e.channelId}>` : ''}${e.needs ? ` — needs ${e.needs}` : ''}${e.count > 1 ? ` (×${e.count})` : ''}, <t:${Math.floor(e.at / 1000)}:R>`).join('\n').slice(0, 1000) });
   const notify = require('./serverProblems').notifyOn(guild.id);
   embed.addFields({ name: 'Owner message', value: notify ? 'The server owner gets a message when I\'m refused somewhere, once a day per problem.' : 'Switched off. The owner is not messaged about permission problems.' });
-  embed.addFields({ name: 'Keeping me trouble free', value: 'Leave my role near the top of the role list and don\'t block it in channel or category settings. I never need Administrator.' });
-  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(
+  embed.addFields({ name: 'Keeping me trouble free', value: 'Leave my role near the top of the role list and don\'t block it in channel or category settings. I never need Administrator, except for the optional full protection invite (see the Fix guides).' });
+  // the guides that match what was found
+  const me = guild.members.me;
+  const found = require('./fixGuides').forCheck({
+    roleAbove: !!me && guild.roles.cache.some(r => r.id !== guild.id && !r.managed && r.position > me.roles.highest.position),
+    missing: botPermissions.missingServerWide(guild).length > 0,
+    blind: problems.some(p => /I'm missing/.test(p)) || tips.some(t => /can't see|can't join/.test(t)),
+    noAudit: problems.some(p => /View Audit Log/.test(p)),
+  });
+  if (found.length) embed.addFields({ name: 'Guides for this', value: found.map(g => `**${g.title}**: ${g.see}`).join('\n').slice(0, 1000) });
+  const buttons = [
     new ButtonBuilder().setCustomId('setup:check').setLabel('Check again').setStyle(ButtonStyle.Primary),
-    new ButtonBuilder().setCustomId('setup:check:notify').setLabel(`Owner message ${notify ? 'ON' : 'OFF'}`).setStyle(notify ? ButtonStyle.Success : ButtonStyle.Secondary), backButton())] };
+    new ButtonBuilder().setCustomId(found.length ? `setup:fixes:go:${found[0].id}` : 'setup:fixes').setLabel(found.length ? `Fix: ${found[0].title}`.slice(0, 80) : 'Fix guides').setStyle(found.length ? ButtonStyle.Success : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('setup:check:notify').setLabel(`Owner message ${notify ? 'ON' : 'OFF'}`).setStyle(notify ? ButtonStyle.Success : ButtonStyle.Secondary),
+  ];
+  const rows = [new ActionRowBuilder().addComponents(...buttons, backButton())];
+  const link = require('./invites').buttons(guild.id, ['standard']);
+  if (link.length || found.length > 1) rows.push(new ActionRowBuilder().addComponents(...link, ...(found.length > 1 ? [new ButtonBuilder().setCustomId('setup:fixes').setLabel('All fix guides').setStyle(ButtonStyle.Secondary)] : [])));
+  return { embeds: [embed], components: rows };
 }
 
 const REFRESH = [0, 5, 15, 60];
@@ -323,7 +350,7 @@ function viewControl(guild, note, feature) {
     const now = access.rolesFor(guild.id, picked).filter(r => guild.roles.cache.has(r)); if (now.length) menu.setDefaultRoles(now);
     components.push(new ActionRowBuilder().addComponents(menu));
   }
-  components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:control:reset').setLabel('Reset all').setStyle(ButtonStyle.Danger), backButton()));
+  components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:control:reset').setLabel('Reset all').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('setup:commands').setLabel('Command rules').setStyle(ButtonStyle.Secondary), backButton()));
   return {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Who can do what').setDescription([note,
       `**Bot managers:** ${role(c.botControlRoleId)}`, '',
@@ -383,6 +410,8 @@ async function handleInteraction(interaction, client) {
     await interaction.reply({ content: 'You need the **Manage Server** permission to change setup.', flags: ephemeral });
     return true;
   }
+
+  if (await require('./pickGuard').refuse(interaction)) return true;   // a channel the person cannot see is never accepted by any setup page
 
   const [, page, action, arg] = id.split(':');
   const by = interaction.user;

@@ -33,6 +33,7 @@ function problems(guild, roleIds) {
 
 function build(guild, menu) {
   const roles = menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+  if (!roles.length) throw Object.assign(new Error('This menu has no roles left: pick at least one role that exists.'), { code: 'NO_ROLES' });   // Discord refuses a drop-down with no options
   const embed = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: menu.mode === 'single' ? 'Pick one' : 'Pick any' }).setTitle(menu.title)
     .setDescription([menu.description, roles.map(r => `<@&${r.id}>`).join('  ')].filter(Boolean).join('\n\n'));
   const select = new StringSelectMenuBuilder().setCustomId(`rolemenu:${menu.id}`).setPlaceholder(menu.mode === 'single' ? 'Choose a role…' : 'Choose your roles…')
@@ -55,11 +56,11 @@ async function handle(interaction) {
   if (!menu) { await interaction.editReply({ content: 'This menu has been removed.' }); return true; }
 
   const chosen = new Set(interaction.values.filter(v => menu.roleIds.includes(v)));
-  const add = [], remove = [], skipped = [];
+  const add = [], remove = [], skipped = [], tooPowerful = [];
   for (const id of menu.roleIds) {
     const role = guild.roles.cache.get(id);
     if (!role) continue;
-    if (roleGuard.powerful(role).length) { skipped.push(role); continue; }   // a menu made before the rule, or a role that gained powers since
+    if (roleGuard.powerful(role).length) { tooPowerful.push(role); continue; }   // a menu made before the rule, or a role that gained powers since
     const has = member.roles.cache.has(id);
     if (chosen.has(id) && !has) (role.editable ? add : skipped).push(role);
     else if (!chosen.has(id) && has) (role.editable ? remove : skipped).push(role);
@@ -73,9 +74,11 @@ async function handle(interaction) {
     return true;
   }
   const names = (l) => l.map(r => `**${r.name}**`).join(', ');
-  const parts = [add.length && `Added ${names(add)}.`, remove.length && `Removed ${names(remove)}.`, skipped.length && `I cannot change ${names(skipped)}. An admin needs to move my role higher.`].filter(Boolean);
+  const parts = [add.length && `Added ${names(add)}.`, remove.length && `Removed ${names(remove)}.`,
+    skipped.length && `I cannot change ${names(skipped)}. An admin needs to move my role higher.`,
+    tooPowerful.length && `${names(tooPowerful)} ${tooPowerful.length === 1 ? 'has' : 'have'} powerful permissions, so a menu will not hand ${tooPowerful.length === 1 ? 'it' : 'them'} out. An admin needs to take ${tooPowerful.length === 1 ? 'it' : 'them'} off this menu.`].filter(Boolean);
   await interaction.editReply({ content: parts.length ? parts.join(' ') : 'Nothing changed.' });
   return true;
 }
 
-module.exports = { MAX_MENUS, MAX_ROLES, menus, saveMenus, newId, problems, build, post, handle };
+module.exports = { MAX_MENUS, MAX_ROLES, limitFor: (guildId) => require('./limits').of(guildId, 'roleMenus'), menus, saveMenus, newId, problems, build, post, handle };

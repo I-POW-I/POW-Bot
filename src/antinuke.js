@@ -18,6 +18,7 @@ const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig
 const snapshots = require('./snapshots');
 const { log } = require('./logger');
 const messages = require('./messages');
+const expiry = require('./expiry');
 
 const WINDOW_MS = 60_000;
 const BUCKETS = {
@@ -66,6 +67,8 @@ async function firstSign(guild, now) {
 
 const hits = new Map();   // guild:user:bucket → timestamps
 const alerted = new Map();
+expiry.track('antinuke.alerted', alerted, { stale: expiry.olderThan(10 * 60_000) });
+expiry.track('antinuke.incidents', incidents, { stale: expiry.olderThan(24 * 3_600_000) });
 function count(guildId, userId, bucket, now = Date.now()) {
   const key = `${guildId}:${userId}:${bucket}`, list = (hits.get(key) || []).filter(t => now - t < WINDOW_MS); list.push(now); hits.set(key, list);
   if (hits.size > 5000) for (const [k, v] of hits) if (!v.some(t => now - t < WINDOW_MS)) hits.delete(k);

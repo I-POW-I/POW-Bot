@@ -13,6 +13,7 @@ const CATEGORIES = [
       '**`/setup`**: set up the whole bot in one place: voice panel, logs, welcome and leave posts, verification, streamer, game and free game alerts. It shows a checklist and checks my permissions. *(Manage Server)*',
       '**`/help`**: this guide.',
       '**`/botinfo`**: status, memory use and version.',
+      '**Fix guides** and **Permission check** in **`/setup`** explain what to do when the bot is missing a permission, and **Command rules** controls who sees which commands and how often members can use them.',
       '',
       'Members don\'t need any commands. The **voice panel** does everything.',
     ],
@@ -42,6 +43,7 @@ const CATEGORIES = [
       '**`/streamers`**: who this server watches and who is live now. Staff manage the list from the button, or in **`/setup` > Streamer alerts** (Twitch, Kick, YouTube).',
       '**`/free-games`**: what is free right now on Epic, Steam and GOG. Staff turn the alerts on in **`/setup` > Free game alerts**.',
       '**`/game-updates`**: the games this server gets patch notes for. Staff add games in **`/setup` > Game update alerts** (Steam, Minecraft Java and Bedrock, Riot or any RSS feed).',
+      '**Feeds**: staff follow a subreddit, any RSS or Atom feed, a YouTube channel (videos, or Shorts only) in **`/setup` > Feeds**. New posts go to a channel you pick, as a card or just the link, with an optional role ping and word filters. Only posts that appear after you add a feed are sent. A feed that keeps failing pauses itself and says why. Adult subreddits only go to age-restricted channels.',
     ],
   },
   {
@@ -85,6 +87,8 @@ const CATEGORIES = [
       '**Events**: **`/event`** opens a panel that plans a Discord event (voice, stage or somewhere else). The bot can remind people and make the next one when it repeats. *(Manage Events)*',
       '**Custom replies**: your own commands and keyword replies. Members run commands with **`/reply`**.',
       '**Scheduled posts**: a message sent once, daily, weekly or monthly. **Stat channels**: locked voice channels whose name shows a number, such as members, people online or people in voice.',
+      '**Join to create**: members join a hub channel and get their own voice room. The owner of a room runs it from a card in the room\'s chat: rename, set a limit, lock, turn chat on or off, or claim it if the creator left. Staff choose the name pattern, the starting limit, room chat, blocked words and the wait between rooms in **`/setup` > Join to create**.',
+      '**Templates**: **`/setup` > Templates** (Administrator) saves this server\'s roles, categories, channels and permissions, and adds a saved one to another server. It only adds what is missing, matched by name, and never deletes or changes anything. There are five ready-made starters. A template can carry some of the bot\'s own settings, which can be undone. A server can share a template with a code or in the public library; the bot owner reviews it first.',
       '**Onboarding**: a Get started message with optional steps for new members: accept the rules, pick roles, write an intro. It can give a role at the end.',
       '',
       'Most of the wording the bot uses can be changed in **`/setup` > Message wording**: pick a ready-made version, edit one, or write your own, and reset it any time.',
@@ -95,6 +99,7 @@ const CATEGORIES = [
     text: [
       '**Anti-nuke**: **`/setup` > Anti-nuke**. Watches for someone deleting lots of channels or roles, or banning and kicking in bulk, and alerts staff, takes their powerful roles away, kicks or bans them. The first deleted channel or role saves a snapshot straight away, so the server can be put back.',
       '**Snapshots**: **`/snapshot save`** and **`restore`** keep a copy of the server\'s roles and channels. They can also be taken on a schedule. Restoring takes a safety copy first. *(Administrator)*',
+      '**Protection levels**: **`/setup` > Protection levels** sets Raid protection, AutoMod and Anti-nuke together. Pick Light, Standard or Strict, see what it would change first, and undo the last change. It never touches your channels, roles or word lists.',
       '**`/lockdown`**: the panic button. Stops everyone from sending messages in every channel until you lift it. *(Manage Server)*',
       '**`/serverhealth`**: a check-up with inactive members, unused roles, powerful roles, permission problems, logs that are not set up and staff activity.',
       '**Staff digest**: a weekly summary of joins, leaves and moderation for staff, set in **`/setup` > Staff digest**.',
@@ -124,6 +129,9 @@ const OWNER_CATEGORY = {
     '**Bot status**: add, edit, reorder and remove the rotating status line.',
     '**Announcements**, **Maintenance and features**, **Blocked users and servers**, **Recent changes**.',
     '**Messages**: reword anything the bot says, or lock a message so servers cannot change it. **Scheduled tasks**, **Server inspector** (one server\'s settings, permission problems and recent warnings) and **Restore from backup** are in the same menu.',
+    '**Feeds**: how every server\'s feeds are doing, a switch for Reddit, RSS, YouTube and Shorts, and a check that reads a real example of each from the machine the bot runs on. **Templates**: the review queue for templates servers want to share. **Servers** > **Limits** raises or lowers what one server may create.',
+    '**Settings** (on a server\'s page): everything that server has saved, in words. Change the common settings from that server\'s own channels and roles, reset an area or the whole server (settings and watch lists only, never member data), and undo a reset for 7 days. **Features** can also be put in **beta** for chosen servers. **Blocked** users and servers can be blocked for a set time.',
+    '**Announcements** can be scheduled (once, daily or weekly). **Recent changes** can be exported as a CSV file. **Owner tools** > **Erase a member** does what `/privacy` does, for one person, in every server or one. After you send a backup file to **Restore from a backup**, you can restore everything or only one server.',
     'On the home screen: **Restart bot**, **Console logs** and **Send digest**. In Alerts, **Digest and memory** sets how often the digest is sent and whether it goes to your webhook, your DMs or both.',
   ],
 };

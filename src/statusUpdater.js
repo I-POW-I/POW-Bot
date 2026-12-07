@@ -7,7 +7,6 @@ const { log }                              = require('./logger');
 const store                                = require('./connectionStore');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { getUserStats, formatMs }  = require('./database');
-const { joinTimes }           = require('./memberTracker');
 const { duration } = require('./duration');
 
 const PRESENCE_INTERVAL  = 60 * 1000;
@@ -160,7 +159,7 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
   );
   const vc = member.voice?.channel;
   if (vc) {
-    const since = joinTimes.get(`${guild.id}_${user.id}`);
+    const since = (await require('./database').getOpenSession(user.id, guild.id).catch(() => null))?.joined_at;   // the open voice session: always the current visit
     const flags = [member.voice.selfMute && 'muted', member.voice.selfDeaf && 'deafened', member.voice.streaming && 'live'].filter(Boolean);
     fields.push({ name: 'In voice now', value: `<#${vc.id}>${since ? ` · ${formatLive(Date.now() - since)}` : ''}${flags.length ? ` · ${flags.join(', ')}` : ''}`, inline: false });
   }

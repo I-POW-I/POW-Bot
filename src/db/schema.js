@@ -25,6 +25,9 @@ const TABLES = [
   { name: 'autoposts',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'name', 'content', 'embed_title', 'embed_text', 'colour', 'kind', 'time_min', 'weekday', 'monthday', 'once_at', 'next_at', 'last_at', 'paused', 'created_by'], sum: 'next_at' },
   { name: 'custom_replies',         key: ['id'],   cols: ['id', 'guild_id', 'kind', 'trigger', 'reply', 'embed_title', 'cooldown_s', 'role_ids', 'channel_ids', 'uses', 'created_by'], sum: 'uses' },
   { name: 'activity',               key: ['guild_id', 'user_id', 'day', 'hour', 'channel_id'], cols: ['guild_id', 'user_id', 'day', 'hour', 'channel_id', 'messages', 'reactions'], sum: 'messages' },
+  { name: 'patch_posts',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'title', 'url', 'pages', 'created_at'], sum: 'created_at' },
+  { name: 'feed_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'kind', 'target', 'label', 'channel_id', 'role_id', 'include_words', 'exclude_words', 'style', 'enabled', 'seen', 'added_by', 'created_at', 'last_checked', 'last_posted', 'error', 'errors'], sum: 'created_at' },
+  { name: 'server_templates',       key: ['id'],   cols: ['id', 'guild_id', 'guild_name', 'name', 'description', 'data', 'settings', 'visibility', 'review', 'review_note', 'reviewed_at', 'code', 'credit', 'credit_text', 'uses', 'created_at', 'updated_at'], sum: 'created_at' },
 ];
 
 function migrations(dialect) {
@@ -131,6 +134,34 @@ function migrations(dialect) {
         `ALTER TABLE giveaways ADD COLUMN extended ${INT} NOT NULL DEFAULT 0`,
         `CREATE TABLE IF NOT EXISTS giveaway_templates (id ${ID}, guild_id TEXT NOT NULL, name TEXT NOT NULL, opts TEXT NOT NULL, created_by TEXT)`,
         'CREATE INDEX IF NOT EXISTS idx_gw_templates_guild ON giveaway_templates (guild_id)',
+      ],
+    },
+    {
+      // Patch notes that are longer than one post: the rest is kept so a member can read it privately with a button (kept 30 days)
+      id: 8, name: 'patch note reader',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS patch_posts (id ${ID}, guild_id TEXT NOT NULL, channel_id TEXT, message_id TEXT, title TEXT, url TEXT, pages TEXT NOT NULL, created_at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_patch_posts_created ON patch_posts (created_at)',
+        'CREATE INDEX IF NOT EXISTS idx_patch_posts_guild ON patch_posts (guild_id)',
+      ],
+    },
+    {
+      // Feeds: a server follows a subreddit, an RSS / Atom feed or a YouTube channel (videos or Shorts) and the bot posts what is new
+      id: 9, name: 'feeds',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS feed_subscriptions (id ${ID}, guild_id TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, label TEXT, channel_id TEXT NOT NULL, role_id TEXT, include_words TEXT, exclude_words TEXT, style TEXT, enabled ${INT} NOT NULL DEFAULT 1, seen TEXT, added_by TEXT, created_at ${INT} NOT NULL, last_checked ${INT}, last_posted ${INT}, error TEXT, errors ${INT} NOT NULL DEFAULT 0, UNIQUE(guild_id, kind, target, channel_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_feeds_guild ON feed_subscriptions (guild_id)',
+        'CREATE INDEX IF NOT EXISTS idx_feeds_source ON feed_subscriptions (kind, target)',
+      ],
+    },
+    {
+      // Server templates: a saved copy of a server's roles, categories and channels (and, if the owner chose, some bot settings).
+      // Private unless shared; a shared one is reviewed by the bot owner before its share code works or it is listed in the library.
+      id: 10, name: 'server templates',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS server_templates (id ${ID}, guild_id TEXT NOT NULL, guild_name TEXT, name TEXT NOT NULL, description TEXT, data TEXT NOT NULL, settings TEXT, visibility TEXT NOT NULL DEFAULT 'private', review TEXT NOT NULL DEFAULT 'none', review_note TEXT, reviewed_at ${INT}, code TEXT, credit TEXT NOT NULL DEFAULT 'server', credit_text TEXT, uses ${INT} NOT NULL DEFAULT 0, created_at ${INT} NOT NULL, updated_at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_templates_guild ON server_templates (guild_id)',
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_templates_code ON server_templates (code)',
       ],
     },
   ];

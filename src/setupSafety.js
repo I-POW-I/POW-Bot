@@ -29,6 +29,7 @@ async function viewNuke(guild, user, note) {
     `**Snapshots:** ${s.snapshots ? `saved every ${s.snapshotHours} hours` : 'not saved on a schedule'} · ${snaps.length} kept${snaps[0] ? `, newest ${when(snaps[0].at)}` : ''}`,
     `**At the first sign of an attack:** ${s.snapFirst ? 'a snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'off, nothing extra is saved'}`,
     `**Lockdown:** ${locked ? '🔒 ON. Press the button to end it.' : 'off'}`,
+    '-# Want the strongest protection? **Fix guides** in /setup has the full protection invite, which adds Administrator so lockdown and restoring always work.',
     s.enabled && !guild.members.me.permissions.has('ManageRoles') ? '\n⚠️ I need Manage Roles, Kick Members and Ban Members to respond.' : null].filter(v => v != null).join('\n'));
   return { embeds: [embed], components: [
     row(new StringSelectMenuBuilder().setCustomId('setup:antinuke:resp').setPlaceholder('What happens when a limit is passed?').addOptions(Object.entries(nuke.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value })))),

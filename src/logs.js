@@ -203,7 +203,6 @@ const WHO = [
   { key: 'staff',   label: 'Staff',          desc: 'Anyone who can manage messages, kick, ban, time out or manage the server' },
   { key: 'bots',    label: 'Other bots',     desc: 'Bots other than this one' },
 ];
-const STAFF_PERMS = ['Administrator', 'ManageGuild', 'ManageMessages', 'ManageChannels', 'KickMembers', 'BanMembers', 'ModerateMembers'];
 
 /** members | staff | bots | self */
 function actorClass(guild, userId, member = null, user = null) {
@@ -211,7 +210,7 @@ function actorClass(guild, userId, member = null, user = null) {
   const u = user || member?.user || guild.client?.users?.cache?.get(userId);
   if (u?.bot) return 'bots';
   const m = member || guild.members?.cache?.get(userId);
-  if (m?.permissions?.has && STAFF_PERMS.some(p => m.permissions.has(p))) return 'staff';
+  if (require('./staff').isStaff(m)) return 'staff';
   return 'members';
 }
 const whoOff = (guildId) => new Set(getGuildConfig(guildId).logWhoOff || []);

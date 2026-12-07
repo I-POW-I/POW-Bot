@@ -1,5 +1,4 @@
 const { Events, EmbedBuilder, AttachmentBuilder } = require('discord.js');
-const { getEventLogChannel } = require('../src/guildConfig');
 const { log }           = require('../src/logger');
 const store             = require('../src/messageStore');
 

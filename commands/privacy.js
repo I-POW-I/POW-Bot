@@ -7,7 +7,7 @@ const BLUE = 0x5865F2, RED = 0xED4245;
 const n = (v) => v.toLocaleString('en-GB');
 
 async function viewHome(userId) {
-  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays);
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -20,9 +20,15 @@ async function viewHome(userId) {
     `**Recent messages:** ${n(d.messages)}`,
     `*Only held for servers that use the deleted and edited message logs. Kept for ${retention.messageDays} days.*`,
     `**Message and reaction counts:** ${n(d.counts)}`,
-    '*Only numbers, never what you wrote: how many messages and reactions you sent per day, hour and channel. Only kept in servers that turned on Wrapped counting.*',
+    '*Only numbers, never what you wrote: how many messages and reactions you sent per day, hour and channel. Only kept in servers that turned on Wrapped counting, and until 1 January if the server chose a yearly reset.*',
     `**Birthdays:** ${n(d.birthdays)}`,
     '*Day and month, and a year or time zone only if one was added. One per server where you or a friend added it. Kept until you remove it or the bot leaves the server.*',
+    `**Giveaway entries:** ${n(d.entries)}`,
+    '*Which giveaways you entered. Kept until the bot leaves the server.*',
+    `**Suggestions and votes:** ${n(d.suggestions)} suggestions, ${n(d.votes)} votes`,
+    '*The suggestions you posted and your votes on others. Deleting your data also removes everyone\'s votes on your suggestions. The messages already posted in the server stay there: ask staff to remove them.*',
+    '',
+    '**Not listed here:** moderation cases about you. They are the server\'s own record, so ask that server\'s staff.',
   ].join('\n'));
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('privacy:ask').setLabel('Delete my data').setStyle(ButtonStyle.Danger).setDisabled(empty));

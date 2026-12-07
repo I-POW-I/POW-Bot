@@ -17,29 +17,43 @@ const nameOf = (client, id) => client?.guilds?.cache?.get(id)?.name || `Server $
 function viewList(note) {
   const lines = features.LIST.map(f => {
     const locked = features.lockedGuilds(f.key).length;
-    return `${features.offEverywhere(f.key) ? '🔴' : '🟢'} **${f.label}**: ${features.offEverywhere(f.key) ? 'off everywhere' : 'on'}${locked ? `, locked off in ${locked} server${locked === 1 ? '' : 's'}` : ''}`;
+    const beta = features.inBeta().includes(f.key) ? features.betaGuilds(f.key).length : null;
+    return `${features.offEverywhere(f.key) ? '🔴' : '🟢'} **${f.label}**: ${features.offEverywhere(f.key) ? 'off everywhere' : 'on'}${beta !== null ? `, 🧪 in beta, open to ${beta} server${beta === 1 ? '' : 's'}` : ''}${locked ? `, locked off in ${locked} server${locked === 1 ? '' : 's'}` : ''}`;
   });
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Features').setDescription([note, 'Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked).', '', ...lines].filter(Boolean).join('\n').slice(0, 4000));
-  const menu = new StringSelectMenuBuilder().setCustomId('owner:fx_open').setPlaceholder('Open a feature…')
-    .addOptions(features.LIST.map(f => ({ label: f.label, value: f.key, description: clip(f.desc, 100) })));
-  return { embeds: [embed], components: [row(menu), row(btn('owner:to:grp_control', 'Back'))] };
+  // Discord allows 25 options in one menu, so a long list is split across several.
+  const menus = [];
+  for (let i = 0; i < features.LIST.length; i += 25) {
+    const part = features.LIST.slice(i, i + 25);
+    menus.push(row(new StringSelectMenuBuilder().setCustomId(`owner:fx_open${i ? i / 25 + 1 : ''}`)
+      .setPlaceholder(menus.length ? `Open a feature (${part[0].label} onwards)…` : 'Open a feature…')
+      .addOptions(part.map(f => ({ label: f.label, value: f.key, description: clip(f.desc, 100) })))));
+  }
+  return { embeds: [embed], components: [...menus, row(btn('owner:to:grp_control', 'Back'))] };
 }
 
 function viewFeature(key, client, note) {
   const f = features.get(key);
   if (!f) return viewList('That feature does not exist.');
-  const locked = features.lockedGuilds(key), off = features.offEverywhere(key);
+  const locked = features.lockedGuilds(key), off = features.offEverywhere(key), beta = features.inBeta().includes(key), betaList = features.betaGuilds(key);
   const embed = new EmbedBuilder().setColor(off ? AMBER : BLUE).setTitle(f.label).setDescription([note, f.desc,
     f.commands.length ? `**Commands:** ${f.commands.map(c => `/${c}`).join(', ')}` : null, '',
     `**Whole bot:** ${off ? 'switched off' : 'on'}`,
-    f.lockable === false ? '**Per server:** this one is a bot-wide switch only.' : `**Locked off in:** ${locked.length ? locked.map(id => nameOf(client, id)).join(', ').slice(0, 900) : 'no server'}`].filter(x => x !== null && x !== undefined).join('\n'));
+    f.lockable === false ? '**Per server:** this one is a bot-wide switch only.' : `**Locked off in:** ${locked.length ? locked.map(id => nameOf(client, id)).join(', ').slice(0, 900) : 'no server'}`,
+    f.lockable === false ? null : beta ? `**Beta:** in beta. Only these servers can use it: ${betaList.length ? betaList.map(id => nameOf(client, id)).join(', ').slice(0, 800) : 'none yet'}` : '**Beta:** not in beta, every server can use it.'].filter(x => x !== null && x !== undefined).join('\n'));
   const buttons = [btn(`owner:fx_tog:${key}`, off ? 'Switch on everywhere' : 'Switch off everywhere', off ? ButtonStyle.Success : ButtonStyle.Danger)];
   if (f.lockable !== false) buttons.push(btn(`owner:fx_lock:${key}`, 'Lock for a server…'), btn(`owner:fx_clear:${key}`, 'Unlock all', ButtonStyle.Secondary, !locked.length));
-  return { embeds: [embed], components: [row(...buttons), row(btn('owner:fx_list', 'Back to features'))] };
+  const rows = [row(...buttons)];
+  if (f.lockable !== false) rows.push(row(btn(`owner:fx_beta:${key}`, beta ? 'Take out of beta' : 'Put in beta', beta ? ButtonStyle.Success : ButtonStyle.Secondary),
+    btn(`owner:fx_bsrv:${key}`, 'Beta servers…', ButtonStyle.Secondary, !beta), btn(`owner:fx_bhere:${key}`, 'Add the server I am in', ButtonStyle.Secondary, !beta)));
+  return { embeds: [embed], components: [...rows, row(btn('owner:fx_list', 'Back to features'))] };
 }
 
 const lockModal = (key) => new ModalBuilder().setCustomId(`owner:fx_locksave:${key}`).setTitle(`Lock ${features.label(key)}`.slice(0, 45)).addComponents(
   row(new TextInputBuilder().setCustomId('ids').setLabel('Server IDs (one or more, to lock or unlock)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000).setPlaceholder('123456789012345678')));
+
+const betaModal = (key) => new ModalBuilder().setCustomId(`owner:fx_bsave:${key}`).setTitle(`Beta: ${features.label(key)}`.slice(0, 45)).addComponents(
+  row(new TextInputBuilder().setCustomId('ids').setLabel('Server IDs (open ones close, new ones open)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1000).setPlaceholder('123456789012345678')));
 
 /** Server IDs found in a pasted block of text. */
 const idsIn = (text) => [...new Set(String(text).match(/\d{15,25}/g) || [])];
@@ -76,6 +90,15 @@ async function handle(interaction, client) {
       audit({ action: 'Feature locks changed', actor: by, details: `${features.label(key)}: ${on} locked, ${off} unlocked` });
       return go(viewFeature(key, client, `${on ? `Locked in ${on} server${on === 1 ? '' : 's'}. ` : ''}${off ? `Unlocked in ${off}.` : ''}`.trim()));
     }
+    if (action === 'fx_bsave') {
+      if (!features.inBeta().includes(key)) return go(viewFeature(key, client, 'That feature is not in beta.'));
+      const ids = idsIn(interaction.fields.getTextInputValue('ids'));
+      if (!ids.length) return go(viewFeature(key, client, 'No server IDs found.'));
+      let opened = 0, closed = 0;
+      for (const id of ids) { if (features.betaGuilds(key).includes(id)) { features.setBetaGuild(key, id, false); closed++; } else { features.setBetaGuild(key, id, true); opened++; } }
+      audit({ action: 'Beta servers changed', actor: by, details: `${features.label(key)}: ${opened} opened, ${closed} closed` });
+      return go(viewFeature(key, client, `${opened ? `Opened to ${opened} server${opened === 1 ? '' : 's'}. ` : ''}${closed ? `Closed for ${closed}.` : ''}`.trim()));
+    }
     if (action === 'ap_blocksave') {
       const ids = idsIn(interaction.fields.getTextInputValue('ids')), reason = interaction.fields.getTextInputValue('reason').trim() || null;
       if (!ids.length) return go(viewApproval(client, 'No server IDs found.'));
@@ -89,7 +112,7 @@ async function handle(interaction, client) {
   }
   if (interaction.isStringSelectMenu()) {
     const v = interaction.values[0];
-    if (action === 'fx_open') return go(viewFeature(v, client));
+    if (/^fx_open\d*$/.test(action)) return go(viewFeature(v, client));
     if (action === 'ap_pick') {
       const p = approval.pendingList().find(x => x.id === v);
       if (!p) return go(viewApproval(client, 'That server is no longer waiting.'));
@@ -108,6 +131,20 @@ async function handle(interaction, client) {
       return go(viewFeature(key, client, now ? 'Switched off everywhere.' : 'Switched on.'));
     }
     case 'fx_lock': return interaction.showModal(lockModal(key)).then(() => true);
+    case 'fx_beta': {
+      if (!features.get(key) || features.get(key).lockable === false) return go(viewList('That feature can\'t be put in beta.'));
+      const now = !features.inBeta().includes(key);
+      features.setBeta(key, now);
+      audit({ action: `Feature ${now ? 'put in beta' : 'taken out of beta'}`, actor: by, details: features.label(key) });
+      return go(viewFeature(key, client, now ? 'In beta. Only the servers you add can use it.' : 'Out of beta. Every server can use it.'));
+    }
+    case 'fx_bsrv': return interaction.showModal(betaModal(key)).then(() => true);
+    case 'fx_bhere': {
+      if (!interaction.guild) return go(viewFeature(key, client, 'Run /owner inside the server you want to add.'));
+      if (!features.setBetaGuild(key, interaction.guild.id, true)) return go(viewFeature(key, client, 'That feature is not in beta.'));
+      audit({ action: 'Beta servers changed', actor: by, guild: interaction.guild, details: `${features.label(key)}: opened` });
+      return go(viewFeature(key, client, `Open to **${interaction.guild.name}**.`));
+    }
     case 'fx_clear': features.clearLocks(key); audit({ action: 'Feature locks cleared', actor: by, details: features.label(key) }); return go(viewFeature(key, client, 'Unlocked in every server.'));
     case 'ap_view': return go(viewApproval(client));
     case 'ap_toggle': {

@@ -7,6 +7,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { createCanvas, loadImage, GlobalFonts } = require('@napi-rs/canvas');
 const rich = require('./richText');
+const { safeFetch, readBody } = require('../safeFetch');
+const expiry = require('../expiry');
 
 const FONT_DIR = path.join(__dirname, '..', '..', 'assets', 'fonts');
 let fontsReady = false;
@@ -32,7 +34,7 @@ const roundRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y,
 // is looked at again after a minute, and a picture that could not be fetched is tried again after 15 seconds. Avatars, emoji
 // and icons never change under the same address, so they are kept for an hour.
 const cache = new Map();   // key → { val, until }
-const KEEP_MS = 60 * 60_000, FRESH_MS = 60_000, MISS_MS = 15_000;
+const KEEP_MS = 60 * 60_000, FRESH_MS = 60_000, MISS_MS = 15_000, MAX_PICTURE = 10 * 1024 * 1024;
 const STATIC_HOSTS = /^(cdn\.discordapp\.com|media\.discordapp\.net|static\.twitchcdn\.net|www\.twitch\.tv|www\.youtube\.com|kick\.com|www\.google\.com)$/;
 const remember = (key, val, ttl = KEEP_MS) => { cache.set(key, { val, until: Date.now() + ttl }); if (cache.size > 40) cache.delete(cache.keys().next().value); return val; };
 const recall = (key) => { const e = cache.get(key); if (!e) return undefined; if (e.until < Date.now()) { cache.delete(key); return undefined; } return e.val; };
@@ -44,6 +46,7 @@ function pictureHeaders(u) {
   return h;
 }
 const badSeen = new Map();
+expiry.track('render.badSeen', badSeen, { stale: expiry.olderThan(2 * 3_600_000) });
 /** A picture that will not load used to vanish without a word. Say so once an hour per host. */
 function noteBadPicture(url, why) {
   let host = 'unknown', where = ''; try { const u = new URL(url); host = u.hostname; where = u.pathname.slice(0, 60); } catch { /* keep unknown */ }
@@ -59,19 +62,19 @@ async function fetchImage(url) {
   let ttl = FRESH_MS; try { if (STATIC_HOSTS.test(new URL(url).hostname)) ttl = KEEP_MS; } catch { /* keep the short time */ }
   try {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 6000);
-    const get = (u) => fetch(u, { signal: ctl.signal, headers: pictureHeaders(u) });
+    const get = (u) => safeFetch(u, { signal: ctl.signal, headers: pictureHeaders(u) });
     let res = await get(url);
     // a changing value added to the address (to get the newest picture) is refused by some picture hosts: ask again without it
     if (!res.ok && /[?&]pb=\d+/.test(url)) res = await get(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, ''));
     // Kick's picture server turns away hosting companies' addresses. A free public picture relay fetches the (public) stream picture for us instead.
     if (!res.ok && (res.status === 403 || res.status === 401) && /(^|\.)kick\.com$/i.test(new URL(url).hostname)) {
       const via = `https://wsrv.nl/?url=${encodeURIComponent(url.replace(/([?&])pb=\d+&?/, '$1').replace(/[?&]$/, '').replace(/^https?:\/\//, ''))}&output=jpg&w=1280&v=${Math.floor(Date.now() / 60_000)}`;   // the relay remembers a picture by its address, so a value that changes each minute gets the newest one
-      const relayed = await fetch(via, { signal: ctl.signal, headers: pictureHeaders(via) }).catch(() => null);
+      const relayed = await safeFetch(via, { signal: ctl.signal, headers: pictureHeaders(via) }).catch(() => null);
       if (relayed?.ok) res = relayed;
     }
     clearTimeout(timer);
     if (!res.ok) { noteBadPicture(url, `answered ${res.status}`); return remember(url, null, MISS_MS); }
-    return remember(url, await loadImage(Buffer.from(await res.arrayBuffer())), ttl);
+    return remember(url, await loadImage(await readBody(res, MAX_PICTURE)), ttl);
   } catch (err) { noteBadPicture(url, err?.message || 'failed'); return null; }                       // not cached: it may work next time
 }
 

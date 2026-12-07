@@ -11,11 +11,36 @@ const DELEGATES = [
   () => require('../src/setup').handleInteraction,        // /setup screens
   () => require('../src/commandPanels').handle,          // /giveaway, /birthday, /event, /poll and /suggestion panels
   () => require('../src/communityButtons').handleInteraction, // giveaway entry and suggestion votes
+  () => require('../src/tempVoiceRoom').handle,          // the card in a Join to create room
   () => require('../src/verification').handleInteraction, // verify button, human check, "Why?"
   () => require('../src/onboarding').handleInteraction,   // the Get started steps
   () => require('../commands/help').handleComponent,      // /help category menu
   () => require('../commands/privacy').handleComponent,   // /privacy delete buttons
 ];
+
+const BUTTON_LABELS = {
+  bot_join: 'Join', bot_leave: 'Leave', bot_move: 'Move',
+  bot_myinfo: 'My card', bot_lookup: 'User lookup',
+  bot_busy: 'Busy times', bot_recap: 'Weekly recap', bot_swrapped: 'Server Wrapped', bot_mywrapped: 'My Server Time Wrapped',
+  bot_leaderboard: 'Leaderboard', bot_info: 'Leaderboard',
+};
+
+/** Write one line to the server's command or button log, if the server has that log switched on. A log that cannot be written never fails the command. */
+async function writeUseLog(client, interaction, type, colour, title, extra = []) {
+  if (!interaction.guild) return;
+  try {
+    const channelId = require('../src/logs').dest(interaction.guild, type, { userId: interaction.user.id, member: interaction.member, user: interaction.user, channelId: interaction.channelId });
+    if (!channelId) return;
+    const channel = await client.channels.fetch(channelId).catch(() => null);
+    if (!channel?.isTextBased()) return;
+    await channel.send({ embeds: [new EmbedBuilder().setColor(colour)
+      .setAuthor({ name: interaction.user.tag, iconURL: interaction.user.displayAvatarURL({ dynamic: true }) }).setTitle(title)
+      .addFields(
+        { name: 'Used by', value: `${interaction.member || interaction.user} — ${interaction.user.tag}`, inline: true },
+        { name: 'Channel', value: interaction.channel ? `<#${interaction.channel.id}>` : '—', inline: true },
+        ...extra)] });
+  } catch { /* command log failure is non-critical */ }
+}
 
 async function handle(interaction, client) {
 
@@ -51,30 +76,8 @@ async function handle(interaction, client) {
         channel: interaction.channel?.name || '—',
       });
 
-      // Post to command log channel if configured
       // the bot owner's own /owner screens are never written to a server's log
-      const cmdLogId = interaction.guild && interaction.commandName !== 'owner' ? require('../src/logs').dest(interaction.guild, 'cmdSlash', { userId: interaction.user.id, member: interaction.member, user: interaction.user, channelId: interaction.channelId }) : null;
-      if (cmdLogId) {
-        try {
-          const cmdCh = await client.channels.fetch(cmdLogId).catch(() => null);
-          if (cmdCh?.isTextBased()) {
-            await cmdCh.send({
-              embeds: [
-                new EmbedBuilder()
-                  .setColor(0x5865F2)
-                  .setAuthor({ name: interaction.user.tag, iconURL: interaction.user.displayAvatarURL({ dynamic: true }) })
-                  .setTitle(`/${interaction.commandName}`)
-                  .addFields(
-                    { name: 'Used by', value: `${interaction.member || interaction.user} — ${interaction.user.tag}`, inline: true },
-                    { name: 'Channel', value: interaction.channel ? `<#${interaction.channel.id}>` : '—',            inline: true },
-                    ...(cmdArgs ? [{ name: 'Options', value: cmdArgs, inline: false }] : []),
-                  )
-                  ,
-              ],
-            });
-          }
-        } catch { /* command log failure is non-critical */ }
-      }
+      if (interaction.commandName !== 'owner') await writeUseLog(client, interaction, 'cmdSlash', 0x5865F2, `/${interaction.commandName}`, cmdArgs ? [{ name: 'Options', value: cmdArgs, inline: false }] : []);
 
       // If a command is slow to get going, tell Discord we are working before its 3 seconds run out; the reply then edits that
       const watchdog = setTimeout(() => { if (!interaction.deferred && !interaction.replied) interaction.deferReply({ flags: 64 }).catch(() => {}); }, Math.max(300, 2300 - (Date.now() - interaction.createdTimestamp)));
@@ -112,44 +115,12 @@ async function handle(interaction, client) {
 
     if (!interaction.isButton()) return;
 
+    // ── Patch notes: "Read the rest" and its pages (private to whoever pressed it) ──
+    if (interaction.customId.startsWith('patch:') && await require('../src/patchReader').handle(interaction)) return;
+
     // ── Log button use to console and command log channel ─────────────────────
-    { // log every button press
-      log('INFO', `Button: ${interaction.customId}`, {
-        user:  interaction.user.tag,
-        guild: interaction.guild?.name || 'DM',
-      });
-      if (interaction.guild) {
-        try {
-          const { EmbedBuilder: _EB2 } = require('discord.js');
-          const btnLogId = String(interaction.customId).startsWith('owner:') ? null : require('../src/logs').dest(interaction.guild, 'cmdButton', { userId: interaction.user.id, member: interaction.member, user: interaction.user, channelId: interaction.channelId });
-          if (btnLogId) {
-            const btnCh = await client.channels.fetch(btnLogId).catch(() => null);
-            if (btnCh?.isTextBased()) {
-              const BUTTON_LABELS = {
-                bot_join: 'Join', bot_leave: 'Leave', bot_move: 'Move',
-                bot_myinfo: 'My card', bot_lookup: 'User lookup',
-                bot_busy: 'Busy times', bot_recap: 'Weekly recap', bot_swrapped: 'Server Wrapped', bot_mywrapped: 'My Server Time Wrapped',
-                bot_leaderboard: 'Leaderboard', bot_info: 'Leaderboard',
-              };
-              const label = BUTTON_LABELS[interaction.customId] || interaction.customId;
-              await btnCh.send({
-                embeds: [
-                  new _EB2()
-                    .setColor(0x9C59D1)
-                    .setAuthor({ name: interaction.user.tag, iconURL: interaction.user.displayAvatarURL({ dynamic: true }) })
-                    .setTitle(`Button: ${label}`)
-                    .addFields(
-                      { name: 'Used by', value: `${interaction.member || interaction.user} — ${interaction.user.tag}`, inline: true },
-                      { name: 'Channel', value: interaction.channel ? `<#${interaction.channel.id}>` : '—',            inline: true },
-                    )
-                    ,
-                ],
-              });
-            }
-          }
-        } catch { /* non-critical */ }
-      }
-    }
+    log('INFO', `Button: ${interaction.customId}`, { user: interaction.user.tag, guild: interaction.guild?.name || 'DM' });
+    if (!String(interaction.customId).startsWith('owner:')) await writeUseLog(client, interaction, 'cmdButton', 0x9C59D1, `Button: ${BUTTON_LABELS[interaction.customId] || interaction.customId}`);
     // ── Voice panel buttons (join, move, leave, cards, busy times, recap, Wrapped) ──
     if (await require('../src/voicePanel').handle(interaction, client)) return;
 }
@@ -202,6 +173,11 @@ async function passesGlobalGates(interaction) {
   else if (interaction.isChatInputCommand?.() || interaction.isAutocomplete?.()) {
     const feature = features.forCommand(interaction.commandName);
     if (feature && !features.on(feature, gid)) reply = features.offReply(feature, gid, server);
+    // a command the server gave a cooldown (off unless staff set one in /setup)
+    if (!reply && gid && interaction.isChatInputCommand?.()) {
+      const wait = require('../src/cooldowns').check(gid, interaction.member, uid, interaction.commandName);
+      if (wait) reply = wording('system.cooldown', { command: `/${interaction.commandName}`, time: `<t:${Math.ceil((Date.now() + wait) / 1000)}:R>` });
+    }
   }
   if (!reply) return true;
 
@@ -215,6 +191,7 @@ async function passesGlobalGates(interaction) {
 module.exports = {
   name: Events.InteractionCreate,
   once: false,
+  _writeUseLog: writeUseLog,
 
   async execute(interaction, client) {
     if (!(await passesGlobalGates(interaction))) return;

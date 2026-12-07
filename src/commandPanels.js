@@ -75,7 +75,7 @@ const prizesText = (tiers) => tiers.map(t => t.winners > 1 ? `${t.prize} x${t.wi
 function optsFromDraft(d) {
   return {
     pingRoleIds: d.pingRoleIds, colour: d.colour, btnLabel: d.btnLabel, btnStyle: d.btnStyle, btnEmoji: d.btnEmoji, look: d.look, image: d.image, title: d.title, text: d.text,
-    serverDays: d.serverDays, messages: d.messages, denyRoleIds: d.denyRoleIds, bypassRoleIds: d.bypassRoleIds, bonusRoleIds: d.bonusRoleIds, bonusExtra: d.bonusExtra,
+    serverDays: d.serverDays, messages: d.messages, denyRoleIds: d.denyRoleIds, bypassRoleIds: d.bypassRoleIds, bonusRoleIds: d.bonusRoleIds, bonusBoosters: d.bonusBoosters, bonusExtra: d.bonusExtra,
     minEntrants: d.minEntrants, onShort: d.onShort, winRoleIds: d.winRoleIds, dm: d.dm, claimMin: d.claimMin,
   };
 }
@@ -97,7 +97,8 @@ const gw = {
     if (d.messages) lines.push(`Messages sent: ${d.messages}`);
     if (d.denyRoleIds?.length) lines.push(`Not open to: ${mentionList(d.denyRoleIds)}`);
     if (d.bypassRoleIds?.length) lines.push(`Skip the rules: ${mentionList(d.bypassRoleIds)}`);
-    if (d.bonusRoleIds?.length) lines.push(`Extra entries (${d.bonusExtra || 1}): ${mentionList(d.bonusRoleIds)}`);
+    if (d.bonusRoleIds?.length || d.bonusBoosters) lines.push(`Extra entries (${d.bonusExtra || 1}): ${[d.bonusBoosters ? 'server boosters' : null, d.bonusRoleIds?.length ? mentionList(d.bonusRoleIds) : null].filter(Boolean).join(' and ')}`);
+    else lines.push('Extra entries: off');
     if (d.prizesText) lines.push(`Prizes: ${clip(d.prizesText.split('\n').join(' · '), 150)}`);
     if (d.pingRoleIds?.length) lines.push(`Pings when it starts: ${mentionList(d.pingRoleIds)}`);
     const look = [d.look === 'B' ? 'Look B' : null, d.colour != null ? `colour ${hexText(d.colour)}` : null, d.btnLabel ? `button "${d.btnLabel}"` : null, d.btnStyle ? `${STYLE_NAMES[d.btnStyle]} button` : null, d.image ? 'banner' : null, d.title || d.text ? 'own wording' : null].filter(Boolean);
@@ -120,7 +121,7 @@ const gw = {
     if (page === 'rules') {
       return { embeds: [frame('Giveaways: who can enter', AMBER, withNote(note, 'Pick roles, or press Numbers for voice time, account age, time in the server and messages sent. A role that skips the rules still cannot enter if it is also in the "not open to" list. Message counts start from when the bot began counting.'), field)],
         components: [roleMenu('pnl:gw:role', 'Only people with this role can enter (optional)', d.roleId, guild, 1), roleMenu('pnl:gw:deny', 'Roles that can NOT enter (optional)', d.denyRoleIds, guild), roleMenu('pnl:gw:bypass', 'Roles that skip the rules (optional)', d.bypassRoleIds, guild), roleMenu('pnl:gw:bonus', 'Roles with extra entries (optional)', d.bonusRoleIds, guild),
-          row(button('pnl:gw:rules', 'Numbers…'), button('pnl:gw:bonusn', `Extra entries: ${d.bonusExtra || 1}`), back)] };
+          row(button('pnl:gw:rules', 'Numbers…'), button('pnl:gw:bonusb', d.bonusBoosters ? 'Boosters get extra entries: on' : 'Boosters get extra entries: off', d.bonusBoosters ? ButtonStyle.Success : ButtonStyle.Secondary), button('pnl:gw:bonusn', `Extra entries: ${d.bonusExtra || 1}`), back)] };
     }
     if (page === 'look') {
       const sample = { id: 0, guild_id: guild.id, status: 'running', prize: (d.prizesText || 'Your prize').split('\n')[0].replace(/\s*[x×]\s*\d+$/i, ''), winners: 1, ends_at: Date.now() + 86_400_000, host_id: i.user.id, req_role: d.roleId || null, req_voice_min: d.voiceMin || null, req_age_days: d.ageDays || null, opts: JSON.stringify(gws.cleanOpts({ ...optsFromDraft(d) })) };
@@ -158,6 +159,7 @@ const gw = {
     if (action === 'role') { d.roleId = i.values?.[0] || null; return again(); }
     if (action === 'deny') { d.denyRoleIds = picked(); return again(); }
     if (action === 'bypass') { d.bypassRoleIds = picked(); return again(); }
+    if (action === 'bonusb') { d.bonusBoosters = !d.bonusBoosters; if (d.bonusBoosters && !d.bonusExtra) d.bonusExtra = 1; return again(); }
     if (action === 'bonus') { d.bonusRoleIds = picked(); if (d.bonusRoleIds.length && !d.bonusExtra) d.bonusExtra = 1; return again(); }
     if (action === 'ping') { d.pingRoleIds = picked(); return again(); }
     if (action === 'winroles') {
@@ -507,6 +509,7 @@ async function handle(interaction) {
   const [, key, action, arg] = id.split(':'), F = FEATURES[key];
   if (!F) return false;
   if (!allowed(interaction, key)) { await interaction.reply({ content: denied(interaction, key), flags: eph }).catch(() => {}); return true; }
+  if (await require('./pickGuard').refuse(interaction)) return true;
   const d = draftOf(key, interaction);
   const done = await F.handle(interaction, action, arg, d);
   if (done === false && !interaction.replied && !interaction.deferred) await interaction.reply({ content: 'That button is no longer available. Use the command again.', flags: eph }).catch(() => {});

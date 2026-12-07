@@ -26,7 +26,8 @@ const all = (guildId) => database.selectAll('SELECT * FROM autoposts WHERE guild
 const get = (id) => database.selectOne('SELECT * FROM autoposts WHERE id = ?', [id]);
 
 async function create(p) {
-  if ((await all(p.guildId)).length >= MAX) throw new Error(`A server can have ${MAX} scheduled posts.`);
+  const cap = require('./limits').of(p.guildId, 'scheduledPosts');
+  if ((await all(p.guildId)).length >= cap) throw new Error(`A server can have ${cap} scheduled posts.`);
   if (!KINDS[p.kind]) throw new Error('Pick once, daily, weekly or monthly.');
   if (!String(p.content || '').trim() && !String(p.embedText || '').trim()) throw new Error('Write a message or an embed text.');
   const row = { guild_id: String(p.guildId), kind: p.kind, time_min: p.timeMin ?? 540, weekday: p.weekday ?? 1, monthday: p.monthday ?? 1, once_at: p.onceAt ?? null };

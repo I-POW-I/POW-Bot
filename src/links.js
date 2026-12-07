@@ -11,9 +11,10 @@ const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const LINKS = [['Support server', 'SUPPORT_URL'], ['Privacy policy', 'PRIVACY_URL'], ['Terms', 'TERMS_URL']];
 const valid = (u) => /^https:\/\/\S+$/i.test(String(u || '').trim());
 
-/** One row of link buttons, or an empty list when none are set. */
-function linkRows() {
-  const buttons = LINKS.filter(([, key]) => valid(process.env[key])).map(([label, key]) => new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(process.env[key].trim()));
+/** One row of link buttons, or an empty list when none are set. `invite` adds "Add to your server" first (needs CLIENT_ID). */
+function linkRows({ invite = false } = {}) {
+  const add = invite ? require('./invites').links() : null;
+  const buttons = [...(add ? [new ButtonBuilder().setLabel('Add to your server').setStyle(ButtonStyle.Link).setURL(add.standard)] : []), ...LINKS.filter(([, key]) => valid(process.env[key])).map(([label, key]) => new ButtonBuilder().setLabel(label).setStyle(ButtonStyle.Link).setURL(process.env[key].trim()))];
   return buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [];
 }
 

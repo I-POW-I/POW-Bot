@@ -14,11 +14,14 @@ const MOD = ['ban', 'kick', 'softban', 'timeout', 'untimeout', 'unban', 'warn', 
 /** lockable: false = a bot-wide switch only (it is not about one server's content). */
 const LIST = [
   { key: 'streamerAlerts',  label: 'Streamer alerts',        desc: 'Twitch, Kick and YouTube live posts',                  commands: ['streamers'] },
+  { key: 'feeds',           label: 'Feeds',                  desc: 'Reddit, RSS and YouTube posts in a channel',           commands: [] },
+  { key: 'serverTemplates', label: 'Server templates',       desc: 'Save a server\'s layout and add ready-made ones',       commands: [] },
   { key: 'gameAlerts',      label: 'Game alerts',            desc: 'Free games and patch notes',                           commands: ['game-updates', 'free-games'] },
   { key: 'autoMod',         label: 'AutoMod',                desc: 'The message filters',                                  commands: [] },
   { key: 'raidProtection',  label: 'Raid protection',        desc: 'Join floods, raid mode, account age gate',             commands: ['raidmode'] },
   { key: 'checkpoint',      label: 'Security Check Point',   desc: 'The trap channel',                                     commands: [] },
   { key: 'cardPanels',      label: 'Card panels',            desc: 'Pictures instead of embeds for the panel, cards and posts', commands: [], lockable: false },
+  { key: 'modernPanels',    label: 'New panel look',         desc: 'Discord\'s newer layout for the /setup and /owner screens', commands: [], lockable: false },
   { key: 'welcome',         label: 'Welcome and leave',      desc: 'Welcome and leave posts, welcome DMs, join roles',     commands: [] },
   { key: 'onboarding',      label: 'Onboarding',             desc: 'The Get started message: rules, roles, intro',        commands: [] },
   { key: 'verification',    label: 'Verification',           desc: 'Joining checks, the verified role, auto-kick',         commands: [] },
@@ -43,7 +46,7 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
 
@@ -73,11 +76,36 @@ function clearLocks(key) {
   globalConfig.update(s => { for (const id of Object.keys(s.serverLocks || {})) { s.serverLocks[id] = s.serverLocks[id].filter(k => k !== key); if (!s.serverLocks[id].length) delete s.serverLocks[id]; } });
 }
 
+// ── Beta ─────────────────────────────────────────────────────────────────────
+// A feature in beta works only for the servers listed for it. Everything else about it is unchanged: it still obeys the
+// global switch and the per-server lock. Taking it out of beta opens it to every server again.
+
+const inBeta = () => LIST.filter(f => globalConfig.isBeta(f.key)).map(f => f.key);
+const betaGuilds = (key) => Object.keys(globalConfig.get().beta?.[key]?.guilds || {});
+const isBetaFor = (key, guildId) => globalConfig.isBeta(key) && !!globalConfig.get().beta[key].guilds?.[String(guildId)];
+
+/** Put a feature in beta (its servers are kept if it was already) or take it out. Unknown names do nothing. */
+function setBeta(key, value) {
+  if (!BY_KEY.has(key)) return false;
+  globalConfig.update(s => {
+    s.beta = s.beta || {};
+    if (value) s.beta[key] = { guilds: { ...(s.beta[key]?.guilds || {}) } }; else delete s.beta[key];
+  });
+  return true;
+}
+/** Let one server use a feature that is in beta (or stop it). Only works while the feature is in beta. */
+function setBetaGuild(key, guildId, allowed) {
+  if (!globalConfig.isBeta(key)) return false;
+  globalConfig.update(s => { const g = s.beta[key].guilds = s.beta[key].guilds || {}; if (allowed) g[String(guildId)] = true; else delete g[String(guildId)]; });
+  return true;
+}
+
 /** The reply for a command that belongs to a switched-off feature: { embeds: [...] } */
 function offReply(key, guildId, guildName) {
   const { EmbedBuilder } = require('discord.js'), messages = require('./messages');
-  const v = messages.render('system.featureOff', guildId, { server: guildName || 'this server', feature: label(key) });
+  const betaHold = globalConfig.isBetaBlocked(guildId, key) && globalConfig.get().features[key] !== false && !globalConfig.isLocked(guildId, key);
+  const v = messages.render(betaHold ? 'system.featureBeta' : 'system.featureOff', guildId, { server: guildName || 'this server', feature: label(key) });
   return { embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] };
 }
 
-module.exports = { LIST, LOCKABLE, get, forCommand, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, offReply };
+module.exports = { LIST, LOCKABLE, get, forCommand, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, inBeta, betaGuilds, isBetaFor, setBeta, setBetaGuild, offReply };

@@ -71,7 +71,7 @@ async function exportServer(guild) {
   return Buffer.from(JSON.stringify(data, redact, 2));
 }
 
-// ── Owner tools: stat check, health, Game Updates Hub ─────────────────────────
+// ── Owner tools: stat check, health, update-source test, commands off, save now ─────────────────────────
 
 const days = (v) => `${v} ${v === 1 ? 'day' : 'days'}`;
 const dayName = (n) => new Date(n * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -80,22 +80,30 @@ function toolsView(note) {
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Owner tools').setDescription([note,
     '**Stat check**: look at how one member\'s voice days and streaks add up, to check a number.',
     '**Health**: how responsive the bot is, memory and the database.',
-    '**Test update sources**: reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.',].filter(Boolean).join('\n'))],
+    '**Test update sources**: reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.',
+    '**Erase a member**: removes what is stored about one person, in every server or one.',].filter(Boolean).join('\n'))],
   components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_src', 'Test update sources'), btn('owner:x_cmds', 'Switch commands off')),
-    row(btn('owner:x_save', 'Save data now'), btn('owner:to:grp_control', 'Back'))] };
+    row(btn('owner:x_save', 'Save data now'), btn('owner:mb_start', 'Erase a member…'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 /** Commands the owner can switch off for everyone (the owner and bot admins can still use them). /owner and /setup can never be switched off. */
 const KEEP_ON = ['owner', 'setup', 'help'];
+/** Every command that can be switched off, in one fixed order. A menu holds 25 choices at most, so the list is cut into parts of 25. */
+const commandNames = (client) => [...client.commands.keys()].filter(n => !KEEP_ON.includes(n)).sort();
+const commandPart = (names, part) => names.slice(part * 25, part * 25 + 25);
 function commandsView(client, note) {
   const off = globalConfig.get().disabledCommands || [];
-  const names = [...client.commands.keys()].filter(n => !KEEP_ON.includes(n)).sort().slice(0, 25);
+  const names = commandNames(client);
   const embed = new EmbedBuilder().setColor(off.length ? 0xFEE75C : BLUE).setTitle('Switch commands off').setDescription([note,
     'A command you switch off answers "switched off for now" for everyone except you and bot admins. Use it if something is misbehaving and you want it quiet while you fix it.',
     '', off.length ? `**Off now:** ${off.map(n => `\`/${n}\``).join(' ')}` : '**Off now:** nothing'].filter(Boolean).join('\n'));
-  const menu = new StringSelectMenuBuilder().setCustomId('owner:x_cmdset').setPlaceholder('Choose the commands to switch off…').setMinValues(0).setMaxValues(Math.max(1, names.length))
-    .addOptions(names.map(n => ({ label: `/${n}`, value: n, default: off.includes(n) })));
-  return { embeds: [embed], components: [row(menu), row(btn('owner:x_tools', 'Back'))] };
+  const menus = [];
+  for (let part = 0; part * 25 < names.length; part++) {
+    const list = commandPart(names, part);
+    menus.push(row(new StringSelectMenuBuilder().setCustomId(`owner:x_cmdset:${part}`).setPlaceholder(names.length > 25 ? `Commands ${list[0]} to ${list[list.length - 1]}…` : 'Choose the commands to switch off…').setMinValues(0).setMaxValues(list.length)
+      .addOptions(list.map(n => ({ label: `/${n}`, value: n, default: off.includes(n) })))));
+  }
+  return { embeds: [embed], components: [...menus, row(btn('owner:x_tools', 'Back'))] };
 }
 
 const statModal = (guildId) => new ModalBuilder().setCustomId('owner:x_statgo').setTitle('Stat check').addComponents(
@@ -248,7 +256,9 @@ async function handle(interaction, client) {
     }
     case 'x_cmds': await interaction.update(commandsView(client || interaction.client)); return true;
     case 'x_cmdset': {
-      const c = client || interaction.client, chosen = interaction.values.filter(v => c.commands.has(v) && !KEEP_ON.includes(v));
+      // each menu holds one part of the list, so only that part is replaced and the commands in the other parts stay as they were
+      const c = client || interaction.client, mine = commandPart(commandNames(c), Number(gid) || 0);
+      const chosen = [...(globalConfig.get().disabledCommands || []).filter(n => !mine.includes(n) && c.commands.has(n) && !KEEP_ON.includes(n)), ...interaction.values.filter(v => mine.includes(v))];
       globalConfig.update(s => { s.disabledCommands = chosen; });
       audit({ action: 'Owner: commands switched off', actor: by, details: chosen.join(', ') || 'none' });
       await interaction.update(commandsView(c, chosen.length ? 'Saved.' : 'Everything is switched on again.')); return true;

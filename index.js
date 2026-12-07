@@ -26,6 +26,7 @@ const toError = (e) => {
 
 // every embed the bot sends is drawn as a card (src/ui)
 require('./src/ui/patch').install();
+require('./src/ui/modern').install();
 
 alerts.init(client);
 loadCommands(client);

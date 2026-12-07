@@ -20,7 +20,7 @@ const { log } = require('./logger');
 const store = require('./connectionStore');
 const { attachDisconnectHandler } = require('./heartbeat');
 const { attachSilencePlayer, stopSilencePlayer } = require('./audioPlayer');
-const { setLastChannel, clearLastChannel, setStats, getBotControlRoleId } = require('./guildConfig');
+const { setLastChannel, clearLastChannel, setStats } = require('./guildConfig');
 const wrapped = require('./wrapped');
 
 const HEALTHY = [VoiceConnectionStatus.Ready, VoiceConnectionStatus.Signalling, VoiceConnectionStatus.Connecting];

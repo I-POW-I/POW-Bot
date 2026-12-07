@@ -47,6 +47,7 @@ const FEATURES = {
   streamerAlerts: 'Streamer alerts (Twitch / Kick / YouTube)', gameAlerts: 'Game alerts (free games and patch notes)',
   raidProtection: 'Raid protection (join floods, raid mode, account age gate)', autoMod: 'AutoMod (message filters)', checkpoint: 'Security Check Point (trap channel)',
   cardPanels: 'Card panels (the panel, member cards, Wrapped, leaderboard and alert posts drawn as pictures instead of embeds)',
+  modernPanels: 'New panel look (the /setup and /owner screens in Discord\'s newer layout instead of embeds; screens already open keep their look)',
 };
 
 const SECTIONS = [
@@ -62,10 +63,12 @@ const SECTIONS = [
   { key: 'status',    group: 'bot',     emoji: '💬', label: 'Bot status',               desc: 'The rotating status line under the bot\'s name', ownerOnly: true },
   { key: 'messages',  group: 'bot',     emoji: '✉️', label: 'Messages',                 desc: 'The wording of what the bot says: presets, your own text, locks', ownerOnly: true },
   { key: 'announce',  group: 'bot',     emoji: '📣', label: 'Announcements',            desc: 'Send a message to servers you choose', ownerOnly: true },
+  { key: 'feeds',     group: 'bot',     emoji: '📰', label: 'Feeds',                    desc: 'How feeds are doing, a switch for each source, and a check', ownerOnly: true },
+  { key: 'templates', group: 'bot',     emoji: '🗂️', label: 'Templates',                desc: 'Review server templates that servers want to share', ownerOnly: true },
   { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
   { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
   { key: 'tasks',     group: 'control', emoji: '⏰', label: 'Scheduled tasks',          desc: 'Backups, checks and restarts at times you choose', ownerOnly: true },
-  { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health and the Game Updates Hub', ownerOnly: true },
+  { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health, the update-source test, switching commands off and saving data', ownerOnly: true },
   { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
   { key: 'access',    group: 'control', emoji: '🔑', label: 'Access',                   desc: 'What bot admins can and cannot do', ownerOnly: true },
 ];
@@ -189,7 +192,7 @@ async function serverEmbed(guild) {
       { name: 'Voice activity', value: `${n(voice.n)} sessions · ${formatMs(voice.ms || 0)}`, inline: true },
       { name: 'Bot permissions', value: lacking.length ? `Missing: ${lacking.join(', ')}` : 'All present', inline: false },
     );
-  if (blocked) embed.setDescription(`**Blocked**: ${globalConfig.get().blacklist.guilds[guild.id].reason || 'no reason given'}`);
+  if (blocked) embed.setDescription(`**Blocked**: ${globalConfig.get().blacklist.guilds[guild.id].reason || 'no reason given'}${untilText(globalConfig.get().blacklist.guilds[guild.id])}`);
   return embed;
 }
 
@@ -197,21 +200,33 @@ async function viewServer(guild, page, userId) {
   const buttons = [];
   if (access.can(userId, 'server_actions')) buttons.push(btn(`owner:srv_act:leave:${guild.id}`, 'Leave server', ButtonStyle.Secondary), btn(`owner:srv_act:ban:${guild.id}`, 'Block and leave', ButtonStyle.Danger));
   if (access.can(userId, 'server_actions')) buttons.push(btn(`owner:x_srv:${guild.id}`, 'Server tools', ButtonStyle.Primary));
+  if (access.can(userId, 'limits')) buttons.push(btn(`owner:lm_srv:${guild.id}`, 'Limits'));
   buttons.push(btn(`owner:srv_pg:${page}`, 'Back to servers'));
-  return { embeds: [await serverEmbed(guild)], components: [row(...buttons)] };
+  const second = access.can(userId, 'server_settings') ? [row(btn(`owner:ss_open:${guild.id}`, 'Settings', ButtonStyle.Primary))] : [];
+  return { embeds: [await serverEmbed(guild)], components: [row(...buttons), ...second] };
 }
 
 function confirmServerAction(interaction, kind, guildId) {
   const guild = interaction.client.guilds.cache.get(guildId);
   if (!guild) return say(interaction, 'I\'m not in that server any more.');
-  const nonce = remember({ kind, cap: 'server_actions', userId: interaction.user.id, guildId: guild.id, reason: null });
-  return interaction.reply({
+  const nonce = remember({ kind, cap: 'server_actions', userId: interaction.user.id, guildId: guild.id, reason: null, lengthMs: 0 });
+  return interaction.reply({ ...serverConfirmView(guild, kind, nonce), flags: ephemeral });
+}
+
+/** The block / leave confirmation. A block can be for a set time: the choice is kept with the pending confirmation. */
+function serverConfirmView(guild, kind, nonce) {
+  const p = pending.get(nonce), ms = p?.lengthMs || 0;
+  const components = [confirmRow(nonce, kind === 'ban' ? 'Block and leave' : 'Leave server')];
+  if (kind === 'ban') components.unshift(row(new StringSelectMenuBuilder().setCustomId(`owner:srv_len:${nonce}`).setPlaceholder('For how long?')
+    .addOptions(LENGTH_CHOICES.map(([v, l]) => ({ label: l, value: v, default: String(ms) === v })))));
+  return {
     embeds: [new EmbedBuilder().setColor(RED).setTitle(kind === 'ban' ? `Block ${guild.name}?` : `Leave ${guild.name}?`)
-      .setDescription(kind === 'ban' ? 'The bot leaves immediately and will leave again if it is ever re-added. Unblock it from Blocked users and servers.' : 'The bot leaves this server. It can be re-added later.')
+      .setDescription(kind === 'ban'
+        ? `The bot leaves immediately and will leave again if it is ever re-added${ms ? ` in the next ${duration(ms)}` : ''}. ${ms ? 'After that it can be added again.' : 'Unblock it from Blocked users and servers.'}`
+        : 'The bot leaves this server. It can be re-added later.')
       .addFields({ name: 'Members', value: n(guild.memberCount), inline: true }, { name: 'ID', value: `\`${guild.id}\``, inline: true })],
-    components: [confirmRow(nonce, kind === 'ban' ? 'Block and leave' : 'Leave server')],
-    flags: ephemeral,
-  });
+    components,
+  };
 }
 
 // ── Alerts ────────────────────────────────────────────────────────────────────
@@ -544,7 +559,9 @@ const statusTextModal = (customId, title, value = '') => new ModalBuilder().setC
 function backupLine(b) {
   if (!b?.lastAt && !b?.error) return 'weekly, none sent yet';
   const sent = b.lastAt ? `last sent ${ts(b.lastAt)} (${(b.size / 1048576).toFixed(1)} MB, ${b.scope})` : 'none sent yet';
-  return `weekly, ${sent}${b.error ? `\nThe last attempt failed: ${b.error}` : ''}`;
+  const cut = b.leftOut?.length ? `\nLeft out to fit Discord's size limit: ${b.leftOut.join(', ')}.` : '';
+  const near = b.full >= 60 ? `\nIt is ${b.full}% of Discord's upload limit and will stop fitting as the bot grows.` : '';
+  return `weekly, ${sent}${cut}${near}${b.error ? `\nThe last attempt failed: ${b.error}` : ''}`;
 }
 
 function viewControl(note) {
@@ -559,7 +576,7 @@ function viewControl(note) {
     row(btn('owner:mt_toggle', m.enabled ? 'Turn maintenance OFF' : 'Turn maintenance ON', m.enabled ? ButtonStyle.Success : ButtonStyle.Danger),
       btn('owner:ft:streamerAlerts', `Streamer alerts: ${f.streamerAlerts !== false ? 'ON' : 'OFF'}`, f.streamerAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
       btn('owner:ft:gameAlerts', `Game alerts: ${f.gameAlerts !== false ? 'ON' : 'OFF'}`, f.gameAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary)),
-    row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Card panels' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
+    row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels', 'modernPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Card panels', modernPanels: 'New look' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
     row(btn('owner:op_cmds', 'Re-register commands'), btn('owner:op_backup', 'Back up now'), back(groupOf('control'))),
   ] };
 }
@@ -569,17 +586,18 @@ const maintenanceModal = () => new ModalBuilder().setCustomId('owner:mt_modal').
 
 // ── Blocked users and servers ─────────────────────────────────────────────────
 
+const untilText = (v) => (v.until ? `, ends ${ts(v.until)}` : '');
 function viewBlocks(note) {
-  const b = globalConfig.get().blacklist;
-  const u = Object.entries(b.users).map(([id, v]) => `<@${id}> \`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)})`);
-  const g = Object.entries(b.guilds).map(([id, v]) => `\`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)})`);
+  const b = globalConfig.activeBlocks();
+  const u = Object.entries(b.users).map(([id, v]) => `<@${id}> \`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)}${untilText(v)})`);
+  const g = Object.entries(b.guilds).map(([id, v]) => `\`${id}\`: ${v.reason || 'no reason'} (${ts(v.at)}${untilText(v)})`);
   const embed = new EmbedBuilder().setColor(RED).setTitle('Blocked users and servers').setDescription(note || null)
     .addFields({ name: `Users (${u.length})`, value: u.join('\n').slice(0, 1000) || 'none' }, { name: `Servers (${g.length})`, value: g.join('\n').slice(0, 1000) || 'none' });
   return { embeds: [embed], components: [row(btn('owner:blk_add', 'Block a user', ButtonStyle.Danger), btn('owner:blk_rmview', 'Unblock…', ButtonStyle.Secondary, !u.length && !g.length), btn('owner:to:approval', 'Server approval…'), back(groupOf('blocks')))] };
 }
 
 function viewUnblock() {
-  const b = globalConfig.get().blacklist;
+  const b = globalConfig.activeBlocks();
   const options = [
     ...Object.entries(b.users).map(([id, v]) => ({ label: `User ${id}`.slice(0, 100), value: `u:${id}`, description: (v.reason || 'no reason').slice(0, 100) })),
     ...Object.entries(b.guilds).map(([id, v]) => ({ label: `Server ${id}`.slice(0, 100), value: `g:${id}`, description: (v.reason || 'no reason').slice(0, 100) })),
@@ -592,14 +610,27 @@ function viewUnblock() {
 
 const blockModal = () => new ModalBuilder().setCustomId('owner:blk_modal').setTitle('Block a user').addComponents(
   row(new TextInputBuilder().setCustomId('id').setLabel('User ID').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(25).setPlaceholder('123456789012345678')),
+  row(new TextInputBuilder().setCustomId('length').setLabel('For how long? Empty = until you unblock').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(20).setPlaceholder('7d, 12h, 2 weeks')),
   row(new TextInputBuilder().setCustomId('reason').setLabel('Reason (optional)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(200)));
+
+/** A block length typed by the owner: "7d", "12h", "2 weeks". Empty means until unblocked. */
+const MAX_BLOCK_MS = 365 * 86_400_000;
+function blockLength(text) {
+  const t = String(text || '').trim();
+  if (!t) return { ok: true, ms: null };
+  const ms = require('./moderation').parseDuration(t);
+  if (!ms) return { ok: false, error: 'I could not read that length. Try 12h, 7d or 2 weeks.' };
+  if (ms < 60_000 || ms > MAX_BLOCK_MS) return { ok: false, error: 'A temporary block lasts from 1 minute to 365 days.' };
+  return { ok: true, ms };
+}
+const LENGTH_CHOICES = [['0', 'Until I unblock it'], ['3600000', '1 hour'], ['86400000', '1 day'], ['604800000', '7 days'], ['2592000000', '30 days']];
 
 // ── Recent changes ────────────────────────────────────────────────────────────
 
 function viewAudit() {
   const rows = globalConfig.get().audit.slice(-15).reverse();
   const lines = rows.map(r => `${ts(r.at)} **${r.action}**${r.actor ? ` · ${r.actor}` : ''}${r.guild ? ` · ${r.guild}` : ''}${r.details ? `\n└ ${r.details}` : ''}`);
-  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Recent changes').setDescription(lines.join('\n').slice(0, 3900) || 'Nothing recorded yet.')], components: [row(back(groupOf('audit')))] };
+  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Recent changes').setDescription(lines.join('\n').slice(0, 3900) || 'Nothing recorded yet.')], components: [row(btn('owner:au_export', 'Export all as a file (CSV)'), back(groupOf('audit')))] };
 }
 
 // ── Operations ────────────────────────────────────────────────────────────────
@@ -676,6 +707,8 @@ async function openSection(interaction, client, key) {
     case 'tasks':    return show(interaction, require('./ownerTasks').viewList());
     case 'logs':     return show(interaction, require('./ownerLogs').view());
     case 'messages': return show(interaction, require('./ownerMessages').viewList());
+    case 'templates': return show(interaction, await require('./ownerTemplates').viewList());
+    case 'feeds':    return show(interaction, await require('./ownerFeeds').view(client));
     default:         return show(interaction, viewHome(client, uid));
   }
 }
@@ -712,8 +745,14 @@ async function handleComponent(interaction, client) {
   if (action.startsWith('sp_')) return require('./ownerSupport').handle(interaction, client);
   if (action.startsWith('fx_') || action.startsWith('ap_')) return require('./ownerFeatures').handle(interaction, client);
   if (action.startsWith('tk_')) return require('./ownerTasks').handle(interaction, client);
+  if (action.startsWith('lm_')) return require('./ownerLimits').handle(interaction, client);
   if (action.startsWith('lg_')) return require('./ownerLogs').handle(interaction);
   if (action.startsWith('msg_')) return require('./ownerMessages').handle(interaction, client);
+  if (action.startsWith('tp_')) return require('./ownerTemplates').handle(interaction);
+  if (action.startsWith('fd_')) return require('./ownerFeeds').handle(interaction, client);
+  if (action.startsWith('ss_')) return require('./ownerSettings').handle(interaction, client);
+  if (action.startsWith('mb_')) return require('./ownerMember').handle(interaction, client);
+  if (action.startsWith('au_')) return require('./ownerAudit').handle(interaction);
 
   // ── Modals ──
   if (interaction.isModalSubmit()) {
@@ -728,9 +767,12 @@ async function handleComponent(interaction, client) {
       const target = interaction.fields.getTextInputValue('id').trim(), reason = interaction.fields.getTextInputValue('reason').trim() || null;
       if (!/^\d{15,25}$/.test(target)) { await show(interaction, viewBlocks('That is not a valid user ID.')); return true; }
       if (isBotAdmin(target)) { await show(interaction, viewBlocks('You can\'t block an owner or bot admin.')); return true; }
-      globalConfig.update(s => { s.blacklist.users[target] = { reason, at: Date.now(), by: interaction.user.tag }; });
-      audit({ action: 'User blocked', actor: interaction.user, details: `${target}${reason ? ` — ${reason}` : ''}` });
-      await show(interaction, viewBlocks(`<@${target}> can no longer use the bot.`));
+      const length = blockLength(interaction.fields.getTextInputValue('length'));
+      if (!length.ok) { await show(interaction, viewBlocks(length.error)); return true; }
+      const until = length.ms ? Date.now() + length.ms : null;
+      globalConfig.update(s => { s.blacklist.users[target] = { reason, at: Date.now(), by: interaction.user.tag, ...(until ? { until } : {}) }; });
+      audit({ action: until ? 'User blocked for a time' : 'User blocked', actor: interaction.user, details: `${target}${until ? `, until ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}${reason ? ` — ${reason}` : ''}` });
+      await show(interaction, viewBlocks(`<@${target}> can no longer use the bot${until ? `, until ${ts(until, 'f')}` : ''}.`));
       return true;
     }
     if (action === 'st_addmodal') {
@@ -761,6 +803,15 @@ async function handleComponent(interaction, client) {
       if (!guild) { await show(interaction, viewServers(client, Number(parts[2]) || 0, 'I\'m not in that server any more.')); return true; }
       await interaction.deferUpdate();
       await show(interaction, await viewServer(guild, Number(parts[2]) || 0, uid));
+      return true;
+    }
+    if (action === 'srv_len') {
+      const p = pending.get(parts[2]);
+      if (!p || p.expires < Date.now() || p.userId !== uid || p.kind !== 'ban' || !LENGTH_CHOICES.some(([x]) => x === v)) { await interaction.update({ content: 'That confirmation expired. Run it again.', embeds: [], components: [] }); return true; }
+      p.lengthMs = Number(v);
+      const guild = client.guilds.cache.get(p.guildId);
+      if (!guild) { await interaction.update({ content: 'I\'m not in that server any more.', embeds: [], components: [] }); return true; }
+      await interaction.update(serverConfirmView(guild, 'ban', parts[2]));
       return true;
     }
     if (action === 'blk_rm') {
@@ -819,7 +870,7 @@ async function handleComponent(interaction, client) {
       await interaction.deferUpdate();
       const res = await require('./backup').run(client);
       audit({ action: 'Backup requested', actor: interaction.user, details: res.ok ? 'sent' : res.error });
-      await show(interaction, viewControl(res.ok ? 'The backup was sent to your DMs.' : `The backup failed: ${res.error}`));
+      await show(interaction, viewControl(res.ok ? `The backup was sent to your DMs.${res.leftOut?.length ? ` To fit Discord's size limit it leaves out: ${res.leftOut.join(', ')}.` : ''}` : `The backup failed: ${res.error}`));
       return true;
     }
     case 'mt_toggle': {
@@ -884,8 +935,9 @@ async function confirmed(interaction, client, nonce) {
 
   if (p.kind === 'leave' || p.kind === 'ban') {
     const guild = client.guilds.cache.get(p.guildId);
-    if (p.kind === 'ban') globalConfig.update(s => { s.blacklist.guilds[p.guildId] = { reason: p.reason, at: Date.now(), by: interaction.user.tag }; });
-    audit({ action: p.kind === 'ban' ? 'Server blocked' : 'Left a server', actor: interaction.user, guild, details: `${p.guildId}${p.reason ? ` — ${p.reason}` : ''}` });
+    const until = p.kind === 'ban' && p.lengthMs ? Date.now() + p.lengthMs : null;
+    if (p.kind === 'ban') globalConfig.update(s => { s.blacklist.guilds[p.guildId] = { reason: p.reason, at: Date.now(), by: interaction.user.tag, ...(until ? { until } : {}) }; });
+    audit({ action: p.kind === 'ban' ? (until ? 'Server blocked for a time' : 'Server blocked') : 'Left a server', actor: interaction.user, guild, details: `${p.guildId}${until ? `, until ${new Date(until).toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}${p.reason ? ` — ${p.reason}` : ''}` });
     let note = '';
     try { await guild?.leave(); } catch (err) { note = ` (could not leave: ${err.message})`; }
     await interaction.update({ content: `${p.kind === 'ban' ? 'Blocked and left' : 'Left'} **${guild?.name || p.guildId}**.${note}`, embeds: [], components: [] });
@@ -907,4 +959,4 @@ async function confirmed(interaction, client, nonce) {
   return false;
 }
 
-module.exports = { open, handleComponent, SECTIONS, GROUPS, _pending: pending, _views: { viewGroup, viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };
+module.exports = { open, handleComponent, SECTIONS, GROUPS, _pending: pending, _views: { viewServer, viewGroup, viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };

@@ -32,6 +32,9 @@ const VARS = {
   by:       { label: 'Who did it',                         sample: 'Alex' },
   date:     { label: 'A date, like 14 March',              sample: '14 March' },
   user:     { label: 'The member\'s name',                 sample: 'Sam' },
+  label:    { label: 'The feed\'s name, like r/pcgaming',    sample: 'r/pcgaming' },
+  title:    { label: 'The title of the post or video',      sample: 'Patch 1.4 is out' },
+  url:      { label: 'The link',                            sample: 'https://example.com/post' },
   channel:  { label: 'The channel',                        sample: '#general' },
   state:    { label: 'locked or unlocked',                 sample: 'locked' },
   error:    { label: 'What Discord said went wrong',       sample: 'Missing Permissions' },
@@ -105,11 +108,27 @@ const REGISTRY = [
     ],
   },
   {
+    key: 'system.featureBeta', serverEditable: false, area: 'Switched off and blocked', label: 'A feature is in beta', desc: 'Shown when someone uses a feature that is in beta and has not been opened to this server yet.',
+    vars: ['server', 'feature'], colour: 0xFAA61A,
+    presets: [
+      { id: 'standard', label: 'Standard', title: '{feature} is in beta', body: '{feature} is being tested and is not open to {server} yet. It will be available to every server once testing is done.' },
+      { id: 'short',    label: 'Short',    title: 'Coming soon',          body: '{feature} is in beta and not open to {server} yet.' },
+    ],
+  },
+  {
     key: 'system.commandOff', serverEditable: false, area: 'Switched off and blocked', label: 'A command is switched off', desc: 'Shown when someone uses a command the bot owner has switched off.',
     vars: ['server', 'command'], colour: 0xED4245,
     presets: [
       { id: 'standard', label: 'Standard', title: '{command} is switched off', body: 'That command is switched off for now. Please try again later.' },
       { id: 'short',    label: 'Short',    title: 'Not available',            body: '{command} is off right now.' },
+    ],
+  },
+  {
+    key: 'system.cooldown', serverEditable: false, area: 'Switched off and blocked', label: 'A command is on cooldown', desc: 'Shown when someone uses a command again before the server\'s cooldown for it is over.',
+    vars: ['server', 'command', 'time'], colour: 0xFAA61A,
+    presets: [
+      { id: 'standard', label: 'Standard', title: 'Slow down a little', body: 'You can use {command} again {time}.' },
+      { id: 'short',    label: 'Short',    title: 'Cooldown',           body: '{command} again {time}.' },
     ],
   },
   {
@@ -240,7 +259,7 @@ const REGISTRY = [
   },
   {
     key: 'checkpoint.warning', area: 'Security Check Point', label: 'The warning in the trap channel', desc: 'The message pinned in the do-not-post channel.',
-    vars: ['server', 'action'], colour: 0xED4245,
+    vars: ['server', 'action'], colour: 0xED4245, serverColour: true,   // servers may also pick the colour (red unless they do)
     presets: [
       { id: 'standard', label: 'Standard', title: '⛔ Do not post in this channel', body: 'This channel is a trap for spam bots and hacked accounts.\nAnyone who sends a message here is **{action}** automatically.\n\nNothing happens in this channel, so there is no reason to type in it. If you can read this, you are fine: just do not post.' },
       { id: 'short',    label: 'Short',    title: 'Do not post here',          body: 'Posting in this channel gets you **{action}**. It is here to catch spam bots and hacked accounts.\n\nIf you can read this, you are fine. Just do not post.' },
@@ -339,10 +358,20 @@ const overrides = (guildId) => getGuildConfig(guildId).messageOverrides || {};
 const serverText = (guildId, key) => guildId && setting(key).serversMayChange ? overrides(guildId)[key] || null : null;
 /** How many servers have their own wording for a message (kept even while it is locked, but not shown). */
 const serversWithOwn = (key) => { try { return listGuildIds().filter(id => overrides(id)[key]).length; } catch { return 0; } };
-function setServerText(guildId, key, title, body) {
+/**
+ * Set a server's own wording. `colour` (a number like 0xED4245) only applies to messages that allow one (serverColour):
+ * leave it out to keep the colour the server already chose, pass null to go back to the message's own colour.
+ * Passing null for both title and body clears everything the server changed.
+ */
+function setServerText(guildId, key, title, body, colour) {
   if (!get(key) || !setting(key).serversMayChange) return { ok: false, error: 'The bot owner has locked this message.' };
   const o = { ...overrides(guildId) };
-  if (title == null && body == null) delete o[key]; else o[key] = { title: clip(title, TITLE_MAX).trim(), body: clip(body, BODY_MAX).trim() };
+  if (title == null && body == null) delete o[key];
+  else {
+    o[key] = { title: clip(title, TITLE_MAX).trim(), body: clip(body, BODY_MAX).trim() };
+    const keep = colour === undefined ? o[key].colour ?? overrides(guildId)[key]?.colour : colour;
+    if (get(key).serverColour && Number.isInteger(keep) && keep >= 0 && keep <= 0xFFFFFF) o[key].colour = keep;
+  }
   setGuildConfig(guildId, { messageOverrides: o });
   return { ok: true };
 }
@@ -366,7 +395,8 @@ function render(key, guildId, vars = {}) {
   const std = preset(m, m.presets[0].id);
   const pick = serverText(guildId, key) || ownerText(key);
   const title = fill(pick.title, vars).trim() || fill(std.title, vars), description = fill(pick.body, vars).trim() || fill(std.body, vars);
-  return { title: clip(title, TITLE_MAX), description: clip(description, 4000), colour: m.colour };
+  const own = serverText(guildId, key)?.colour;
+  return { title: clip(title, TITLE_MAX), description: clip(description, 4000), colour: m.serverColour && Number.isInteger(own) ? own : m.colour };
 }
 /** An embed built from a message: the title, the text and the colour the owner or server chose. */
 const embedOf = (key, guildId, vars = {}) => { const v = render(key, guildId, vars), { EmbedBuilder } = require('discord.js'); return new EmbedBuilder().setColor(v.colour ?? 0x5865F2).setTitle(v.title).setDescription(v.description); };

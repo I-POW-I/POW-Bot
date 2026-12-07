@@ -26,6 +26,7 @@ function viewDisplay(guild, user, note) {
   const cardLook = style.styleFor(guild.id, 'commands', true) === 'embed' ? 'Embed' : 'Image';
   const lines = [note,
     'Choose how the bot\'s messages look in this server.\n**Card style** covers the messages made to be looked at and shared: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer and free game posts. They are dark picture cards (**Image**) or standard Discord boxes (**Embed**). Embeds send faster, and their text can be copied and read aloud by a screen reader. Game update (patch note) posts are always embeds, so the text is easy to read and copy.\nEverything else (verification, reaction roles, help, setup, confirmations, polls, announcements, log entries and error replies) is a classic embed unless you change it below.',
+    'The **Setup** choice also covers these setup screens: they use Discord\'s newer layout unless it is set to Classic embeds. Screens that are already open keep the look they started with.',
     globalOff() ? 'The bot owner has switched cards off for every server, so everything is shown as classic embeds right now.' : null,
     forced ? `The bot owner has set this server to **${LABEL[forced]}**, which overrides the choices below.` : null,
   ].filter(Boolean).join('\n\n');

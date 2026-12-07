@@ -1,7 +1,7 @@
 
 # POW-Bot privacy policy
 
-Last updated: 2 December 2026
+Last updated: 7 December 2026
 
 This explains what POW-Bot stores, why, for how long, and how to have it removed. It is written to be read, so it is short.
 
@@ -16,13 +16,18 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Recent messages**: text, attachment names, author ID and tag | Only in servers that switched on the deleted and edited message logs. Lets the log show what was removed | 7 days |
 | **Message and reaction counts**: your user ID, the server, the channel, the day and hour, and how many messages and reactions you sent. Never the text, the content or what you reacted to. Bots are not counted | Only in servers whose staff switched on counting in `/setup` > Wrapped. Used for My Server Time Wrapped and Server Wrapped | Until the bot is removed from the server, or staff erase them. A server's yearly reset removes the previous year |
 | **Moderation cases**: the member's user ID and tag, the moderator, the action, the reason and the time | The server's moderation record (`/case`, `/history`) | Until the bot is removed from the server. They are the server's records, so `/privacy` does not remove them. Ask the server's staff |
-| **Watched streamers, games and feeds** | Alerts | Until the server removes them or the bot leaves |
+| **Watched streamers and games** | Alerts | Until the server removes them or the bot leaves |
+| **Feeds a server follows**: the subreddit, feed address or YouTube channel, the channel it posts to, an optional role, the words to include or leave out, and the ids of the last posts seen so none is posted twice. The user ID of the staff member who added it | Posting new items to the channel | Until the server removes the feed or the bot leaves. `/privacy` removes your user ID from the feeds you added, and the feeds stay. Nothing about members is read from a feed |
+| **Saved server templates**: names of roles, categories and channels, their permissions and order, and any bot settings the server chose to include. The server's name. No messages, no member details, no permission settings for individual members | Setting up another server from a saved layout | Until the server deletes the template or the bot leaves. A template shared with a code or in the library is also seen by the bot's operator, who reviews it, and by any server that uses the code or finds it in the library |
+| **Long game patch notes**: the public text of an update the bot posted, split into pages. No personal details | So the "Read the rest" button can show the part that did not fit in the channel | 30 days |
 | **Birthdays**: your user ID, the day and month, the year only if you gave it, and a time zone if you set one | Posting on your birthday and giving the birthday role, in servers that switched Birthdays on | Until you remove it, you use `/privacy`, or the bot is removed from the server |
 | **Giveaway entries**: your user ID and the giveaway you entered | Picking winners | Until you use `/privacy`, or the bot is removed from the server |
 | **Giveaway winners**: your user ID with the giveaway you won, and whether you pressed Claim | Showing winners, claiming prizes and picking a new winner if a prize is not claimed | Until the giveaway is deleted, or the bot is removed from the server |
 | **Suggestions and votes**: the suggestion text, who wrote it, its status and reason, and who voted | The server's suggestion channel | Until you use `/privacy`, or the bot is removed from the server |
 | **Finished onboarding**: a line in your join and leave history saying you finished it. What you write as an intro is posted in the channel and is not stored by the bot | So a member is not asked twice | 90 days |
 | **Saved copies of the server (snapshots)**: the names, order and permissions of roles and channels. No messages and no member details | Putting the server back after a mistake or an attack | The newest few, until the bot is removed from the server |
+
+Servers are asked before a template is shared. A shared template shows the name the server chose (the server's name, a name of its own, or none). Taking it down, or removing it, stops its code working straight away. Servers that already added it keep the roles and channels they created, as those belong to them.
 
 Server staff can also see what the verification feature shows about an account: its age, avatar and public badges. Nothing else is collected for that.
 
@@ -36,7 +41,7 @@ Email addresses, IP addresses, locations, direct messages, voice audio, or messa
 
 ## Backups
 
-The bot's operator receives a weekly backup of the bot's data folder and code. It contains the information in the table above and is sent only to the operator's private Discord messages. Backups never include passwords or tokens.
+The bot's operator receives a weekly backup of the bot's data folder and code. It contains the information in the table above and is sent only to the operator's private Discord messages. Backups never include passwords or tokens. The operator can restore a whole backup, or just one server from it.
 
 ## Who can see it
 
@@ -48,7 +53,7 @@ Data is not sold, shared for advertising, or used to train models.
 
 ## Your choices
 
-- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, join and leave history, stored messages, message and reaction counts, birthday, giveaway entries, and the suggestions and votes you made, in every server. Your voice time on leaderboards starts again from zero.
+- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, join and leave history, stored messages, message and reaction counts, birthday, giveaway entries, and the suggestions and votes you made, and your user ID from any feed you added, in every server. Your voice time on leaderboards starts again from zero. If you cannot use `/privacy`, the bot's operator can do the same erase for you on request, in every server or in one. Moderation cases are not removed by either, because they belong to each server.
 - **Server removal**: when the bot is removed from a server, everything stored for that server is deleted straight away.
 - **Anything else**: ask in the support server or contact [CONTACT: your email or support server link].
 

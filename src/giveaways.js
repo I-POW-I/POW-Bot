@@ -4,7 +4,7 @@
  * What a giveaway can have (all optional):
  *   prizes        one prize, or several: each prize has its own number of winners (tiers)
  *   entry rules   a role, voice time, account age, time in this server, messages sent, roles that may not enter, roles that skip the rules
- *   bonus         extra entries for members with certain roles
+ *   bonus         extra entries for members with certain roles and/or for server boosters. Off unless the creator turns it on
  *   the post      ping roles on start, embed colour, button text/colour/emoji, a banner picture, look A or B, its own title and text
  *   minimum       a minimum number of entrants: cancel the giveaway, or extend it once
  *   winners       roles given to winners, a direct message, a time to claim the prize (then someone else is picked automatically)
@@ -25,7 +25,7 @@ const REPEAT_MIN_MS = 3_600_000, REPEAT_MAX_MS = 365 * 86_400_000;
 const STYLES = { primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, success: ButtonStyle.Success, danger: ButtonStyle.Danger };
 const MEDALS = ['🥇', '🥈', '🥉'];
 const stamp = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word) => `${n} ${n === 1 ? word : /[^aeiou]y$/.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`}`;   // 1 extra entry, 2 extra entries
 const get = (id) => database.selectOne('SELECT * FROM giveaways WHERE id = ?', [id]);
 const entries = (id) => database.selectAll('SELECT user_id FROM giveaway_entries WHERE giveaway_id = ?', [id]).then(r => r.map(x => x.user_id));
 const entryCount = async (id) => Number((await database.selectOne('SELECT COUNT(*) AS n FROM giveaway_entries WHERE giveaway_id = ?', [id]))?.n || 0);
@@ -53,7 +53,9 @@ function cleanOpts(raw = {}) {
   const serverDays = nat(raw.serverDays, 3650); if (serverDays) o.serverDays = serverDays;
   const msgs = nat(raw.messages, 100000); if (msgs) o.messages = msgs;
   const deny = ids(raw.denyRoleIds), bypass = ids(raw.bypassRoleIds); if (deny.length) o.denyRoleIds = deny; if (bypass.length) o.bypassRoleIds = bypass;
-  const bonusRoles = ids(raw.bonusRoleIds), extra = nat(raw.bonusExtra, MAX_BONUS); if (bonusRoles.length && extra) { o.bonusRoleIds = bonusRoles; o.bonusExtra = extra; }
+  // Bonus entries are off unless the creator chose who gets them: members with certain roles, and/or people boosting the server
+  const bonusRoles = ids(raw.bonusRoleIds), extra = nat(raw.bonusExtra, MAX_BONUS);
+  if (extra && (bonusRoles.length || raw.bonusBoosters)) { o.bonusExtra = extra; if (bonusRoles.length) o.bonusRoleIds = bonusRoles; if (raw.bonusBoosters) o.bonusBoosters = true; }
   const min = nat(raw.minEntrants, 100000); if (min) { o.minEntrants = min; o.onShort = raw.onShort === 'extend' ? 'extend' : 'cancel'; }
   const win = ids(raw.winRoleIds); if (win.length) o.winRoleIds = win;
   if (raw.dm) o.dm = true;
@@ -89,7 +91,8 @@ function winnersText(g, winnerIds, o = optsOf(g)) {
 
 async function create({ guildId, channelId, prize, winners = 1, endsAt, startAt = null, hostId, reqRole = null, reqVoiceMin = null, reqAgeDays = null, opts = {}, repeatMs = null }) {
   const running = Number((await database.selectOne("SELECT COUNT(*) AS n FROM giveaways WHERE guild_id = ? AND status IN ('running','scheduled')", [String(guildId)]))?.n || 0);
-  if (running >= MAX_RUNNING) throw Object.assign(new Error(messages.plain('giveaway.cmdTooMany', guildId, { limit: MAX_RUNNING })), { said: true });
+  const cap = require('./limits').of(guildId, 'giveaways');
+  if (running >= cap) throw Object.assign(new Error(messages.plain('giveaway.cmdTooMany', guildId, { limit: cap })), { said: true });
   const start = startAt && startAt > Date.now() ? startAt : null;
   const clean = cleanOpts({ ...opts, durationMs: opts.durationMs || endsAt - (start || Date.now()) });
   const tiers = tiersOf({ prize, winners }, clean), total = totalWinners(tiers);
@@ -111,7 +114,7 @@ function rules(g, o = optsOf(g)) {
     o.messages ? `At least ${plural(o.messages, 'message')} sent here` : null,
     o.denyRoleIds?.length ? `Not open to ${o.denyRoleIds.map(r => `<@&${r}>`).join(' ')}` : null,
     o.bypassRoleIds?.length ? `${o.bypassRoleIds.map(r => `<@&${r}>`).join(' ')} skip the rules above` : null,
-    o.bonusRoleIds?.length ? `${o.bonusRoleIds.map(r => `<@&${r}>`).join(' ')}: ${plural(o.bonusExtra, 'extra entry')}` : null,
+    o.bonusRoleIds?.length || o.bonusBoosters ? `${[o.bonusBoosters ? 'Server boosters' : null, ...(o.bonusRoleIds || []).map(r => `<@&${r}>`)].filter(Boolean).join(' and ')}: ${plural(o.bonusExtra, 'extra entry')}` : null,
     o.minEntrants ? `Needs at least ${plural(o.minEntrants, 'entrant')} to go ahead` : null,
     o.claimMin ? `Winners have ${duration(o.claimMin * 60_000)} to claim` : null,
   ].filter(Boolean);
@@ -176,8 +179,10 @@ async function blocked(g, member, now = Date.now()) {
   }
   return null;
 }
-/** How many entries this member's roles are worth: 1, plus the bonus. */
-const ticketsOf = (o, member) => 1 + (o.bonusRoleIds?.some(r => member.roles.cache.has(r)) ? o.bonusExtra || 0 : 0);
+/** Does this member qualify for the bonus? A booster is someone with a boost date on this server right now. */
+const hasBonus = (o, member) => !!(o.bonusRoleIds?.some(r => member.roles.cache.has(r)) || (o.bonusBoosters && member.premiumSinceTimestamp));
+/** How many entries this member is worth: 1, plus the bonus once if they qualify (roles and boosters do not add up). */
+const ticketsOf = (o, member) => 1 + (hasBonus(o, member) ? o.bonusExtra || 0 : 0);
 
 async function post(guild, g) {
   const ch = await guild.channels.fetch(g.channel_id).catch(() => null); if (!ch?.isTextBased()) return false;
@@ -200,7 +205,7 @@ async function enter(interaction) {
 
 // ── Drawing ───────────────────────────────────────────────────────────────────
 
-/** Pick winners from people who are still in the server and still meet the rules. Members with a bonus role are drawn more often. */
+/** Pick winners from people who are still in the server and still meet the rules. Members who qualify for a bonus are drawn more often. */
 async function draw(guild, g, count = Number(g.winners), exclude = [], rng = Math.random) {
   const o = optsOf(g), pool = [];
   for (const uid of await entries(g.id)) {
@@ -437,7 +442,7 @@ const start = (client) => { if (timer) return; timer = setInterval(() => tick(cl
 
 module.exports = {
   MAX_RUNNING, MAX_WINNERS, MIN_MS, MAX_MS, MAX_TEMPLATES, MAX_ROUNDS, MAX_BONUS, REPEAT_MIN_MS, REPEAT_MAX_MS, STYLES,
-  cleanOpts, optsOf, setOpts, tiersOf, byTier, winnersText, prizeSummary, totalWinners, rules,
+  cleanOpts, optsOf, setOpts, tiersOf, byTier, winnersText, prizeSummary, totalWinners, rules, ticketsOf,
   create, get, entries, entryCount, embed, button, blocked, post, enter, draw, end, reroll, claim, expireClaims, edit, remove, participants, list,
   templates, saveTemplate, loadTemplate, deleteTemplate, tick, start, duration,
 };

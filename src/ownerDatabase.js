@@ -2,7 +2,7 @@
  * /owner > Database: which storage the bot is using, and the owner-controlled move between the file and PostgreSQL.
  * Bot owner only (the ids start with `owner:db_`), and every change is written to the owner audit by dbMigrate.js.
  */
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const crypto = require('crypto');
 const zlib   = require('zlib');
 const dbMigrate = require('./dbMigrate');
@@ -124,6 +124,27 @@ async function handle(interaction, client) {
     await interaction.editReply({ embeds: [new EmbedBuilder().setColor(res.ok ? GREEN : AMBER).setTitle(res.ok ? 'Restore finished' : 'Restore did not finish').setDescription(res.lines.join('\n'))], components: [] });
     return true;
   }
+  if (action === 'db_rone' || action === 'db_rback' || action === 'db_rpick' || action === 'db_rid' || action === 'db_ridsave' || action === 'db_rgoone') {
+    const expired = { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore').setDescription('That confirmation expired. Press Restore from a backup again.')], components: [] };
+    const p = restoreEntry(parts[2], interaction.user.id);
+    if (!p) { await (interaction.isModalSubmit?.() ? interaction.reply({ ...expired, flags: [64] }) : interaction.update(expired)); return true; }
+    if (action === 'db_rback') { await interaction.update(await restorePlanView(parts[2], p.parsed)); return true; }
+    if (action === 'db_rone') { await interaction.update(restoreOneView(parts[2], p.parsed, client)); return true; }
+    if (action === 'db_rid') { await interaction.showModal(idModal(parts[2])); return true; }
+    if (action === 'db_rpick') { await interaction.deferUpdate(); await interaction.editReply(await restoreOneAsk(parts[2], p.parsed, client, interaction.values[0])); return true; }
+    if (action === 'db_ridsave') {
+      const gid = interaction.fields.getTextInputValue('id').trim();
+      await interaction.deferUpdate();
+      await interaction.editReply(/^\d{15,25}$/.test(gid) ? await restoreOneAsk(parts[2], p.parsed, client, gid) : restoreOneView(parts[2], p.parsed, client, 'That is not a server ID.')); return true;
+    }
+    // db_rgoone
+    confirms.delete(parts[2]);
+    await interaction.deferUpdate();
+    const onStep = progress(interaction);
+    const res = await restore.applyGuild({ client, by: interaction.user, parsed: p.parsed, guildId: parts[3], onStep });
+    await interaction.editReply({ embeds: [new EmbedBuilder().setColor(res.ok ? GREEN : AMBER).setTitle(res.ok ? 'Restore finished' : 'Restore did not finish').setDescription(res.lines.join('\n'))], components: [] });
+    return true;
+  }
   if (action === 'db_rno') { confirms.delete(parts[2]); await interaction.update({ embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Restore').setDescription('Cancelled. Nothing was changed.')], components: [] }); return true; }
 
   if (action === 'db_export') {
@@ -151,6 +172,50 @@ function tidyView(userId) {
   return { embeds: [embed], components: comps };
 }
 
+/** The "Restore this backup?" message: the whole bot, or just one server. */
+async function restorePlanView(nonce, parsed) {
+  const pl = await restore.plan(parsed);
+  return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore this backup?').setDescription([
+    ...pl.lines, '', pl.newer ? '**This backup holds less recent data than the bot has now.** Anything newer is lost, except for the safety backup you get first.' : null,
+    '1. A safety backup of what the bot holds now is sent to you first. If that fails, nothing changes.', '2. The bot holds still for a few seconds while the data is replaced and every table is checked.', '3. If anything does not match, the previous data is put back.',
+    '', '**Only one server?** Choose "Only one server…": just that server\'s data and settings come back and every other server is left as it is.'].filter(Boolean).join('\n').slice(0, 4000))],
+  components: [row(btn(`owner:db_rgo:${nonce}`, 'Restore everything', ButtonStyle.Danger), btn(`owner:db_rone:${nonce}`, 'Only one server…'), btn(`owner:db_rno:${nonce}`, 'Cancel'))] };
+}
+
+/** Which server to restore: the ones in the backup that the bot is in now. */
+function restoreOneView(nonce, parsed, client, note) {
+  const list = restore.serversIn(parsed).filter(s => client.guilds.cache.has(s.id)).slice(0, 25);
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Restore one server').setDescription([note, 'Choose the server to put back from this backup. Only its data and settings are replaced; nothing else changes. A server the bot is no longer in is not listed, because the bot cleans up after leaving.'].filter(Boolean).join('\n'));
+  const components = [];
+  if (list.length) components.push(row(new StringSelectMenuBuilder().setCustomId(`owner:db_rpick:${nonce}`).setPlaceholder('Choose a server…')
+    .addOptions(list.map(s => ({ label: (client.guilds.cache.get(s.id)?.name || s.id).slice(0, 100), value: s.id, description: `${s.rows.toLocaleString('en-GB')} rows${s.settings ? ' and its settings' : ''}`.slice(0, 100) })))));
+  else embed.setDescription([embed.data.description, '', 'The backup holds nothing for a server the bot is in.'].join('\n'));
+  components.push(row(btn(`owner:db_rid:${nonce}`, 'Enter a server ID…'), btn(`owner:db_rback:${nonce}`, 'Back')));
+  return { embeds: [embed], components };
+}
+
+async function restoreOneAsk(nonce, parsed, client, guildId) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return restoreOneView(nonce, parsed, client, 'The bot is not in that server.');
+  const pl = await restore.planGuild(parsed, guildId);
+  if (!pl.rows && !pl.hasSettings) return restoreOneView(nonce, parsed, client, `The backup holds nothing for **${guild.name}**.`);
+  return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle(`Restore ${guild.name} only?`).setDescription([
+    '**Rows: the backup, and what the bot holds now (this server only)**', ...pl.lines, '',
+    '1. A safety backup of what the bot holds now is sent to you first. If that fails, nothing changes.', '2. This server\'s data and settings are replaced and checked. Other servers are not touched.', '3. If anything does not match, this server\'s previous data is put back.'].join('\n').slice(0, 4000))],
+  components: [row(btn(`owner:db_rgoone:${nonce}:${guildId}`, `Restore ${guild.name}`.slice(0, 80), ButtonStyle.Danger), btn(`owner:db_rone:${nonce}`, 'Back'))] };
+}
+
+const idModal = (nonce) => new ModalBuilder().setCustomId(`owner:db_ridsave:${nonce}`).setTitle('Restore one server').addComponents(
+  row(new TextInputBuilder().setCustomId('id').setLabel('Server ID').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(25)));
+
+/** A restore confirmation that is still valid for this person. */
+function restoreEntry(nonce, userId) {
+  const p = confirms.get(nonce);
+  if (!p || p.kind !== 'restore' || p.userId !== userId || p.expires < Date.now() || !p.parsed) return null;
+  p.expires = Date.now() + 5 * 60_000;
+  return p;
+}
+
 /** DM the owner, wait for the backup file, read it, and show what it would change. Returns the note for the Database screen. */
 async function askForFile(user, client) {
   let dm;
@@ -165,12 +230,9 @@ async function askForFile(user, client) {
       const res = await fetch(att.url); if (!res.ok) throw new Error(`Discord answered ${res.status}`);
       parsed = await restore.parse(Buffer.from(await res.arrayBuffer()), att.name || '');
     } catch (err) { log('WARN', 'Restore file could not be read', { tag: 'DATA', err }); return fail(`That file could not be used: ${err.message}`); }
-    const pl = await restore.plan(parsed), nonce = remember('restore', user.id);
+    const nonce = remember('restore', user.id);
     confirms.get(nonce).parsed = parsed;
-    await dm.send({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore this backup?').setDescription([
-      ...pl.lines, '', pl.newer ? '**This backup holds less recent data than the bot has now.** Anything newer is lost, except for the safety backup you get first.' : null,
-      '1. A safety backup of what the bot holds now is sent to you first. If that fails, nothing changes.', '2. The bot holds still for a few seconds while the data is replaced and every table is checked.', '3. If anything does not match, the previous data is put back.'].filter(Boolean).join('\n').slice(0, 4000))],
-      components: [row(btn(`owner:db_rgo:${nonce}`, 'Restore now', ButtonStyle.Danger), btn(`owner:db_rno:${nonce}`, 'Cancel'))] });
+    await dm.send(await restorePlanView(nonce, parsed));
   }).catch(() => dm.send({ embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Restore').setDescription('No file arrived in 3 minutes, so this was cancelled. Nothing changed.')] }).catch(() => {}));
   return 'Check your DMs: the bot is waiting for the backup file.';
 }

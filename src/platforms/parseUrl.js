@@ -23,7 +23,7 @@ function parseStreamerUrl(input) {
     return null;
   }
 
-  const host     = parsed.hostname.replace('www.', '');
+  const host     = parsed.hostname.replace(/^(?:www\.|m\.)/, '');   // www.kick.com and the phone links (m.youtube.com) are the same sites
   const segments = parsed.pathname.split('/').filter(Boolean);
 
   // ── Kick ────────────────────────────────────────────────────────────────────
@@ -44,6 +44,7 @@ function parseStreamerUrl(input) {
   if (host === 'youtube.com' || host === 'youtu.be') {
     // /channel/UCxxxxxxx  — already a channel ID
     if (segments[0] === 'channel' && segments[1]) {
+      if (!/^UC[\w-]{22}$/.test(segments[1])) return null;   // a real channel ID is always UC and 22 more characters; anything else would only be sent to YouTube as junk
       return { platform: 'youtube', username: segments[1], displayHint: segments[1], needsResolve: false };
     }
 

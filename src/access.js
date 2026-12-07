@@ -17,6 +17,9 @@ const CAPS = [
   { key: 'alerts',        label: 'Alerts: view, test, mute',  desc: 'See where alerts go, send a test, mute',                           admin: true },
   { key: 'alerts_edit',   label: 'Alerts: change settings',   desc: 'Destinations, levels, digest, rules and quiet hours',              admin: false },
   { key: 'audit',         label: 'Recent changes',            desc: 'The list of changes made through the bot',                        admin: true },
+  { key: 'audit_export',  label: 'Export recent changes',     desc: 'Download the change list as a file',                              admin: false },
+  { key: 'erase_member',  label: 'Erase a member',            desc: 'Remove what is stored about one member, in every server or one',  admin: false },
+  { key: 'server_settings', label: 'Server settings',         desc: 'See and change one server\'s saved settings, reset them, undo a reset', admin: false },
   { key: 'restart',       label: 'Restart the bot',           desc: 'The restart button, and restarting from an alert',                 admin: true },
   { key: 'logsettings',   label: 'Log levels',                desc: 'Choose how much the console prints',                               admin: false },
   { key: 'logs',          label: 'Console logs',              desc: 'Read the console logs',                                            admin: true },
@@ -25,13 +28,14 @@ const CAPS = [
   { key: 'status',        label: 'Bot status',                desc: 'Change the status line',                                           admin: false },
   { key: 'messages',      label: 'Messages',                  desc: 'Change the wording of what the bot says',                          admin: false },
   { key: 'announce',      label: 'Announcements',             desc: 'Send announcements to servers',                                    admin: false },
+  { key: 'limits',        label: 'Server limits',             desc: 'Raise or lower what one server may create',                        admin: false },
   { key: 'blocks',        label: 'Block list',                desc: 'Block and unblock users and servers',                              admin: false },
   { key: 'control',       label: 'Maintenance and features',  desc: 'Maintenance mode and the global switches',                         admin: false },
   { key: 'commands',      label: 'Re-register commands',      desc: 'Wipe and register the slash commands again',                       admin: false },
   { key: 'backup',        label: 'Back up now',               desc: 'Send a backup to the owner',                                       admin: false },
   { key: 'health',        label: 'Health screen',             desc: 'Delays, memory, database and backup at a glance',                  admin: true },
   { key: 'support',       label: 'Support tools',             desc: 'Look at one server and message its owner',                         admin: true },
-  { key: 'tools',         label: 'Owner tools',               desc: 'Stat check, health and the Game Updates Hub',                      admin: false },
+  { key: 'tools',         label: 'Owner tools',               desc: 'Stat check, health, the update-source test, switching commands off and saving data',                      admin: false },
   { key: 'database',      label: 'Database',                  desc: 'Check, test, switch and export the database',                      admin: false },
 ];
 const BY_KEY = new Map(CAPS.map(c => [c.key, c]));
@@ -61,14 +65,15 @@ function reset() { globalConfig.update(s => { s.access = { caps: {} }; }); }
 
 /** Which ability does a /owner button or menu need? null = nothing special (only being an admin). The first match wins. */
 const NEEDS = [
-  [/^owner:srv_act/, 'server_actions'], [/^owner:x_(srv|export|erase)/, 'server_actions'],
+  [/^owner:srv_(act|len)/, 'server_actions'], [/^owner:x_(srv|export|erase)/, 'server_actions'],
   [/^owner:lg_/, 'logsettings'], [/^owner:msg_/, 'messages'],
   [/^owner:sp_/, 'support'], [/^owner:x_health/, 'health'], [/^owner:x_(stats|errors|ret)/, 'usage'], [/^owner:x_/, 'tools'],
+  [/^owner:au_/, 'audit_export'], [/^owner:mb_/, 'erase_member'], [/^owner:ss_/, 'server_settings'],
   [/^owner:al_(test|mute|unmute)/, 'alerts'], [/^owner:al_/, 'alerts_edit'],
-  [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_|^owner:ap_/, 'blocks'], [/^owner:fx_/, 'control'], [/^owner:mt_|^owner:ft/, 'control'],
+  [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_|^owner:ap_/, 'blocks'], [/^owner:lm_/, 'limits'], [/^owner:fx_/, 'control'], [/^owner:mt_|^owner:ft/, 'control'],
   [/^owner:st_/, 'status'], [/^owner:op_cmds/, 'commands'], [/^owner:op_backup/, 'backup'], [/^owner:db_/, 'database'],
   [/^owner:op_restart/, 'restart'], [/^owner:op_logs/, 'logs'], [/^owner:op_digest/, 'digest'],
-  [/^owner:acc_|^owner:tk_/, '__owner'],
+  [/^owner:acc_|^owner:tk_|^owner:tp_|^owner:fd_/, '__owner'],
 ];
 function needs(customId) { for (const [re, cap] of NEEDS) if (re.test(customId)) return cap; return null; }
 

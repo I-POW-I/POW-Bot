@@ -33,7 +33,6 @@ const PAGES = ['logs'];
 const owns = (page) => PAGES.includes(page);
 
 const TYPES = Object.fromEntries(logs.LOG_TYPES.map(t => [t.key, t]));
-const GROUPS = Object.fromEntries(logs.EVENTS.server.map(g => [g.key, g]));
 const KINDS = Object.fromEntries(Object.values(logs.EVENTS).flat().map(k => [k.key, k]));
 const SETS = Object.fromEntries(logs.SETS.map(x => [x.id, x]));
 const clip = (t, n = 1000) => t.length > n ? t.slice(0, n - 1) + '…' : t;
@@ -44,6 +43,7 @@ const exists = (guild, id) => guild.channels.cache.has(id);
 const list = (items, fn) => items.length ? items.map(fn).join(' ') : '*none*';
 
 function viewMain(guild, user, note) {
+  const { stage, ...guide } = require('./logsGuide').field(guild);
   const fields = logs.LOG_TYPES.map(t => {
     const own = getLogChannel(guild.id, t.key);
     const kinds = (logs.EVENTS[t.key] || []).filter(e => e.key !== 'botOwn');
@@ -53,11 +53,13 @@ function viewMain(guild, user, note) {
     return { name: t.label, value: `${own ? chan(own) : fallback ? `*no channel of its own: goes to the Moderation log* ${chan(fallback)}` : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
   });
   return {
-    embeds: [frame('Logs', [lockNote(guild, user), note, 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under **More options**.'].filter(Boolean).join('\n\n'), fields)],
+    embeds: [frame('Logs', [lockNote(guild, user), note, 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under **More options**.'].filter(Boolean).join('\n\n'), [guide, ...fields])],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
         .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
-      row(button('setup:logs:more', 'More options', ButtonStyle.Primary), backButton('home', 'Back to setup')),
+      row(...(stage === 'empty' ? [button('setup:logs:quick', 'Set up for me', ButtonStyle.Success)] : []),
+        button('setup:logs:audit', stage === 'empty' ? 'What can be logged' : 'Run the full check', stage === 'problems' ? ButtonStyle.Primary : ButtonStyle.Secondary),
+        button('setup:logs:more', 'More options', stage === 'empty' ? ButtonStyle.Secondary : ButtonStyle.Primary), backButton('home', 'Back to setup')),
     ],
   };
 }
@@ -288,7 +290,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (!action) return main();
 
   // the bot owner can lock a server's log settings: everything below that changes something is refused for the server's staff
-  const CHANGES = ['auditon', 'auditall', 'auditch', 'set', 'clear', 'ev', 'ign', 'igr', 'igu', 'igx', 'own', 'bots', 'rtc', 'rtx', 'rta', 'whot', 'setapply', 'setundo', 'mktypes', 'mkroles', 'mkgo'];
+  const CHANGES = ['quick', 'auditon', 'auditall', 'auditch', 'set', 'clear', 'ev', 'ign', 'igr', 'igu', 'igx', 'own', 'bots', 'rtc', 'rtx', 'rta', 'whot', 'setapply', 'setundo', 'mktypes', 'mkroles', 'mkgo'];
   if (CHANGES.includes(action) && logs.locked(guild.id) && !isOwner(by.id)) {
     const note = noteBad('The bot owner has locked the log settings for this server, so they cannot be changed here.');
     if (action.startsWith('mk')) return make(note);
@@ -429,6 +431,11 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
 
   // create the channels
+  if (action === 'quick') {   // the guide's "Set up for me": the usual logs, ready to create
+    const st = makeGet(guild, by);
+    st.types = require('./logsGuide').RECOMMENDED.filter(k => !getLogChannel(guild.id, k));
+    return make(noteGood('These are the logs most servers want. Add or remove any below, choose who can read them, then press **Create**.'));
+  }
   if (action === 'make') return make();
   if (action === 'mktypes') { makeGet(guild, by).types = interaction.values; return make(); }
   if (action === 'mkroles') { makeGet(guild, by).roles = [...interaction.roles.keys()]; return make(); }

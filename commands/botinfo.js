@@ -13,7 +13,7 @@ module.exports = {
   async execute(interaction, client) {
     try {
       await interaction.deferReply();
-      await interaction.editReply({ embeds: [buildBotInfoEmbed(interaction.guildId, client)], components: linkRows() });
+      await interaction.editReply({ embeds: [buildBotInfoEmbed(interaction.guildId, client)], components: linkRows({ invite: true }) });
     } catch (err) {
       log('WARN', '/botinfo failed', { err });
       const content = 'I could not load the bot info. Try again in a moment.';

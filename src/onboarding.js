@@ -15,6 +15,7 @@ const messages = require('./messages');
 const memberLog = require('./memberLog');
 const features = require('./features');
 const { log } = require('./logger');
+const expiry = require('./expiry');
 
 const RULES_MAX = 1500, INTRO_MAX = 600, MAX_ROLES = 25;
 const eph = [MessageFlags.Ephemeral];
@@ -46,6 +47,7 @@ function steps(guild) {
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const btn = (id, label, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const progress = new Map();   // `${guildId}:${userId}` → { at, accepted }
+expiry.track('onboarding.progress', progress, { stale: expiry.olderThan(24 * 3_600_000) });
 const key = (guildId, userId) => `${guildId}:${userId}`;
 
 /** The message with the Get started button. */

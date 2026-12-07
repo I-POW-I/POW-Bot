@@ -17,7 +17,7 @@ const post = (key, area, label, desc, vars, presets, o = {}) => ({
   presets: presets.map(([id, name, title, body]) => ({ id, label: name, title, body })),
 });
 
-const G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages';
+const G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages', TV = 'Join to create', FD = 'Feeds';
 
 module.exports = [
   // ── Giveaways ───────────────────────────────────────────────────────────────
@@ -194,6 +194,22 @@ module.exports = [
   say('reply.off', 'Custom replies', 'Custom commands are switched off', 'Shown when someone runs /reply in a server that has custom commands off.', [], '⚠️ Custom commands are switched off here.', '⚠️ Custom commands are off.'),
   say('reply.none', 'Custom replies', 'No custom command with that name', 'Shown when /reply gets a name that does not exist.', [], '⚠️ There is no custom command with that name.', '⚠️ No such command.'),
   say('reply.notHere', 'Custom replies', 'Not allowed here', 'Shown when a custom command is limited to other roles or channels, or is cooling down.', [], '⚠️ You cannot use that here right now.', '⚠️ Not here, not now.'),
+
+  // ── Join to create ─────────────────────────────────────────────────────────
+  post('tempvoice.card', TV, 'The card in a new room', 'Posted in the chat of a room made by Join to create. The buttons under it are the creator\'s controls.', ['user'], [
+    ['standard', 'Standard', '{user}\'s room', 'This room is yours. Use the buttons to name it, set a limit, lock it or switch its chat on or off.\nIt is deleted when everyone has left.'],
+    ['short', 'Short', '{user}\'s room', 'Name it, limit it or lock it with the buttons. It goes when everyone leaves.'],
+  ]),
+  say('tempvoice.notYours', TV, 'Someone else presses the controls', 'Shown when a member who did not make the room presses its buttons. {user} is the room\'s creator.', ['user'], '⚠️ Only {user} can change this room.', '⚠️ Only {user} can do that.'),
+  say('tempvoice.nameBlocked', TV, 'A room name is not allowed', 'Shown when the name a creator typed contains a word the server has blocked.', [], '⚠️ That name is not allowed here. Try another one.', '⚠️ Name not allowed.'),
+  say('tempvoice.renameWait', TV, 'Renamed too often', 'Discord lets a channel be renamed twice every ten minutes. Shown when that is used up. {time} is when to try again.', ['time'], '⚠️ Discord only allows two renames every ten minutes. Try again {time}.', '⚠️ Rename again {time}.'),
+  say('tempvoice.claimNo', TV, 'The creator is still in the room', 'Shown when someone tries to take over a room whose creator is still in it.', ['user'], '⚠️ {user} is still in this room, so it cannot be taken over.', '⚠️ {user} is still here.'),
+  say('tempvoice.claimed', TV, 'A room was taken over', 'Shown in the room when its creator had left and someone else took it over. {user} is the new owner.', ['user'], '✅ {user} now runs this room.', '✅ {user} has it now.'),
+
+  // ── Feeds ──────────────────────────────────────────────────────────────────
+  say('feed.video', FD, 'A new YouTube video (link style)', 'The line above the link when a followed channel uploads a video and the feed is set to plain links, so Discord shows the player.', ['label', 'title', 'url'], '**{label}** uploaded a new video:\n{url}', '{label}: {url}'),
+  say('feed.short', FD, 'A new YouTube Short (link style)', 'The line above the link when a followed channel posts a Short and the feed is set to plain links.', ['label', 'title', 'url'], '**{label}** posted a new Short:\n{url}', '{label}: {url}'),
+  say('feed.link', FD, 'A new Reddit or RSS post (link style)', 'The line above the link when a Reddit or RSS feed is set to plain links.', ['label', 'title', 'url'], '**{label}**: {title}\n{url}', '{label}: {url}'),
 
   // ── Messages from the bot to a new server ───────────────────────────────────
   post('join.thanks', SV, 'Thanks for adding the bot', 'Posted in a new server when the bot joins, so its admins know where to start.', ['server'], [

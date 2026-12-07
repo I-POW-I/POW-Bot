@@ -29,6 +29,45 @@ function viewList(client, note) {
   return { embeds: [embed], components: rows };
 }
 
+const WEEK = 7 * 86_400_000;
+
+/** The numbers a support person asks for first: who came and went, whether people can join, and what the server has running. */
+async function activity(guild) {
+  const { selectOne } = require('./database'), since = Date.now() - WEEK, id = String(guild.id);
+  const count = async (sql) => Number((await selectOne(sql, [id]))?.n || 0);
+  const [joined, left] = await Promise.all([require('./memberLog').count(id, 'join', since), require('./memberLog').count(id, 'leave', since)]);
+  const feedRow = await selectOne('SELECT COUNT(*) AS n, SUM(CASE WHEN enabled = 0 THEN 1 ELSE 0 END) AS paused FROM feed_subscriptions WHERE guild_id = ?', [id]);
+  const feeds = Number(feedRow?.n || 0), paused = Number(feedRow?.paused || 0);
+  const giveaways = await count("SELECT COUNT(*) AS n FROM giveaways WHERE guild_id = ? AND status IN ('running','scheduled')");
+  const streamers = await count('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?');
+  const games = await count('SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ?');
+  const discordPaused = !!guild.features?.includes?.('INVITES_DISABLED'), raidPaused = !!require('./raid').settings(guild.id).invitesPausedByUs;
+  const invites = discordPaused ? 'paused (in Discord\'s server settings)' : raidPaused ? 'paused by raid mode' : 'open';
+  return {
+    people: `+${joined} joined · -${left} left`,
+    invites,
+    running: [`Feeds ${feeds}${paused ? ` (${paused} paused)` : ''}`, `Giveaways ${giveaways}`, `Streamers ${streamers}`, `Game alerts ${games}`].join(' · '),
+  };
+}
+
+/** One server's recent log lines: what the bot warned about there, what was changed through it, and where its own logs go. */
+function viewLog(client, guildId) {
+  const guild = client.guilds.cache.get(guildId);
+  if (!guild) return viewList(client, 'The bot is not in that server.');
+  const cfg = globalConfig.get(), seen = require('./diagnostics').getGuildProblems(guild.name).slice(0, 15);
+  const changes = (cfg.audit || []).filter(r => r.guild === guild.name).slice(-12).reverse();
+  const routes = require('./guildConfig').getGuildConfig(guild.id).logChannels || {};
+  const where = Object.entries(routes).filter(([, c]) => c).map(([kind, c]) => `${kind}: #${guild.channels.cache.get(c)?.name || 'deleted-channel'}`);
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(`Logs: ${clip(guild.name, 200)}`).setDescription([
+    '**Warnings and errors since the bot last started**',
+    seen.length ? seen.map(r => `${ts(r.at)} ${r.level}: ${clip(r.text, 160)}`).join('\n') : 'none',
+    '', '**Recent changes made through the bot**',
+    changes.length ? changes.map(r => `${ts(r.at)} ${r.action}${r.details ? ` · ${clip(r.details, 80)}` : ''}`).join('\n') : 'none recorded',
+    '', '**Where its own logs go**', where.length ? where.join('\n') : 'No log channels set.',
+  ].join('\n').slice(0, 4000));
+  return { embeds: [embed], components: [row(btn(`owner:sp_pick2:${guild.id}`, 'Back to the server'))] };
+}
+
 async function viewServer(client, guildId, note) {
   const guild = client.guilds.cache.get(guildId);
   if (!guild) return viewList(client, 'The bot is not in that server.');
@@ -37,7 +76,8 @@ async function viewServer(client, guildId, note) {
   const off = features.offFor(guild.id), cfg = globalConfig.get();
   const uses = require('./usageStats').guildUses(guild.id, 30);
   const recent = (cfg.audit || []).filter(r => r.guild === guild.name).slice(-4).reverse();
-  const status = cfg.blacklist.guilds[guild.id] ? '⛔ blocked' : require('./approval').isPending(guild.id) ? '⏳ waiting for approval' : '✅ allowed';
+  const status = globalConfig.isGuildBanned(guild.id) ? '⛔ blocked' : require('./approval').isPending(guild.id) ? '⏳ waiting for approval' : '✅ allowed';
+  const act = await activity(guild).catch(() => null);
   const perm = await require('./setup').checkPermissions(guild).catch(() => ({ problems: [] })), seen = require('./diagnostics').getGuildProblems(guild.name);
   const problems = [...perm.problems.slice(0, 6).map(p => p.replace(/\*\*/g, '')), ...notDone.map(i => `Not set up: ${require('./setup').PAGES?.find?.(p => p.value === i.key)?.label || i.key}`), ...missing.map(m => `Missing permission: ${m}`)];
   const embed = new EmbedBuilder().setColor(problems.length ? AMBER : GREEN).setTitle(clip(guild.name, 200)).setDescription([note,
@@ -45,13 +85,14 @@ async function viewServer(client, guildId, note) {
     .addFields(
       { name: 'Status', value: status, inline: true },
       { name: 'Used in 30 days', value: `${uses} times`, inline: true },
+      ...(act ? [{ name: 'Members this week', value: act.people, inline: true }, { name: 'Invites', value: act.invites, inline: true }, { name: 'Running here', value: act.running, inline: false }] : []),
       { name: 'Switched off for it', value: off.length ? off.map(features.label).join(', ').slice(0, 900) : 'nothing', inline: false },
       { name: 'What looks wrong', value: problems.length ? problems.join('\n').slice(0, 1000) : 'nothing found', inline: false },
       { name: 'Recent warnings and errors', value: seen.length ? seen.map(r => `${ts(r.at)} ${r.level}: ${clip(r.text, 100)}`).join('\n').slice(0, 1000) : 'none since the bot last started', inline: false },
       { name: 'Recent changes', value: recent.length ? recent.map(r => `${ts(r.at)} ${r.action}${r.details ? ` · ${clip(r.details, 60)}` : ''}`).join('\n').slice(0, 1000) : 'none recorded', inline: false },
     );
   const last = askedAt.get(guild.id);
-  return { embeds: [embed], components: [row(btn(`owner:sp_ask:${guild.id}`, last && Date.now() - last < COOLDOWN ? 'Messaged recently' : 'Message the server owner…', ButtonStyle.Primary, !!(last && Date.now() - last < COOLDOWN)), btn(`owner:sp_pick2:${guild.id}`, 'Refresh'), btn('owner:sp_list', 'Back'))] };
+  return { embeds: [embed], components: [row(btn(`owner:sp_ask:${guild.id}`, last && Date.now() - last < COOLDOWN ? 'Messaged recently' : 'Message the server owner…', ButtonStyle.Primary, !!(last && Date.now() - last < COOLDOWN)), btn(`owner:sp_pick2:${guild.id}`, 'Refresh'), btn(`owner:sp_log:${guild.id}`, 'Its logs'), btn(`owner:ss_open:${guild.id}`, 'Settings'), btn('owner:sp_list', 'Back'))] };
 }
 
 const findModal = () => new ModalBuilder().setCustomId('owner:sp_findgo').setTitle('Find a server').addComponents(
@@ -98,9 +139,10 @@ async function handle(interaction, client) {
     case 'sp_list': return go(viewList(client));
     case 'sp_find': return interaction.showModal(findModal()).then(() => true);
     case 'sp_pick2': await interaction.deferUpdate(); return go(await viewServer(client, arg));
+    case 'sp_log': return go(viewLog(client, arg));
     case 'sp_ask': return interaction.showModal(askModal(arg)).then(() => true);
   }
   return false;
 }
 
-module.exports = { viewList, viewServer, handle, ask, _askedAt: askedAt };
+module.exports = { viewList, viewServer, viewLog, activity, handle, ask, _askedAt: askedAt };

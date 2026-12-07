@@ -134,7 +134,7 @@ const LEGACY_HEADERS = {
 };
 
 async function getStreamStatusLegacy(username) {
-  const name = username.toLowerCase();
+  const name = encodeURIComponent(username.toLowerCase());
 
   // Try v2 first, fall back to v1
   for (const url of [
@@ -160,7 +160,7 @@ async function getStreamStatusLegacy(username) {
         category:    isLive ? (stream.categories?.[0]?.name || null) : null,
         viewers:     isLive ? (stream.viewer_count ?? 0) : null,
         thumbnail:   isLive ? (stream.thumbnail?.url || null) : null,
-        url:         `https://kick.com/${name}`,
+        url:         `https://kick.com/${encodeURIComponent(body.slug || username.toLowerCase())}`,
         displayName: body.user?.username || body.slug || username,
       };
     } catch { continue; }

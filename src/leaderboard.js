@@ -67,7 +67,8 @@ function parseLadder(guildId, text) {
   let lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
   if (lines.length === 1 && /^[\d\s,]+$/.test(lines[0])) lines = lines[0].split(',').map(l => l.trim()).filter(Boolean);
   if (!lines.length) return { ok: false, error: 'Enter at least one tier.' };
-  if (lines.length > MAX_TIERS) return { ok: false, error: `Use at most ${MAX_TIERS} tiers.` };
+  const cap = require('./limits').of(guildId, 'leaderboardTiers');
+  if (lines.length > cap) return { ok: false, error: `Use at most ${cap} tiers.` };
   const entries = [];
   for (const line of lines) {
     const m = line.match(/^(\d+)\s*(?:h|hours?)?\s*(.*)$/i);
@@ -254,7 +255,9 @@ async function syncMember(guild, member, s = settings(guild.id)) {
   const hours = await totalFor(guild, member.id) / HOUR;
   const target = sortTiers(s.tiers).filter(t => t.roleId && hours >= t.hours).pop() || null;
   const usable = (id) => { const r = guild.roles.cache.get(id); return r && r.editable; };
-  const add = target && !member.roles.cache.has(target.roleId) && usable(target.roleId) ? [target.roleId] : [];
+  // a reward role is never given if it has powerful permissions (it may have gained them since it was chosen); taking one away is always fine
+  const giveable = (id) => usable(id) && !require('./roleGuard').powerful(guild.roles.cache.get(id)).length;
+  const add = target && !member.roles.cache.has(target.roleId) && giveable(target.roleId) ? [target.roleId] : [];
   const remove = s.tiers.map(t => t.roleId).filter(id => id && id !== target?.roleId && member.roles.cache.has(id) && usable(id));
   try {
     if (add.length) await member.roles.add(add, 'Voice reward');

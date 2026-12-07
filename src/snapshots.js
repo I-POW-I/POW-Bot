@@ -35,8 +35,20 @@ async function take(guild, reason = 'Scheduled') {
   for (const r of [...rows].reverse()) { if (over <= 0) break; if (keep.has(r.id)) continue; await database.run('DELETE FROM snapshots WHERE id = ?', [r.id]); over--; }
   return { at: now, reason, roles: data.roles.length, channels: data.channels.length };
 }
-const list = (guildId) => database.selectAll('SELECT id, taken_at, reason, data FROM snapshots WHERE guild_id = ? ORDER BY taken_at DESC, id DESC', [String(guildId)])
-  .then(rows => rows.map(r => { const d = JSON.parse(r.data); return { id: r.id, at: Number(r.taken_at), reason: r.reason, roles: d.roles.length, channels: d.channels.length }; }));
+/** Saved snapshots of a server, newest first. Reading a snapshot's contents is slow, so the role and channel counts are only worked out when asked for. */
+async function list(guildId, { counts = true } = {}) {
+  const rows = await database.selectAll(`SELECT id, taken_at, reason${counts ? ', data' : ''} FROM snapshots WHERE guild_id = ? ORDER BY taken_at DESC, id DESC`, [String(guildId)]);
+  return rows.map(r => {
+    let d = { roles: [], channels: [] };
+    if (counts) { try { d = JSON.parse(r.data); } catch { /* a damaged copy still shows in the list, with no counts */ } }
+    return { id: r.id, at: Number(r.taken_at), reason: r.reason, roles: d.roles?.length || 0, channels: d.channels?.length || 0 };
+  });
+}
+/** When the newest snapshot was taken, or null. A single small query: the schedule asks this for every server every 30 minutes. */
+async function latestAt(guildId) {
+  const row = await database.selectOne('SELECT MAX(taken_at) AS at FROM snapshots WHERE guild_id = ?', [String(guildId)]);
+  return row?.at == null ? null : Number(row.at);
+}
 async function get(guildId, id = null) {
   const row = id ? await database.selectOne('SELECT * FROM snapshots WHERE id = ? AND guild_id = ?', [id, String(guildId)])
     : await database.selectOne('SELECT * FROM snapshots WHERE guild_id = ? ORDER BY taken_at DESC, id DESC LIMIT 1', [String(guildId)]);
@@ -50,10 +62,10 @@ function missing(guild, snap) {
 }
 
 /** Add back what is missing. Returns { roles, channels, failed }. */
-async function restore(guild, snap, { roles = true, channels = true } = {}) {
+async function restore(guild, snap, { roles = true, channels = true, reason = 'Restored from a snapshot' } = {}) {
   const gone = missing(guild, snap), made = { roles: 0, channels: 0, failed: 0 }, map = new Map();
   if (roles) for (const r of gone.roles.sort((a, b) => a.position - b.position)) {
-    try { const n = await guild.roles.create({ name: r.name, color: r.colour, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason: 'Restored from a snapshot' }); map.set(r.id, n.id); made.roles++; }
+    try { const n = await guild.roles.create({ name: r.name, color: r.colour, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason }); map.set(r.id, n.id); made.roles++; }
     catch (err) { made.failed++; log('WARN', 'Snapshot: could not restore a role', { guild: guild.name, err }); }
   }
   const idOf = (id) => map.get(id) || id;
@@ -62,7 +74,7 @@ async function restore(guild, snap, { roles = true, channels = true } = {}) {
     try {
       const parent = c.parent ? (guild.channels.cache.has(c.parent) ? c.parent : map.get(c.parent) || null) : null;
       const overwrites = c.overwrites.filter(o => o.type !== 0 || guild.roles.cache.has(idOf(o.id)) || o.id === guild.id).map(o => ({ id: idOf(o.id), type: o.type, allow: BigInt(o.allow), deny: BigInt(o.deny) }));
-      const n = await guild.channels.create({ name: c.name, type: c.type, parent, topic: c.topic || undefined, nsfw: c.nsfw, rateLimitPerUser: c.slow || undefined, bitrate: c.bitrate || undefined, userLimit: c.limit || undefined, permissionOverwrites: overwrites, reason: 'Restored from a snapshot' });
+      const n = await guild.channels.create({ name: c.name, type: c.type, parent, topic: c.topic || undefined, nsfw: c.nsfw, rateLimitPerUser: c.slow || undefined, bitrate: c.bitrate || undefined, userLimit: c.limit || undefined, permissionOverwrites: overwrites, reason });
       map.set(c.id, n.id); made.channels++;
     } catch (err) { made.failed++; log('WARN', 'Snapshot: could not restore a channel', { guild: guild.name, err }); }
   }
@@ -75,7 +87,7 @@ const isHeld = (guildId, now = Date.now()) => (require('./guildConfig').getGuild
 
 /** The snapshots to put back from after an attack that began at `at`: the "first sign" one, then the newest from before it. */
 async function forIncident(guildId, at) {
-  const all = await list(guildId); if (!all.length) return [];
+  const all = await list(guildId, { counts: false }); if (!all.length) return [];
   if (!at) return [await get(guildId, all[0].id)];
   const first = all.filter(r => /^Before incident/.test(r.reason) && r.at >= at - 1000).sort((a, b) => a.at - b.at)[0];
   const earlier = all.find(r => r.at < at - 1000 && !/^Before incident/.test(r.reason));
@@ -89,12 +101,12 @@ async function tick(client, now = Date.now()) {
   const { getGuildConfig } = require('./guildConfig'); let n = 0;
   for (const guild of client.guilds.cache.values()) {
     const c = getGuildConfig(guild.id); if (!c.snapshotsOn || isHeld(guild.id, now)) continue;
-    const last = (await list(guild.id))[0];
-    if (!last || now - last.at >= (c.snapshotHours || 24) * 3_600_000) { await take(guild, 'Scheduled').catch(err => log('WARN', 'Snapshot failed', { guild: guild.name, err })); n++; }
+    const last = await latestAt(guild.id);
+    if (last == null || now - last >= (c.snapshotHours || 24) * 3_600_000) { await take(guild, 'Scheduled').catch(err => log('WARN', 'Snapshot failed', { guild: guild.name, err })); n++; }
   }
   return n;
 }
 let timer = null;
 const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 30 * 60_000); timer.unref?.(); setTimeout(() => tick(client).catch(() => {}), 60_000).unref?.(); };
 
-module.exports = { KEEP, MS_DAY, hold, isHeld, forIncident, capture, take, list, get, missing, restore, tick, start };
+module.exports = { KEEP, MS_DAY, hold, isHeld, forIncident, capture, take, list, latestAt, get, missing, restore, tick, start };

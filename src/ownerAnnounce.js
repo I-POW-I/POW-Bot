@@ -22,6 +22,8 @@ const crypto = require('crypto');
 
 const globalConfig = require('./globalConfig');
 const announcements = require('./announcements');
+const tasks = require('./tasks');
+const { isOwner } = require('./permissions');
 const { getGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 
@@ -201,6 +203,7 @@ function viewReview(client, nonce, d, note) {
   }
   const hasLast = chosen.some(g => lastChannel(g));
   components.push(row(btn(`owner:ann_last:${nonce}`, 'Use the channels from last time', ButtonStyle.Secondary, !hasLast), btn(`owner:ann_servers:${nonce}:0`, 'Back to servers'),
+    btn(`owner:ann_sched:${nonce}`, 'Schedule…', ButtonStyle.Secondary, !willSend),
     btn(`owner:ann_confirm:${nonce}`, willSend ? `Send to ${willSend} server(s)` : 'Nothing to send', ButtonStyle.Primary, !willSend)));
   return { content: null, embeds: [embed], components };
 }
@@ -229,6 +232,20 @@ function viewConfirm(client, nonce, d) {
   };
 }
 
+const scheduleModal = (nonce) => {
+  const input = (id, label, ph, required) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setPlaceholder(ph).setStyle(TextInputStyle.Short).setRequired(required).setMaxLength(12));
+  return new ModalBuilder().setCustomId(`owner:ann_schedmodal:${nonce}`).setTitle('Schedule this announcement').addComponents(
+    input('kind', 'How often: once, daily or weekly', 'once', true), input('time', 'Time (UK, 24-hour)', '09:00', true),
+    input('date', 'Date (for once)', '2026-12-25 or 25/12/2026', false), input('day', 'Day (for weekly)', 'Mon, Tue, Wed…', false));
+};
+
+function viewScheduled(task) {
+  return { content: null, embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Scheduled').setDescription([
+    `**${tasks.labelOf(task)}**`, tasks.describe(task) + ' (UK time)', `Goes to ${task.data.guildIds.length} server(s) you chose now. It uses the channels shown in the review.`,
+    task.schedule.kind === 'once' ? null : 'It posts the same text every time. Delete the task when you want it to stop.',
+    '', 'The owner can pause, run or delete it under Scheduled tasks.'].filter(v => v !== null).join('\n'))], components: [row(backToSection())] };
+}
+
 async function viewHistory() {
   const items = await announcements.recent(10);
   return {
@@ -242,19 +259,38 @@ async function viewHistory() {
 
 // ── Sending ───────────────────────────────────────────────────────────────────
 
-async function send(interaction, client, d) {
-  const built = announcements.build(d.style, d.values, d.format);
+/**
+ * Post one announcement. `plan` is { style, values, format, guilds: [guild], overrides: Map(guildId -> channelId) }.
+ * Used by "Send now" and by the scheduled task, so both behave the same way.
+ */
+async function deliver(plan, actor, by) {
+  const built = announcements.build(plan.style, plan.values, plan.format);
+  if (built.error) throw new Error(built.error);
   const sent = [], failed = [], skipped = [];
-  for (const guild of selectedGuilds(client, d)) {
-    const target = targetFor(guild, d);
+  for (const guild of plan.guilds) {
+    const target = targetFor(guild, plan);
     if (!target) { skipped.push(guild.name); continue; }
     try { await target.channel.send(built.payload); sent.push(guild); } catch (err) { failed.push(`${guild.name} (${err.message.slice(0, 40)})`); }
     await new Promise(r => setTimeout(r, 400));
   }
-  globalConfig.update(s => { for (const [gid, ch] of d.overrides) if (sent.some(g => g.id === gid)) s.announce.lastChannels[gid] = ch; });
-  await announcements.record({ style: d.style, title: built.title, payload: built.payload, by: interaction.user.tag || interaction.user.id, servers: sent.length });
-  audit({ action: 'Announcement sent', actor: interaction.user, details: `"${built.title}" (${d.style}) to ${sent.length} server(s), ${failed.length + skipped.length} not reached` });
+  globalConfig.update(s => { for (const [gid, ch] of plan.overrides) if (sent.some(g => g.id === gid)) s.announce.lastChannels[gid] = ch; });
+  await announcements.record({ style: plan.style, title: built.title, payload: built.payload, by, servers: sent.length });
+  audit({ action: plan.scheduled ? 'Scheduled announcement sent' : 'Announcement sent', actor, details: `"${built.title}" (${plan.style}) to ${sent.length} server(s), ${failed.length + skipped.length} not reached` });
   return { sent: sent.length, failed, skipped };
+}
+
+const send = (interaction, client, d) => deliver({ style: d.style, values: d.values, format: d.format, guilds: selectedGuilds(client, d), overrides: d.overrides }, interaction.user, interaction.user.tag || interaction.user.id);
+
+/** What a scheduled announcement does when its time comes. Throws (so the task shows as failed) when nobody got it. */
+async function deliverScheduled(client, data) {
+  if (!data?.style || !announcements.STYLES[data.style]) throw new Error('The saved announcement is missing or no longer valid');
+  const ids = new Set(data.guildIds || []);
+  const guilds = guildsOf(client).filter(g => ids.has(g.id));
+  const gone = ids.size - guilds.length;
+  const r = await deliver({ style: data.style, values: data.values, format: { ...announcements.DEFAULT_FORMAT, ...(data.format || {}) }, guilds, overrides: new Map(Object.entries(data.overrides || {})), scheduled: true }, 'scheduled task', 'scheduled task');
+  const notes = [r.skipped.length ? `${r.skipped.length} had no channel to post in` : null, r.failed.length ? `${r.failed.length} failed` : null, gone ? `${gone} left or blocked` : null].filter(Boolean);
+  if (!r.sent) throw new Error(`Nobody received it${notes.length ? ` (${notes.join(', ')})` : ''}`);
+  return `Posted in ${r.sent} server(s)${notes.length ? `; ${notes.join(', ')}` : ''}`;
 }
 
 // ── Interaction routing ───────────────────────────────────────────────────────
@@ -354,6 +390,24 @@ async function handle(interaction, client) {
       await respond(interaction, viewReview(client, nonce, d, `Using the channels from last time in ${used} server(s).`));
       return true;
     }
+    case 'ann_sched':
+      if (!isOwner(uid)) { await respond(interaction, viewReview(client, nonce, d, 'Only the bot owner can schedule an announcement.')); return true; }
+      await interaction.showModal(scheduleModal(nonce)); return true;
+    case 'ann_schedmodal': {
+      if (!isOwner(uid)) { await respond(interaction, viewReview(client, nonce, d, 'Only the bot owner can schedule an announcement.')); return true; }
+      const f = (k) => { try { return interaction.fields.getTextInputValue(k).trim(); } catch { return ''; } };
+      const kind = f('kind').toLowerCase();
+      if (!['once', 'daily', 'weekly'].includes(kind)) { await respond(interaction, viewReview(client, nonce, d, 'How often should be once, daily or weekly.')); return true; }
+      const built = announcements.build(d.style, d.values, d.format);
+      const guildIds = selectedGuilds(client, d).filter(g => targetFor(g, d)).map(g => g.id);
+      if (built.error || !guildIds.length) { await respond(interaction, viewReview(client, nonce, d, built.error || 'No chosen server has a channel I can post in.')); return true; }
+      const r = tasks.create({ type: 'announce', kind, time: f('time'), day: f('day'), date: f('date'), by: interaction.user,
+        data: { title: built.title, style: d.style, values: { ...d.values }, format: JSON.parse(JSON.stringify(d.format)), guildIds, overrides: Object.fromEntries([...d.overrides].filter(([id]) => guildIds.includes(id))) } });
+      if (!r.ok) { await respond(interaction, viewReview(client, nonce, d, r.error)); return true; }
+      drafts.delete(nonce);
+      await respond(interaction, viewScheduled(r.task));
+      return true;
+    }
     case 'ann_confirm': await respond(interaction, viewConfirm(client, nonce, d)); return true;
     case 'ann_send': {
       drafts.delete(nonce);
@@ -371,4 +425,4 @@ async function handle(interaction, client) {
   }
 }
 
-module.exports = { viewHome, viewFormat, handle, _drafts: drafts, _targetFor: targetFor, _announcementChannel: announcementChannel };
+module.exports = { viewHome, viewFormat, handle, deliver, deliverScheduled, _drafts: drafts, _targetFor: targetFor, _announcementChannel: announcementChannel };

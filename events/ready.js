@@ -10,6 +10,7 @@ const { initGuild }                                = require('../src/memberTrack
 const { init: initDatabase }                       = require('../src/database');
 const { startStreamerPoller }                      = require('../src/streamerPoller');
 const { startGamePoller }                          = require('../src/gamePoller');
+const { startFeedPoller }                          = require('../src/feeds');
 
 module.exports = {
   name: Events.ClientReady,
@@ -96,6 +97,7 @@ module.exports = {
     startStatusUpdater(client);
     startStreamerPoller(client);
     startGamePoller(client);
+    startFeedPoller(client);
     require('../src/raid').startTimer(client);        // ends raid mode when its time is up
     await updatePanel(client);
 
