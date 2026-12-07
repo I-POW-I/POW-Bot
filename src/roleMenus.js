@@ -13,10 +13,11 @@
  * changed after it is posted: refresh() rewrites the message in place.
  */
 
-const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const roleGuard = require('./roleGuard');
+const looks = require('./ui/looks');
 
 const MAX_MENUS = 5;
 const TYPES = { select: 'Drop-down', buttons: 'Buttons', reactions: 'Reactions' };
@@ -67,6 +68,9 @@ const itemOf = (menu, role) => {
   return { label: (i.label || role.name).slice(0, 80), emoji: cleanEmoji(i.emoji), description: i.description ? String(i.description).slice(0, 100) : null };
 };
 
+/** The colours Discord offers for a button: these four and no others. */
+const BUTTON_STYLES = { grey: { label: 'Grey', style: ButtonStyle.Secondary }, blue: { label: 'Blue', style: ButtonStyle.Primary }, green: { label: 'Green', style: ButtonStyle.Success }, red: { label: 'Red', style: ButtonStyle.Danger } };
+
 function build(guild, menu) {
   const type = typeOf(menu), mode = modeOf(menu);
   const roles = menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean).slice(0, maxRolesFor(type));
@@ -75,24 +79,29 @@ function build(guild, menu) {
   const hint = { select: { multi: 'Pick any', single: 'Pick one', add: 'Pick any · roles cannot be taken back here', remove: 'Pick the roles to take off' },
     buttons: { multi: 'Press a button to get a role, press again to drop it', single: 'Press a button. You can hold one at a time', add: 'Press a button to get a role', remove: 'Press a button to take a role off' },
     reactions: { multi: 'React to get a role, take your reaction away to drop it', single: 'React to get a role. You can hold one at a time', add: 'React to get a role', remove: 'React to take a role off' } }[type][mode];
-  const embed = new EmbedBuilder().setColor(Number.isInteger(menu.colour) ? menu.colour : 0x5865F2).setAuthor({ name: hint }).setTitle(menu.title)
-    .setDescription([menu.description, lines.join('\n')].filter(Boolean).join('\n\n').slice(0, 4000));
-  const base = { embeds: [embed], allowedMentions: { parse: [] } };
-  if (type === 'reactions') return { ...base, components: [] };
+  const spec = { title: menu.title, hint, rows: [], blocks: [] };
+  if (menu.description) spec.blocks.push({ type: 'text', value: menu.description });
+  spec.blocks.push({ type: 'section', name: 'Roles', value: lines.join('\n').slice(0, 1000), bare: true });
   if (type === 'buttons') {
-    const rows = [];
     roles.forEach((r, i) => {
-      if (i % 5 === 0) rows.push(new ActionRowBuilder());
-      const it = itemOf(menu, r), b = new ButtonBuilder().setCustomId(`rolemenu:${menu.id}:${r.id}`).setLabel(it.label).setStyle(ButtonStyle.Secondary);
+      if (i % 5 === 0) spec.rows.push(new ActionRowBuilder());
+      const it = itemOf(menu, r), b = new ButtonBuilder().setCustomId(`rolemenu:${menu.id}:${r.id}`).setLabel(it.label).setStyle(BUTTON_STYLES[menu.buttonColour]?.style ?? ButtonStyle.Secondary);
       if (it.emoji) b.setEmoji(forComponent(it.emoji));
-      rows[rows.length - 1].addComponents(b);
+      spec.rows[spec.rows.length - 1].addComponents(b);
     });
-    return { ...base, components: rows };
+  } else if (type !== 'reactions') {
+    const select = new StringSelectMenuBuilder().setCustomId(`rolemenu:${menu.id}`).setPlaceholder(mode === 'remove' ? 'Choose roles to take off…' : mode === 'single' ? 'Choose a role…' : 'Choose your roles…')
+      .setMinValues(0).setMaxValues(mode === 'single' ? 1 : roles.length)
+      .addOptions(roles.map(r => { const it = itemOf(menu, r), o = { label: it.label, value: r.id }; if (it.description) o.description = it.description; if (it.emoji) o.emoji = forComponent(it.emoji); return o; }));
+    spec.rows.push(new ActionRowBuilder().addComponents(select));
   }
-  const select = new StringSelectMenuBuilder().setCustomId(`rolemenu:${menu.id}`).setPlaceholder(mode === 'remove' ? 'Choose roles to take off…' : mode === 'single' ? 'Choose a role…' : 'Choose your roles…')
-    .setMinValues(0).setMaxValues(mode === 'single' ? 1 : roles.length)
-    .addOptions(roles.map(r => { const it = itemOf(menu, r), o = { label: it.label, value: r.id }; if (it.description) o.description = it.description; if (it.emoji) o.emoji = forComponent(it.emoji); return o; }));
-  return { ...base, components: [new ActionRowBuilder().addComponents(select)] };
+  // Menus made before looks existed keep the plain embed they always had. A bare role list ("Roles" heading left out) is used for it.
+  const look = looks.resolve(menu.look ? { ...menu.look, colour: Number.isInteger(menu.colour) ? menu.colour : undefined } : { style: 'embed', banner: false, colour: Number.isInteger(menu.colour) ? menu.colour : undefined });
+  const out = looks.render(spec, look, guild);
+  // The payload is what a new message needs; `edit` and `card` ride along (not enumerable) for refresh().
+  const payload = { ...out.send, allowedMentions: { parse: [] } };
+  Object.defineProperties(payload, { edit: { value: { ...out.edit, allowedMentions: { parse: [] } } }, card: { value: out.card } });
+  return payload;
 }
 
 const reactionRoles = (guild, menu) => menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean).map(r => ({ role: r, emoji: itemOf(menu, r).emoji })).filter(x => x.emoji);
@@ -108,16 +117,27 @@ async function post(guild, menu, channel) {
   return sent.id;
 }
 
-/** Rewrite a posted menu in place. Returns { ok, error? }. */
+/**
+ * Rewrite a posted menu. Returns { ok, messageId?, error? }.
+ * A card and a classic message cannot be turned into each other, so when the look moves between the two the menu is posted
+ * again and the old message removed: `messageId` is then the new one and the caller has to save it.
+ */
 async function refresh(guild, menu) {
   const channel = guild.channels.cache.get(menu.channelId);
   const msg = channel && menu.messageId ? await channel.messages.fetch(menu.messageId).catch(() => null) : null;
   if (!msg) return { ok: false, error: 'The posted message is gone. Post the menu again.' };
   try {
-    await msg.edit(build(guild, menu));
-    if (typeOf(menu) === 'reactions') { await msg.reactions.removeAll().catch(() => {}); await addReactions(msg, guild, menu); }
-    else if (msg.reactions.cache.size) await msg.reactions.removeAll().catch(() => {});
-    return { ok: true };
+    const payload = build(guild, menu);
+    if (looks.isCard(msg) === payload.card) {
+      await msg.edit(payload.edit);
+      if (typeOf(menu) === 'reactions') { await msg.reactions.removeAll().catch(() => {}); await addReactions(msg, guild, menu); }
+      else if (msg.reactions.cache.size) await msg.reactions.removeAll().catch(() => {});
+      return { ok: true, messageId: msg.id };
+    }
+    const sent = await channel.send(payload);
+    if (typeOf(menu) === 'reactions') await addReactions(sent, guild, menu);
+    await msg.delete().catch(() => {});
+    return { ok: true, messageId: sent.id };
   } catch (err) {
     if (err.code === 'NO_ROLES') return { ok: false, error: err.message };
     log('WARN', 'Could not update a role menu', { guild: guild.name, err });
@@ -236,5 +256,5 @@ async function onReaction(reaction, user, added) {
 
 module.exports = {
   MAX_MENUS, MAX_ROLES, MAX_ROLES_OF, TYPES, MODES, limitFor: (guildId) => require('./limits').of(guildId, 'roleMenus'),
-  menus, saveMenus, newId, problems, build, post, refresh, handle, onReaction, plan, itemOf, typeOf, modeOf, maxRolesFor, cleanEmoji, reactionRoles,
+  BUTTON_STYLES, menus, saveMenus, newId, problems, build, post, refresh, handle, onReaction, plan, itemOf, typeOf, modeOf, maxRolesFor, cleanEmoji, reactionRoles,
 };

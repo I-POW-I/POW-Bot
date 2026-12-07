@@ -6,7 +6,7 @@
  * can hold from it. Everything stays editable after posting: Save changes rewrites the posted message in place.
  * The draft lives in memory only until it is posted or saved.
  *
- * customIds: setup:roles[:new|newmodal|preset|dr|dc|dreq|dt|dm|dtext|dtextmodal|dlimit|dlimitmodal|di|dimodal|dpost|dsave|dcancel|
+ * customIds: setup:roles[:new|newmodal|preset|dr|dc|dreq|dt|dm|dtext|dtextmodal|dlimit|dlimitmodal|di|dimodal|dlook|dbanner|dbtn|dpost|dsave|dcancel|
  *                        open|edit|repost|delete|delete_yes[:<menu id or role id>]]
  */
 
@@ -19,6 +19,7 @@ const menus = require('./roleMenus');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 const expiry = require('./expiry');
+const looks = require('./ui/looks');
 
 const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, missingIn, respond } = kit;
 const PAGES = ['roles'];
@@ -63,8 +64,9 @@ const VIEWS = { roles: (guild, user, note) => viewRoles(guild, user, note) };
 
 /** A draft made from a saved menu, so it can be changed and then saved back. */
 const draftOf = (m) => ({ editing: m.id, title: m.title, description: m.description || '', colour: m.colour ?? null, type: menus.typeOf(m), mode: menus.modeOf(m),
-  roleIds: [...m.roleIds], items: JSON.parse(JSON.stringify(m.items || {})), channelId: m.channelId, requiredRoleId: m.requiredRoleId || null, maxRoles: m.maxRoles || 0 });
-const blankDraft = (o = {}) => ({ editing: null, title: 'Pick your roles', description: '', colour: null, type: 'select', mode: 'multi', roleIds: [], items: {}, channelId: null, requiredRoleId: null, maxRoles: 0, ...o });
+  roleIds: [...m.roleIds], items: JSON.parse(JSON.stringify(m.items || {})), channelId: m.channelId, requiredRoleId: m.requiredRoleId || null, maxRoles: m.maxRoles || 0,
+  style: m.look?.style || 'embed', banner: m.look ? m.look.banner !== false : false, buttonColour: m.buttonColour || 'grey' });
+const blankDraft = (o = {}) => ({ editing: null, title: 'Pick your roles', description: '', colour: null, type: 'select', mode: 'multi', roleIds: [], items: {}, channelId: null, requiredRoleId: null, maxRoles: 0, style: 'fancy', banner: true, buttonColour: 'grey', ...o });
 
 function viewDraft(guild, user, note) {
   const d = drafts.get(key(guild, user));
@@ -74,6 +76,8 @@ function viewDraft(guild, user, note) {
   const lines = [note, `**Title:** ${d.title}`, d.description ? `**Text:** ${clip(d.description, 300)}` : null,
     `**Roles (${d.roleIds.length}/${cap}):**${roleLines.length ? `\n${roleLines.join('\n')}` : ' *choose below*'}`,
     `**Shown as:** ${menus.TYPES[d.type]}`, `**Mode:** ${menus.MODES[d.mode].label}: ${menus.MODES[d.mode].desc}`,
+    `**Look:** ${looks.STYLES[d.style] || looks.STYLES.embed}${d.style === 'fancy' || d.style === 'card' ? (d.banner ? ' with a header picture' : ' without a header picture') : ''}`,
+    d.type === 'buttons' ? `**Button colour:** ${menus.BUTTON_STYLES[d.buttonColour]?.label || 'Grey'}` : null,
     d.colour != null ? `**Colour:** #${hex(d.colour)}` : null,
     d.requiredRoleId ? `**Needs the role:** <@&${d.requiredRoleId}>` : null, d.maxRoles ? `**Most roles one member can hold from it:** ${d.maxRoles}` : null,
     `**Channel:** ${chan(d.channelId)}`].filter(Boolean).join('\n');
@@ -88,12 +92,13 @@ function viewDraft(guild, user, note) {
   return { embeds: [frame(d.editing ? 'Change role menu' : 'New role menu', lines)], components: [
     row(rs), second,
     row(btn('setup:roles:dt', `Shown as: ${menus.TYPES[d.type]}`), btn('setup:roles:dm', `Mode: ${menus.MODES[d.mode].label}`), btn('setup:roles:dtext', 'Text and colour…'), btn('setup:roles:di', 'Role details…', ButtonStyle.Secondary, !d.roleIds.length), btn('setup:roles:dlimit', 'Limit…')),
-    row(d.editing ? btn('setup:roles:dsave', 'Save changes', ButtonStyle.Success, !d.roleIds.length) : btn('setup:roles:dpost', 'Post menu', ButtonStyle.Success, !d.roleIds.length || !d.channelId), btn('setup:roles:dcancel', 'Cancel', ButtonStyle.Danger)),
+    row(d.editing ? btn('setup:roles:dsave', 'Save changes', ButtonStyle.Success, !d.roleIds.length) : btn('setup:roles:dpost', 'Post menu', ButtonStyle.Success, !d.roleIds.length || !d.channelId),
+      btn('setup:roles:dlook', `Look: ${looks.STYLES[d.style] || looks.STYLES.embed}`), btn('setup:roles:dbtn', `Buttons: ${menus.BUTTON_STYLES[d.buttonColour]?.label || 'Grey'}`, menus.BUTTON_STYLES[d.buttonColour]?.style ?? ButtonStyle.Secondary, d.type !== 'buttons'), btn('setup:roles:dbanner', `Header picture: ${d.banner ? 'on' : 'off'}`, ButtonStyle.Secondary, !['fancy', 'card'].includes(d.style)), btn('setup:roles:dcancel', 'Cancel', ButtonStyle.Danger)),
   ] };
 }
 
 function viewMenu(guild, menu, note) {
-  const lines = [note, `**Channel:** ${chan(menu.channelId)}`, `**Shown as:** ${describeMenu(menu)}`, `**Roles:** ${menu.roleIds.map(id => `<@&${id}>`).join(' ')}`,
+  const lines = [note, `**Channel:** ${chan(menu.channelId)}`, `**Shown as:** ${describeMenu(menu)}`, `**Look:** ${looks.STYLES[menu.look?.style] || looks.STYLES.embed}`, `**Roles:** ${menu.roleIds.map(id => `<@&${id}>`).join(' ')}`,
     menu.requiredRoleId ? `**Needs the role:** <@&${menu.requiredRoleId}>` : null, menu.maxRoles ? `**Most roles one member can hold from it:** ${menu.maxRoles}` : null,
     menu.messageId ? `[Open the message](https://discord.com/channels/${guild.id}/${menu.channelId}/${menu.messageId})` : null].filter(Boolean).join('\n');
   return { embeds: [frame(menu.title, lines)], components: [row(btn(`setup:roles:edit:${menu.id}`, 'Change it', ButtonStyle.Primary), btn(`setup:roles:repost:${menu.id}`, 'Post again'), btn(`setup:roles:delete:${menu.id}`, 'Remove menu', ButtonStyle.Danger), backButton('roles'))] };
@@ -109,7 +114,9 @@ function trouble(guild, d) {
 }
 
 const toMenu = (d, base) => ({ ...base, title: d.title, description: d.description, colour: d.colour, type: d.type, mode: d.mode, roleIds: d.roleIds,
-  items: Object.fromEntries(d.roleIds.filter(id => d.items[id]).map(id => [id, d.items[id]])), requiredRoleId: d.requiredRoleId || null, maxRoles: d.maxRoles || 0 });
+  items: Object.fromEntries(d.roleIds.filter(id => d.items[id]).map(id => [id, d.items[id]])), requiredRoleId: d.requiredRoleId || null, maxRoles: d.maxRoles || 0,
+  buttonColour: menus.BUTTON_STYLES[d.buttonColour] ? d.buttonColour : 'grey',
+  look: { style: looks.STYLES[d.style] ? d.style : 'embed', banner: d.banner !== false } });
 
 async function handle(interaction, { guild, by, action, arg }) {
   const k = key(guild, by), done = (a, d) => audit({ action: `Setup: ${a}`, actor: by, guild, details: d });
@@ -148,6 +155,9 @@ async function handle(interaction, { guild, by, action, arg }) {
     }
     if (action === 'dreq') { d.requiredRoleId = interaction.values?.[0] || null; return again(); }
     if (action === 'dt') { d.type = TYPE_ORDER[(TYPE_ORDER.indexOf(d.type) + 1) % TYPE_ORDER.length]; return again(d.roleIds.length > menus.maxRolesFor(d.type) ? noteBad(`${menus.TYPES[d.type]} menus hold up to ${menus.maxRolesFor(d.type)} roles.`) : null); }
+    if (action === 'dlook') { const order = Object.keys(looks.STYLES); d.style = order[(order.indexOf(d.style) + 1) % order.length]; return again(); }
+    if (action === 'dbtn') { const order = Object.keys(menus.BUTTON_STYLES); d.buttonColour = order[(order.indexOf(d.buttonColour) + 1) % order.length]; return again(); }
+    if (action === 'dbanner') { d.banner = !d.banner; return again(); }
     if (action === 'dm') { d.mode = MODE_ORDER[(MODE_ORDER.indexOf(d.mode) + 1) % MODE_ORDER.length]; return again(); }
     if (action === 'dtext') {
       return interaction.showModal(new ModalBuilder().setCustomId('setup:roles:dtextmodal').setTitle('Text and colour').addComponents(
@@ -212,10 +222,11 @@ async function handle(interaction, { guild, by, action, arg }) {
       const menu = toMenu(d, old);
       menus.saveMenus(guild.id, menus.menus(guild.id).map(m => m.id === menu.id ? menu : m)); drafts.delete(k);
       const r = await menus.refresh(guild, menu);
+      if (r.ok && r.messageId && r.messageId !== menu.messageId) { menu.messageId = r.messageId; menus.saveMenus(guild.id, menus.menus(guild.id).map(m => m.id === menu.id ? menu : m)); }
       done('Role menu changed', menu.title);
       return respond(interaction, viewMenu(guild, menu, r.ok ? noteGood('Saved. The message in the channel has been changed.') : noteBad(`Saved, but the message was not changed: ${r.error}`)));
     }
-  } else if (/^(dr|dc|dreq|dt|dm|dtext|dtextmodal|dlimit|dlimitmodal|di|dback|dipick|dimodal|dpost|dsave)$/.test(action)) return show(noteBad('That draft expired. Start again.'));
+  } else if (/^(dr|dc|dreq|dt|dm|dtext|dtextmodal|dlimit|dlimitmodal|di|dback|dipick|dimodal|dpost|dsave|dlook|dbanner|dbtn)$/.test(action)) return show(noteBad('That draft expired. Start again.'));
 
   const menu = menus.menus(guild.id).find(m => m.id === (arg || interaction.values?.[0]));
   if (action === 'open') return menu ? respond(interaction, viewMenu(guild, menu)) : show(noteBad('That menu no longer exists.'));

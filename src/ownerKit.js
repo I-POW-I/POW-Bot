@@ -11,6 +11,7 @@
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType: T, GuildVerificationLevel, MessageFlags } = require('discord.js');
+const looks = require('./ui/looks');
 const tpl = require('./templates');
 const kit = require('./templates/supportKit');
 const { POSTS, fill } = require('./templates/supportPosts');
@@ -235,7 +236,8 @@ async function ensurePingMenu(guild) {
   const bad = rm.problems(guild, roles.map(r => r.id));
   if (bad.length) return `The notification picker was skipped: ${bad.join('; ')}.`;
   const icons = { Announcements: '📣', 'Status Updates': '🚦', 'Beta News': '🧪', 'Giveaway Notifications': '🎁' };
-  const menu = have || { id: rm.newId(), kit: 'pings', title: 'Pick your pings', description: 'Choose what you want to hear about. Press a button to get a ping, press it again to drop it.', type: 'buttons', mode: 'multi',
+  const l = mainLook(guild.id);
+  const menu = have || { id: rm.newId(), kit: 'pings', look: { style: l.style, banner: l.banner }, colour: l.colour, title: 'Pick your pings', description: 'Choose what you want to hear about. Press a button to get a ping, press it again to drop it.', type: 'buttons', mode: 'multi',
     roleIds: roles.map(r => r.id), items: Object.fromEntries(roles.map(r => [r.id, { emoji: icons[r.name] }])), channelId: channel.id };
   try {
     const messageId = await rm.post(guild, menu, channel);
@@ -244,51 +246,97 @@ async function ensurePingMenu(guild) {
   } catch (err) { log('WARN', 'Support kit: picker not posted', { tag: 'KIT', err }); return 'The notification picker could not be posted.'; }
 }
 
+/** Give the notification picker the main look and change the posted message. Returns a line for the result, or null if there is no picker. */
+async function syncPingMenu(guild) {
+  const rm = require('./roleMenus');
+  const have = rm.menus(guild.id).find(m => m.kit === 'pings');
+  if (!have?.messageId) return null;
+  const l = mainLook(guild.id), menu = { ...have, look: { style: l.style, banner: l.banner }, colour: l.colour };
+  const r = await rm.refresh(guild, menu);
+  if (r.ok) rm.saveMenus(guild.id, rm.menus(guild.id).map(m => (m.id === menu.id ? { ...menu, messageId: r.messageId } : m)));
+  return r.ok ? 'Notification picker: updated' : `Notification picker: ${r.error}`;
+}
+
 // ── Posts ─────────────────────────────────────────────────────────────────────
 
 const postState = (guildId, key) => (state(guildId).posts || {})[key] || {};
 const savePost = (guildId, key, patch) => { const s = state(guildId); saveState(guildId, { posts: { ...(s.posts || {}), [key]: { ...postState(guildId, key), ...patch } } }); };
 const textOf = (guildId, post) => postState(guildId, post.key).custom ?? post.text;
 
+// ── How the posts look ────────────────────────────────────────────────────────
+// One look for every post (plain, embed, fancy embed or card, with or without the header picture, and a colour), and any
+// post can have its own instead. Unset means "use the main look".
+
+const mainLook = (guildId) => looks.resolve(state(guildId).look);
+const lookOf = (guildId, key) => { const p = postState(guildId, key); return looks.resolve(state(guildId).look, { style: p.style, banner: p.banner, colour: p.colour }); };
+const lookText = (l) => `${looks.STYLES[l.style]}${l.style === 'fancy' || l.style === 'card' ? (l.banner ? ' · header picture' : ' · no header picture') : ''} · ${looks.colourName(l.colour)}`;
+const specOf = (guild, post) => looks.parse(fill(guild, textOf(guild.id, post), {}), { footer: LABEL });
+const mentionsOf = (post, text) => (post.key === 'announce.first' ? { parse: [], roles: [...text.matchAll(/<@&(\d+)>/g)].map(m => m[1]) } : { parse: [] });
+const isDone = (r) => r === 'posted' || r === 'updated' || r === 'posted again';
+
 function viewPosts(guild, note) {
-  const lines = POSTS.map(p => { const s = postState(guild.id, p.key); return `${s.messageId ? '✅' : '▫️'} **${p.label}**${s.custom ? ' (reworded)' : ''}`; });
+  const main = mainLook(guild.id);
+  const lines = POSTS.map(p => { const s = postState(guild.id, p.key); return `${s.messageId ? '✅' : '▫️'} **${p.label}**${s.custom ? ' (reworded)' : ''}${s.style || s.banner != null || s.colour != null ? ` · own look: ${looks.STYLES[lookOf(guild.id, p.key).style]}` : ''}`; });
   const menu = new StringSelectMenuBuilder().setCustomId('owner:kit_post_open').setPlaceholder('Open a post…')
     .addOptions(POSTS.map(p => ({ label: p.label, value: p.key, description: postState(guild.id, p.key).messageId ? 'Posted' : 'Not posted yet' })));
-  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Posts').setDescription([note, 'Each post is made by the bot in its channel. Reword one and press Update, and the posted message changes in place.', '', ...lines].filter(Boolean).join('\n'))],
-    components: [row(menu), row(btn('owner:kit_post_all', 'Post what is missing', ButtonStyle.Success), btn('owner:kit_post_upd', 'Update all posted'), back())] };
+  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Posts').setDescription([note, 'Each post is made by the bot in its channel. Reword one and press Update, and the posted message changes in place.',
+    `**Look of the posts:** ${lookText(main)}`, '', ...lines].filter(x => x != null).join('\n'))],
+    components: [row(menu), row(btn('owner:kit_post_all', 'Post what is missing', ButtonStyle.Success), btn('owner:kit_post_upd', 'Update all posted'), btn('owner:kit_look', 'Look of the posts…', ButtonStyle.Primary), back())] };
+}
+
+function styleMenu(id, current, withDefault) {
+  const opts = Object.entries(looks.STYLES).map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: current === value }));
+  if (withDefault) opts.unshift({ label: 'Use the main look', value: 'default', description: 'Follows the look chosen for all posts', default: !current });
+  return new StringSelectMenuBuilder().setCustomId(id).setPlaceholder('How it looks').addOptions(opts);
+}
+
+function viewLook(guild, note) {
+  const l = mainLook(guild.id);
+  const lines = [note, `**Style:** ${looks.STYLES[l.style]}: ${looks.STYLE_HELP[l.style]}`, `**Header picture:** ${l.banner ? 'on' : 'off'}${l.style === 'plain' || l.style === 'embed' ? ' (only used by the fancy embed and the card)' : ''}`, `**Colour:** ${looks.colourName(l.colour)}`,
+    '', 'This is the look every post uses unless it has its own. Posts that are already up change when you press **Update all posted**. Moving to or from the card makes the bot post that message again (and remove the old one), because Discord cannot turn one into the other.'];
+  return { embeds: [new EmbedBuilder().setColor(l.colour).setTitle('Look of the posts').setDescription(lines.filter(x => x != null).join('\n'))], components: [
+    row(styleMenu('owner:kit_look_style', l.style, false)),
+    row(btn('owner:kit_look_banner', `Header picture: ${l.banner ? 'on' : 'off'}`), btn('owner:kit_look_colour', 'Colour…'), btn('owner:kit_look_preview', 'Preview the welcome post', ButtonStyle.Primary), btn('owner:kit_look_clear', 'Every post uses this')),
+    row(btn('owner:kit_post_upd', 'Update all posted', ButtonStyle.Success), back('kit_posts'))] };
 }
 
 function viewPost(guild, key, note) {
   const p = POSTS.find(x => x.key === key); if (!p) return viewPosts(guild, 'That post does not exist.');
   const s = postState(guild.id, key), text = textOf(guild.id, p), shown = fill(guild, text, {});
-  const ch = textChannel(guild, kit.NAMES[p.channel]);
+  const ch = textChannel(guild, kit.NAMES[p.channel]), l = lookOf(guild.id, key), own = s.style || s.banner != null || s.colour != null;
   return { embeds: [new EmbedBuilder().setColor(s.messageId ? GREEN : AMBER).setTitle(p.label).setDescription([
-    note, `Goes in ${ch ? `<#${ch.id}>` : `**${kit.NAMES[p.channel]}** (not made yet: run step 1)`} · ${s.messageId ? 'posted' : 'not posted yet'}${s.custom ? ' · reworded' : ''}`, '', clip(shown, 3000),
-  ].filter(Boolean).join('\n'))], components: [row(
-    btn(`owner:kit_post_edit:${key}`, 'Reword…'), btn(`owner:kit_post_send:${key}`, s.messageId ? 'Update posted message' : 'Post it', ButtonStyle.Success),
-    btn(`owner:kit_post_again:${key}`, 'Post again', ButtonStyle.Secondary, !s.messageId), btn(`owner:kit_post_reset:${key}`, 'Back to the original', ButtonStyle.Secondary, !s.custom), back('kit_posts'),
-  )] };
+    note, `Goes in ${ch ? `<#${ch.id}>` : `**${kit.NAMES[p.channel]}** (not made yet: run step 1)`} · ${s.messageId ? 'posted' : 'not posted yet'}${s.custom ? ' · reworded' : ''}`,
+    `Look: ${lookText(l)}${own ? ' (its own)' : ' (the main look)'}`, '', clip(shown, 2800),
+  ].filter(Boolean).join('\n'))], components: [
+    row(styleMenu(`owner:kit_post_style:${key}`, s.style, true)),
+    row(btn(`owner:kit_post_edit:${key}`, 'Reword…'), btn(`owner:kit_post_send:${key}`, s.messageId ? 'Update posted message' : 'Post it', ButtonStyle.Success),
+      btn(`owner:kit_post_again:${key}`, 'Post again', ButtonStyle.Secondary, !s.messageId), btn(`owner:kit_post_reset:${key}`, 'Back to the original', ButtonStyle.Secondary, !s.custom), back('kit_posts')),
+    row(btn(`owner:kit_post_banner:${key}`, `Header picture: ${s.banner == null ? 'main look' : s.banner ? 'on' : 'off'}`), btn(`owner:kit_post_colour:${key}`, 'Colour…'), btn(`owner:kit_post_preview:${key}`, 'Preview', ButtonStyle.Primary),
+      btn(`owner:kit_post_ownlook:${key}`, 'Use the main look', ButtonStyle.Secondary, !own)),
+  ] };
 }
 
-/** Make or change one post. Returns 'posted' | 'updated' | a reason it could not be done. */
+/** Make or change one post. Returns 'posted' | 'updated' | 'posted again' | a reason it could not be done. */
 async function sendPost(guild, post, { again = false } = {}) {
   const ch = textChannel(guild, kit.NAMES[post.channel]);
   if (!ch || !ch.isTextBased()) return `the channel ${kit.NAMES[post.channel]} is not there yet`;
-  const content = fill(guild, textOf(guild.id, post), {}).slice(0, 2000);
-  const allowed = post.key === 'announce.first' ? { parse: [], roles: [...content.matchAll(/<@&(\d+)>/g)].map(m => m[1]) } : { parse: [] };
+  const out = looks.render(specOf(guild, post), lookOf(guild.id, post.key), guild);
+  const allowedMentions = mentionsOf(post, textOf(guild.id, post));
   const s = postState(guild.id, post.key);
   try {
-    if (s.messageId && !again) {
-      const old = await ch.messages.fetch(s.messageId).catch(() => null);
-      if (old) { await old.edit({ content, allowedMentions: allowed }); return 'updated'; }
-    }
-    if (s.messageId && again) { const old = await ch.messages.fetch(s.messageId).catch(() => null); await old?.delete().catch(() => {}); }
-    const sent = await ch.send({ content, allowedMentions: allowed });
+    const old = s.messageId ? await ch.messages.fetch(s.messageId).catch(() => null) : null;
+    if (old && !again && looks.isCard(old) === out.card) { await old.edit({ ...out.edit, allowedMentions }); return 'updated'; }
+    const sent = await ch.send({ ...out.send, allowedMentions });
+    if (old) await old.delete().catch(() => {});   // after the new one is up, so a refused message never leaves the channel empty
     if (post.pin) await sent.pin().catch(() => {});
     savePost(guild.id, post.key, { channelId: ch.id, messageId: sent.id });
-    return 'posted';
-  } catch (err) { log('WARN', 'Support kit: post failed', { tag: 'KIT', post: post.key, err }); return 'Discord refused it (is the bot allowed to post there?)'; }
+    return old ? 'posted again' : 'posted';
+  } catch (err) { log('WARN', 'Support kit: post failed', { tag: 'KIT', post: post.key, err }); return 'Discord refused it (is the bot allowed to post there, and to attach pictures?)'; }
 }
+
+const colourModal = (id, title, current) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(row(
+  new TextInputBuilder().setCustomId('colour').setLabel('Colour: 6 letters/digits, or a name').setStyle(TextInputStyle.Short).setMaxLength(12).setRequired(false)
+    .setPlaceholder('5865F2, or blue purple green gold orange red pink teal grey').setValue(current != null ? looks.hex(current) : '')));
 
 const editModal = (guild, key) => {
   const p = POSTS.find(x => x.key === key);
@@ -383,9 +431,28 @@ async function handle(interaction, client) {
       audit({ action: 'Support server post reworded', actor: by, guild, details: key });
       return go(viewPost(guild, key, 'Saved. Press Update posted message to change it in the channel.'));
     }
+    if (action === 'kit_look_colourm' || action === 'kit_post_colourm') {
+      const c = looks.parseColour(interaction.fields.getTextInputValue('colour'));
+      const back2 = (note) => (action === 'kit_look_colourm' ? viewLook(guild, note) : viewPost(guild, key, note));
+      if (c === undefined) return go(back2('⚠️ That is not a colour. Use six letters or digits like 5865F2, or a name like blue.'));
+      if (action === 'kit_look_colourm') saveState(guild.id, { look: { ...(state(guild.id).look || {}), colour: c ?? undefined } });
+      else savePost(guild.id, key, { colour: c ?? undefined });
+      return go(back2(c == null ? 'Back to the usual blue.' : 'Colour saved. Press Update to change the posted message.'));
+    }
     return false;
   }
-  if (interaction.isStringSelectMenu()) return action === 'kit_post_open' ? go(viewPost(guild, interaction.values[0])) : false;
+  if (interaction.isStringSelectMenu()) {
+    const v = interaction.values[0];
+    if (action === 'kit_post_open') return go(viewPost(guild, v));
+    if (action === 'kit_look_style') { if (!looks.STYLES[v]) return false; saveState(guild.id, { look: { ...(state(guild.id).look || {}), style: v } }); return go(viewLook(guild, `Style: ${looks.STYLES[v]}. Press Update all posted to change what is already up.`)); }
+    if (action === 'kit_post_style') {
+      if (!POSTS.some(x => x.key === key)) return go(viewPosts(guild, 'That post does not exist.'));
+      if (v !== 'default' && !looks.STYLES[v]) return false;
+      savePost(guild.id, key, { style: v === 'default' ? undefined : v });
+      return go(viewPost(guild, key, 'Look changed. Press Update posted message to change it in the channel, or Preview to see it first.'));
+    }
+    return false;
+  }
 
   switch (action) {
     case 'kit_home': return go(viewHome(guild));
@@ -397,11 +464,28 @@ async function handle(interaction, client) {
     case 'kit_setup': return go(viewSetupConfirm());
     case 'kit_setup_go': await wait(); return go(await setup(guild, by));
     case 'kit_posts': return go(viewPosts(guild));
+    case 'kit_look': return go(viewLook(guild));
+    case 'kit_look_banner': saveState(guild.id, { look: { ...(state(guild.id).look || {}), banner: !mainLook(guild.id).banner } }); return go(viewLook(guild));
+    case 'kit_look_colour': await interaction.showModal(colourModal('owner:kit_look_colourm', 'Colour of the posts', mainLook(guild.id).colour)); return true;
+    case 'kit_look_clear': {
+      const posts = Object.fromEntries(Object.entries(state(guild.id).posts || {}).map(([k, v]) => [k, { ...v, style: undefined, banner: undefined, colour: undefined }]));
+      saveState(guild.id, { posts }); return go(viewLook(guild, 'Every post now uses this look. Press Update all posted to change what is already up.'));
+    }
+    case 'kit_look_preview': case 'kit_post_preview': {
+      const p = POSTS.find(x => x.key === (action === 'kit_post_preview' ? key : 'start.welcome')); if (!p) return go(viewPosts(guild, 'That post does not exist.'));
+      await wait();
+      const out = looks.render(specOf(guild, p), action === 'kit_post_preview' ? lookOf(guild.id, p.key) : mainLook(guild.id), guild);
+      await interaction.followUp({ ...out.send, allowedMentions: { parse: [] }, flags: MessageFlags.Ephemeral | (out.card ? MessageFlags.IsComponentsV2 : 0) }).catch(err => log('WARN', 'Support kit: preview failed', { tag: 'KIT', err }));
+      return true;
+    }
+    case 'kit_post_banner': { const cur = postState(guild.id, key).banner; savePost(guild.id, key, { banner: cur == null ? true : cur ? false : undefined }); return go(viewPost(guild, key)); }
+    case 'kit_post_colour': if (!POSTS.some(x => x.key === key)) return go(viewPosts(guild, 'That post does not exist.')); await interaction.showModal(colourModal(`owner:kit_post_colourm:${key}`, 'Colour of this post', lookOf(guild.id, key).colour)); return true;
+    case 'kit_post_ownlook': savePost(guild.id, key, { style: undefined, banner: undefined, colour: undefined }); return go(viewPost(guild, key, 'This post follows the main look again.'));
     case 'kit_post_edit': { const p = POSTS.find(x => x.key === key); if (!p) return go(viewPosts(guild, 'That post does not exist.')); await interaction.showModal(editModal(guild, key)); return true; }
     case 'kit_post_send': case 'kit_post_again': {
       const p = POSTS.find(x => x.key === key); if (!p) return go(viewPosts(guild, 'That post does not exist.'));
       await wait(); const r = await sendPost(guild, p, { again: action === 'kit_post_again' });
-      return go(viewPost(guild, key, r === 'posted' || r === 'updated' ? `Done: ${r}.` : `⚠️ Not done: ${r}.`));
+      return go(viewPost(guild, key, isDone(r) ? `Done: ${r}.` : `⚠️ Not done: ${r}.`));
     }
     case 'kit_post_reset': savePost(guild.id, key, { custom: undefined }); return go(viewPost(guild, key, 'Back to the original text. Press Update posted message to change it in the channel.'));
     case 'kit_post_all': case 'kit_post_upd': {
@@ -411,6 +495,7 @@ async function handle(interaction, client) {
         if (action === 'kit_post_all' ? has : !has) continue;
         out.push(`${p.label}: ${await sendPost(guild, p)}`);
       }
+      if (action === 'kit_post_upd') { const line = await syncPingMenu(guild); if (line) out.push(line); }
       audit({ action: action === 'kit_post_all' ? 'Support server posts made' : 'Support server posts updated', actor: by, guild, details: `${out.length}` });
       return go(viewPosts(guild, out.length ? out.join('\n') : 'Nothing to do.'));
     }
