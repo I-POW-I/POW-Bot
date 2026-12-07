@@ -1,5 +1,5 @@
 /**
- * The header picture for the fancier post looks: a wide dark banner with a soft glow in the post's colour, a thin accent
+ * The banner image for the Embed with fields and Container formats: a wide dark banner with a soft glow in the post's colour, a thin accent
  * line, a small label (usually the server's name) and the title in large type. Drawn here, so nothing is downloaded.
  */
 

@@ -246,7 +246,7 @@ async function ensurePingMenu(guild) {
   } catch (err) { log('WARN', 'Support kit: picker not posted', { tag: 'KIT', err }); return 'The notification picker could not be posted.'; }
 }
 
-/** Give the notification picker the main look and change the posted message. Returns a line for the result, or null if there is no picker. */
+/** Give the notification picker the main format and change the posted message. Returns a line for the result, or null if there is no picker. */
 async function syncPingMenu(guild) {
   const rm = require('./roleMenus');
   const have = rm.menus(guild.id).find(m => m.kit === 'pings');
@@ -264,39 +264,39 @@ const savePost = (guildId, key, patch) => { const s = state(guildId); saveState(
 const textOf = (guildId, post) => postState(guildId, post.key).custom ?? post.text;
 
 // ── How the posts look ────────────────────────────────────────────────────────
-// One look for every post (plain, embed, fancy embed or card, with or without the header picture, and a colour), and any
-// post can have its own instead. Unset means "use the main look".
+// One format for every post (message, embed, embed with fields or container, with or without the banner image, and a colour),
+// and any post can have its own instead. Unset means "use the main format".
 
 const mainLook = (guildId) => looks.resolve(state(guildId).look);
 const lookOf = (guildId, key) => { const p = postState(guildId, key); return looks.resolve(state(guildId).look, { style: p.style, banner: p.banner, colour: p.colour }); };
-const lookText = (l) => `${looks.STYLES[l.style]}${l.style === 'fancy' || l.style === 'card' ? (l.banner ? ' · header picture' : ' · no header picture') : ''} · ${looks.colourName(l.colour)}`;
+const lookText = (l) => `${looks.STYLES[l.style]}${l.style === 'fields' || l.style === 'container' ? (l.banner ? ' · banner image' : ' · no banner image') : ''} · ${looks.colourName(l.colour)}`;
 const specOf = (guild, post) => looks.parse(fill(guild, textOf(guild.id, post), {}), { footer: LABEL });
 const mentionsOf = (post, text) => (post.key === 'announce.first' ? { parse: [], roles: [...text.matchAll(/<@&(\d+)>/g)].map(m => m[1]) } : { parse: [] });
 const isDone = (r) => r === 'posted' || r === 'updated' || r === 'posted again';
 
 function viewPosts(guild, note) {
   const main = mainLook(guild.id);
-  const lines = POSTS.map(p => { const s = postState(guild.id, p.key); return `${s.messageId ? '✅' : '▫️'} **${p.label}**${s.custom ? ' (reworded)' : ''}${s.style || s.banner != null || s.colour != null ? ` · own look: ${looks.STYLES[lookOf(guild.id, p.key).style]}` : ''}`; });
+  const lines = POSTS.map(p => { const s = postState(guild.id, p.key); return `${s.messageId ? '✅' : '▫️'} **${p.label}**${s.custom ? ' (reworded)' : ''}${s.style || s.banner != null || s.colour != null ? ` · own format: ${looks.STYLES[lookOf(guild.id, p.key).style]}` : ''}`; });
   const menu = new StringSelectMenuBuilder().setCustomId('owner:kit_post_open').setPlaceholder('Open a post…')
     .addOptions(POSTS.map(p => ({ label: p.label, value: p.key, description: postState(guild.id, p.key).messageId ? 'Posted' : 'Not posted yet' })));
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Posts').setDescription([note, 'Each post is made by the bot in its channel. Reword one and press Update, and the posted message changes in place.',
-    `**Look of the posts:** ${lookText(main)}`, '', ...lines].filter(x => x != null).join('\n'))],
-    components: [row(menu), row(btn('owner:kit_post_all', 'Post what is missing', ButtonStyle.Success), btn('owner:kit_post_upd', 'Update all posted'), btn('owner:kit_look', 'Look of the posts…', ButtonStyle.Primary), back())] };
+    `**Format of the posts:** ${lookText(main)}`, '', ...lines].filter(x => x != null).join('\n'))],
+    components: [row(menu), row(btn('owner:kit_post_all', 'Post what is missing', ButtonStyle.Success), btn('owner:kit_post_upd', 'Update all posted'), btn('owner:kit_look', 'Post format…', ButtonStyle.Primary), back())] };
 }
 
 function styleMenu(id, current, withDefault) {
-  const opts = Object.entries(looks.STYLES).map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: current === value }));
-  if (withDefault) opts.unshift({ label: 'Use the main look', value: 'default', description: 'Follows the look chosen for all posts', default: !current });
+  const opts = Object.entries(looks.STYLES).map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: looks.norm(current) === value }));
+  if (withDefault) opts.unshift({ label: 'Use the main format', value: 'default', description: 'Follows the format chosen for all posts', default: !current });
   return new StringSelectMenuBuilder().setCustomId(id).setPlaceholder('How it looks').addOptions(opts);
 }
 
 function viewLook(guild, note) {
   const l = mainLook(guild.id);
-  const lines = [note, `**Style:** ${looks.STYLES[l.style]}: ${looks.STYLE_HELP[l.style]}`, `**Header picture:** ${l.banner ? 'on' : 'off'}${l.style === 'plain' || l.style === 'embed' ? ' (only used by the fancy embed and the card)' : ''}`, `**Colour:** ${looks.colourName(l.colour)}`,
-    '', 'This is the look every post uses unless it has its own. Posts that are already up change when you press **Update all posted**. Moving to or from the card makes the bot post that message again (and remove the old one), because Discord cannot turn one into the other.'];
-  return { embeds: [new EmbedBuilder().setColor(l.colour).setTitle('Look of the posts').setDescription(lines.filter(x => x != null).join('\n'))], components: [
+  const lines = [note, `**Style:** ${looks.STYLES[l.style]}: ${looks.STYLE_HELP[l.style]}`, `**Banner image:** ${l.banner ? 'on' : 'off'}${l.style === 'message' || l.style === 'embed' ? ' (only used by Embed with fields and Container)' : ''}`, `**Colour:** ${looks.colourName(l.colour)}`,
+    '', 'This is the format every post uses unless it has its own. Posts that are already up change when you press **Update all posted**. Moving to or from a container makes the bot post that message again (and remove the old one), because Discord cannot turn one into the other.'];
+  return { embeds: [new EmbedBuilder().setColor(l.colour).setTitle('Format of the posts').setDescription(lines.filter(x => x != null).join('\n'))], components: [
     row(styleMenu('owner:kit_look_style', l.style, false)),
-    row(btn('owner:kit_look_banner', `Header picture: ${l.banner ? 'on' : 'off'}`), btn('owner:kit_look_colour', 'Colour…'), btn('owner:kit_look_preview', 'Preview the welcome post', ButtonStyle.Primary), btn('owner:kit_look_clear', 'Every post uses this')),
+    row(btn('owner:kit_look_banner', `Banner image: ${l.banner ? 'on' : 'off'}`), btn('owner:kit_look_colour', 'Colour…'), btn('owner:kit_look_preview', 'Preview the welcome post', ButtonStyle.Primary), btn('owner:kit_look_clear', 'Every post uses this')),
     row(btn('owner:kit_post_upd', 'Update all posted', ButtonStyle.Success), back('kit_posts'))] };
 }
 
@@ -306,13 +306,13 @@ function viewPost(guild, key, note) {
   const ch = textChannel(guild, kit.NAMES[p.channel]), l = lookOf(guild.id, key), own = s.style || s.banner != null || s.colour != null;
   return { embeds: [new EmbedBuilder().setColor(s.messageId ? GREEN : AMBER).setTitle(p.label).setDescription([
     note, `Goes in ${ch ? `<#${ch.id}>` : `**${kit.NAMES[p.channel]}** (not made yet: run step 1)`} · ${s.messageId ? 'posted' : 'not posted yet'}${s.custom ? ' · reworded' : ''}`,
-    `Look: ${lookText(l)}${own ? ' (its own)' : ' (the main look)'}`, '', clip(shown, 2800),
+    `Format: ${lookText(l)}${own ? ' (its own)' : ' (the main format)'}`, '', clip(shown, 2800),
   ].filter(Boolean).join('\n'))], components: [
     row(styleMenu(`owner:kit_post_style:${key}`, s.style, true)),
     row(btn(`owner:kit_post_edit:${key}`, 'Reword…'), btn(`owner:kit_post_send:${key}`, s.messageId ? 'Update posted message' : 'Post it', ButtonStyle.Success),
       btn(`owner:kit_post_again:${key}`, 'Post again', ButtonStyle.Secondary, !s.messageId), btn(`owner:kit_post_reset:${key}`, 'Back to the original', ButtonStyle.Secondary, !s.custom), back('kit_posts')),
-    row(btn(`owner:kit_post_banner:${key}`, `Header picture: ${s.banner == null ? 'main look' : s.banner ? 'on' : 'off'}`), btn(`owner:kit_post_colour:${key}`, 'Colour…'), btn(`owner:kit_post_preview:${key}`, 'Preview', ButtonStyle.Primary),
-      btn(`owner:kit_post_ownlook:${key}`, 'Use the main look', ButtonStyle.Secondary, !own)),
+    row(btn(`owner:kit_post_banner:${key}`, `Banner image: ${s.banner == null ? 'main format' : s.banner ? 'on' : 'off'}`), btn(`owner:kit_post_colour:${key}`, 'Colour…'), btn(`owner:kit_post_preview:${key}`, 'Preview', ButtonStyle.Primary),
+      btn(`owner:kit_post_ownlook:${key}`, 'Use the main format', ButtonStyle.Secondary, !own)),
   ] };
 }
 
@@ -325,7 +325,7 @@ async function sendPost(guild, post, { again = false } = {}) {
   const s = postState(guild.id, post.key);
   try {
     const old = s.messageId ? await ch.messages.fetch(s.messageId).catch(() => null) : null;
-    if (old && !again && looks.isCard(old) === out.card) { await old.edit({ ...out.edit, allowedMentions }); return 'updated'; }
+    if (old && !again && looks.isContainer(old) === out.container) { await old.edit({ ...out.edit, allowedMentions }); return 'updated'; }
     const sent = await ch.send({ ...out.send, allowedMentions });
     if (old) await old.delete().catch(() => {});   // after the new one is up, so a refused message never leaves the channel empty
     if (post.pin) await sent.pin().catch(() => {});
@@ -449,7 +449,7 @@ async function handle(interaction, client) {
       if (!POSTS.some(x => x.key === key)) return go(viewPosts(guild, 'That post does not exist.'));
       if (v !== 'default' && !looks.STYLES[v]) return false;
       savePost(guild.id, key, { style: v === 'default' ? undefined : v });
-      return go(viewPost(guild, key, 'Look changed. Press Update posted message to change it in the channel, or Preview to see it first.'));
+      return go(viewPost(guild, key, 'Format changed. Press Update posted message to change it in the channel, or Preview to see it first.'));
     }
     return false;
   }
@@ -469,18 +469,18 @@ async function handle(interaction, client) {
     case 'kit_look_colour': await interaction.showModal(colourModal('owner:kit_look_colourm', 'Colour of the posts', mainLook(guild.id).colour)); return true;
     case 'kit_look_clear': {
       const posts = Object.fromEntries(Object.entries(state(guild.id).posts || {}).map(([k, v]) => [k, { ...v, style: undefined, banner: undefined, colour: undefined }]));
-      saveState(guild.id, { posts }); return go(viewLook(guild, 'Every post now uses this look. Press Update all posted to change what is already up.'));
+      saveState(guild.id, { posts }); return go(viewLook(guild, 'Every post now uses this format. Press Update all posted to change what is already up.'));
     }
     case 'kit_look_preview': case 'kit_post_preview': {
       const p = POSTS.find(x => x.key === (action === 'kit_post_preview' ? key : 'start.welcome')); if (!p) return go(viewPosts(guild, 'That post does not exist.'));
       await wait();
       const out = looks.render(specOf(guild, p), action === 'kit_post_preview' ? lookOf(guild.id, p.key) : mainLook(guild.id), guild);
-      await interaction.followUp({ ...out.send, allowedMentions: { parse: [] }, flags: MessageFlags.Ephemeral | (out.card ? MessageFlags.IsComponentsV2 : 0) }).catch(err => log('WARN', 'Support kit: preview failed', { tag: 'KIT', err }));
+      await interaction.followUp({ ...out.send, allowedMentions: { parse: [] }, flags: MessageFlags.Ephemeral | (out.container ? MessageFlags.IsComponentsV2 : 0) }).catch(err => log('WARN', 'Support kit: preview failed', { tag: 'KIT', err }));
       return true;
     }
     case 'kit_post_banner': { const cur = postState(guild.id, key).banner; savePost(guild.id, key, { banner: cur == null ? true : cur ? false : undefined }); return go(viewPost(guild, key)); }
     case 'kit_post_colour': if (!POSTS.some(x => x.key === key)) return go(viewPosts(guild, 'That post does not exist.')); await interaction.showModal(colourModal(`owner:kit_post_colourm:${key}`, 'Colour of this post', lookOf(guild.id, key).colour)); return true;
-    case 'kit_post_ownlook': savePost(guild.id, key, { style: undefined, banner: undefined, colour: undefined }); return go(viewPost(guild, key, 'This post follows the main look again.'));
+    case 'kit_post_ownlook': savePost(guild.id, key, { style: undefined, banner: undefined, colour: undefined }); return go(viewPost(guild, key, 'This post follows the main format again.'));
     case 'kit_post_edit': { const p = POSTS.find(x => x.key === key); if (!p) return go(viewPosts(guild, 'That post does not exist.')); await interaction.showModal(editModal(guild, key)); return true; }
     case 'kit_post_send': case 'kit_post_again': {
       const p = POSTS.find(x => x.key === key); if (!p) return go(viewPosts(guild, 'That post does not exist.'));

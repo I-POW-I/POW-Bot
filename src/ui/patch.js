@@ -5,7 +5,7 @@
  * edits, channel and DM sends, webhook sends, message edits) are wrapped once. When a payload has embeds, each one is
  * drawn as a card, attached as an image, and any links in it become link buttons underneath.
  *
- * It never gets in the way: if drawing fails, or the owner switches "Card panels" off, the original embeds are sent.
+ * It never gets in the way: if drawing fails, or the owner switches "Image panels" off, the original embeds are sent.
  * A payload can opt out with `plainEmbeds: true`.
  */
 
@@ -115,7 +115,7 @@ async function convert(payload, source, isEdit, showpiece = false, clickable = f
   let rendered = hit && Date.now() - hit.at < CACHE_MS ? hit.rendered : null;
   if (!rendered) {
     try { rendered = await Promise.all(embeds.map((e, i) => panels[i] ? renderPanelBest(panels[i], { resolve }) : renderBest(e, { resolve, attachments: buffers }))); }
-    catch (err) { log('WARN', 'Card render failed, sending the plain embed', { err }); return payload; }
+    catch (err) { log('WARN', 'Image render failed, sending the embed', { err }); return payload; }
     if (cacheable) { CACHE.set(raw, { at: Date.now(), rendered }); if (CACHE.size > 12) CACHE.delete(CACHE.keys().next().value); }
   }
 
@@ -128,7 +128,7 @@ async function convert(payload, source, isEdit, showpiece = false, clickable = f
   const keep = files.filter(f => !(f instanceof AttachmentBuilder && used.has(f.name)));
 
   const stamp = Date.now().toString(36);
-  const cards = rendered.map((r, i) => new AttachmentBuilder(r.png, { name: `card-${stamp}-${i}.png`, description: r.alt || 'Card' }));
+  const cards = rendered.map((r, i) => new AttachmentBuilder(r.png, { name: `card-${stamp}-${i}.png`, description: r.alt || 'Image' }));
 
   const seen = existingLinks(payload.components), links = [];
   for (const r of rendered) for (const l of r.links) if (!seen.has(l.url) && /^https?:\/\//.test(l.url)) { seen.add(l.url); links.push(l); }
@@ -158,7 +158,7 @@ function wrap(proto, name, isEdit) {
     // already acknowledged (by the slow-answer watchdog or an earlier defer): a reply becomes the edit of that acknowledgement
     if (name === 'reply' && this.deferred && !this.replied) {
       try { const { flags, ephemeral: _e, ...rest } = await convert(args[index], this, true); void flags; void _e; return this.editReply(rest); }
-      catch (err) { log('WARN', 'Card conversion skipped', { err }); const { flags, ephemeral: _e, ...rest } = args[index]; void flags; void _e; return this.editReply(rest); }
+      catch (err) { log('WARN', 'Image conversion skipped', { err }); const { flags, ephemeral: _e, ...rest } = args[index]; void flags; void _e; return this.editReply(rest); }
     }
     try {
       // the first answer to a command or button has to arrive within 3 seconds: if drawing is slow, defer and edit instead
@@ -179,7 +179,7 @@ function wrap(proto, name, isEdit) {
       } else args[index] = await work;
     } catch (err) {
       // anything unexpected: send the original embeds, without the bot's own markers
-      log('WARN', 'Card conversion skipped', { err });
+      log('WARN', 'Image conversion skipped', { err });
       if (args[index] && typeof args[index] === 'object') { const { liveStamp, showpiece, ...plain } = args[index]; void liveStamp; void showpiece; args[index] = plain; }
     }
     return original.apply(this, args);

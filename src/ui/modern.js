@@ -16,7 +16,7 @@
  * It applies only to messages that are screens of /setup or /owner (they carry buttons whose ids start with setup: or owner:).
  * Previews of real posts, replies to other commands and everything in a channel stay exactly as they were.
  *
- * Switched off bot-wide with the "New panel look" switch in /owner, or per server by choosing Classic embeds for Setup
+ * Switched off bot-wide with the "Container screens" switch in /owner, or per server by choosing Always embeds for Setup
  * screens in /setup > Display.
  */
 
@@ -274,7 +274,7 @@ function wrap(proto, name) {
     for (const mode of first === 'v2' ? ['v2', 'classic'] : ['classic', 'v2']) {
       let body;
       try { body = mode === 'v2' ? (hasV2(payload.flags) ? payload : toModern(payload, { withFlags: newMessage })) : (deferredReply ? payload : args[0]); }
-      catch (err) { log('WARN', 'New panel look skipped', { err }); failure = failure || err; continue; }
+      catch (err) { log('WARN', 'Container layout skipped', { err }); failure = failure || err; continue; }
       try {
         const sent = await (mode === 'classic' ? original.apply(this, [body, ...args.slice(1)]) : send(body));
         if (op !== 'followUp') MODE.set(this, mode);
@@ -310,7 +310,7 @@ function install() {
   if (installed) return;
   installed = true;
   log('INFO', 'discord.js', { version: discord.version, componentsV2: supported() });
-  if (!supported()) { log('WARN', 'This discord.js has no components layout: /setup and /owner keep the classic look'); return; }
+  if (!supported()) { log('WARN', 'This discord.js has no components layout: /setup and /owner keep embeds'); return; }
   for (const exported of Object.values(discord)) {
     const proto = typeof exported === 'function' ? exported.prototype : null;
     if (!proto || !Object.prototype.hasOwnProperty.call(proto, 'deferReply')) continue;   // the interaction classes only

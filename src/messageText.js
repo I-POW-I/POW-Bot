@@ -196,7 +196,7 @@ module.exports = [
   say('reply.notHere', 'Custom replies', 'Not allowed here', 'Shown when a custom command is limited to other roles or channels, or is cooling down.', [], '⚠️ You cannot use that here right now.', '⚠️ Not here, not now.'),
 
   // ── Join to create ─────────────────────────────────────────────────────────
-  post('tempvoice.card', TV, 'The card in a new room', 'Posted in the chat of a room made by Join to create. The buttons under it are the creator\'s controls.', ['user'], [
+  post('tempvoice.card', TV, 'The embed in a new room', 'Posted in the chat of a room made by Join to create. The buttons under it are the creator\'s controls.', ['user'], [
     ['standard', 'Standard', '{user}\'s room', 'This room is yours. Use the buttons to name it, set a limit, lock it or switch its chat on or off.\nIt is deleted when everyone has left.'],
     ['short', 'Short', '{user}\'s room', 'Name it, limit it or lock it with the buttons. It goes when everyone leaves.'],
   ]),

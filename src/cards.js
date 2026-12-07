@@ -6,9 +6,9 @@
  * customised anything keep looking exactly as before.
  *
  * Formats:
- *   card   the image card, with the message above it            (the original look)
- *   embed  a rich embed: title, text, avatar, footer and colour
- *   both   the image card shown inside the embed
+ *   card   the image, with the message above it                 (the original format)
+ *   embed  an embed: title, text, avatar, footer and colour
+ *   both   the image shown inside the embed
  *   text   just the message
  *
  * Placeholders (card title and subtitle, message, embed title, text and footer, welcome DM):
@@ -23,10 +23,10 @@ const { age } = require('./duration');
 
 const TYPES = ['welcome', 'leave', 'birthday'];
 const FORMATS = {
-  card:  { label: 'Image card',          desc: 'The picture card with your message above it' },
-  embed: { label: 'Rich embed',          desc: 'A title, text, avatar and footer in a coloured box' },
-  both:  { label: 'Card inside an embed', desc: 'The picture card shown inside the rich embed' },
-  text:  { label: 'Text only',           desc: 'Just your message' },
+  card:  { label: 'Image',               desc: 'The image with your message above it' },
+  embed: { label: 'Embed',               desc: 'A title, text, avatar and footer in a coloured box' },
+  both:  { label: 'Image inside an embed', desc: 'The image shown inside the embed' },
+  text:  { label: 'Message',             desc: 'Just your message' },
 };
 const STYLES = {
   classic:  { label: 'Classic',  desc: 'Floats on the chat background' },

@@ -121,7 +121,7 @@ function viewOne(guild, sub, note) {
       `Type: ${kind.label}`,
       `Channel: ${chan(sub.channel_id)}`,
       `Ping: ${sub.role_id ? role(sub.role_id) : '*none*'}`,
-      `Look: ${sub.style === 'link' ? 'a plain link (Discord shows its own preview)' : 'a card with the title, text and picture'}`,
+      `Format: ${sub.style === 'link' ? 'a plain link (Discord shows its own preview)' : 'an embed with the title, text and picture'}`,
       `Only posts with: ${inc || '*any*'}`,
       `Skip posts with: ${exc || '*nothing*'}`,
       `Status: ${state(sub)}`,
@@ -131,7 +131,7 @@ function viewOne(guild, sub, note) {
       channelSelect(`setup:feeds:och:${sub.id}`, 'Move this feed to another channel…', sub.channel_id, FEED_CHANNELS),
       roleSelect(`setup:feeds:orole:${sub.id}`, 'Role to ping (deselect for none)', sub.role_id, true),
       row(
-        button(`setup:feeds:ostyle:${sub.id}`, sub.style === 'link' ? 'Look: link' : 'Look: card'),
+        button(`setup:feeds:ostyle:${sub.id}`, sub.style === 'link' ? 'Format: link' : 'Format: embed'),
         button(`setup:feeds:ofilter:${sub.id}`, 'Word filters…'),
         sub.enabled ? button(`setup:feeds:opause:${sub.id}`, 'Pause') : button(`setup:feeds:oresume:${sub.id}`, 'Resume', ButtonStyle.Success),
         button(`setup:feeds:otest:${sub.id}`, 'Send latest as a test', ButtonStyle.Primary),
@@ -239,7 +239,7 @@ async function handle(interaction, { guild, by, action, arg, client }) {
   if (action === 'ostyle') {
     const style = sub.style === 'link' ? 'card' : 'link';
     await feeds.update(sub.id, { style });
-    return showOne({ ...sub, style }, noteGood(style === 'link' ? 'Posts are now a plain link.' : 'Posts are now a card.'));
+    return showOne({ ...sub, style }, noteGood(style === 'link' ? 'Posts are now a plain link.' : 'Posts are now an embed.'));
   }
   if (action === 'ofilter') return interaction.showModal(filterModal(sub));
   if (action === 'filtermodal') {

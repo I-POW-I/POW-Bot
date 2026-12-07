@@ -55,24 +55,24 @@ function viewPost(guild, note) {
   const o = cards.options(guild.id, TYPE), hasEmbed = o.format === 'embed' || o.format === 'both';
   const lines = [note,
     `**Format:** ${cards.FORMATS[o.format].label}`,
-    o.card ? `**Card:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
+    o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
     `**Message above:** ${short(o.message, 60)}`,
     hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
     '', '**Placeholders:** `{user}` name · `{username}` · `{mention}` · `{server}` · `{date}` (14 March) · `{age}` (when shown) · `{agenth}` (21st) · `{count}` (how many share the day)'];
   const formatMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:fmt').setPlaceholder('How should it look?').addOptions(Object.entries(cards.FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc, default: o.format === value })));
-  const styleMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:sty').setPlaceholder(o.card ? 'Card style' : 'Card style (pick a format with the card to use it)').setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
+  const styleMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:sty').setPlaceholder(o.card ? 'Image style' : 'Image style (pick a format with the image to use it)').setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('The birthday post').setDescription(lines.filter(v => v != null).join('\n'))], components: [
     row(formatMenu), row(styleMenu),
-    row(button('setup:birthdays:ct', 'Edit message & card'), button('setup:birthdays:et', 'Edit embed', ButtonStyle.Secondary, !hasEmbed), button('setup:birthdays:shp', `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card), button('setup:birthdays:ava', `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, o.format !== 'embed')),
+    row(button('setup:birthdays:ct', 'Edit message & image'), button('setup:birthdays:et', 'Edit embed', ButtonStyle.Secondary, !hasEmbed), button('setup:birthdays:shp', `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card), button('setup:birthdays:ava', `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, o.format !== 'embed')),
     row(button('setup:birthdays:pv:p', 'Preview', ButtonStyle.Success), button('setup:birthdays:rs', 'Reset to defaults', ButtonStyle.Danger), backButton('birthdays', 'Back')),
   ] };
 }
 
 const input = (id, label, style, value, max, placeholder, required = false) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
-const messageModal = (guild) => { const o = cards.options(guild.id, TYPE); return new ModalBuilder().setCustomId('setup:birthdays:ctm').setTitle('Birthday: message and card').addComponents(
+const messageModal = (guild) => { const o = cards.options(guild.id, TYPE); return new ModalBuilder().setCustomId('setup:birthdays:ctm').setTitle('Birthday: message and image').addComponents(
   input('message', 'Message above (blank = none)', TextInputStyle.Paragraph, o.message, cards.LIMITS.message, '🎂 Happy birthday {mention}!'),
-  input('title', 'Card title', TextInputStyle.Short, o.title, cards.LIMITS.title, '{user}'),
-  input('subtitle', 'Card subtitle (blank = none)', TextInputStyle.Short, o.subtitle, cards.LIMITS.subtitle, 'Happy birthday! {agenth}'),
+  input('title', 'Image title', TextInputStyle.Short, o.title, cards.LIMITS.title, '{user}'),
+  input('subtitle', 'Image subtitle (blank = none)', TextInputStyle.Short, o.subtitle, cards.LIMITS.subtitle, 'Happy birthday! {agenth}'),
   input('accent', 'Accent colour (hex, blank = default)', TextInputStyle.Short, o.accent, 7, '#F5B642')); };
 const embedModal = (guild) => { const o = cards.options(guild.id, TYPE); return new ModalBuilder().setCustomId('setup:birthdays:etm').setTitle('Birthday: embed').addComponents(
   input('title', 'Embed title', TextInputStyle.Short, o.embedTitle, cards.LIMITS.embedTitle, 'Happy birthday, {user}!'),
@@ -153,7 +153,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'ctm') {
     const rawAccent = text('accent'), accent = rawAccent ? cards.parseColour(rawAccent) : null;
     if (rawAccent && !accent) return post(noteBad('That is not a colour. Use a hex code such as `#F5B642`.'));
-    patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent }); done('post message and card');
+    patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent }); done('post message and image');
     return post(noteGood('Saved. Press **Preview** to see it.'));
   }
   if (action === 'etm') { patch({ [k.embedTitle]: text('title'), [k.embedText]: text('text'), [k.embedFooter]: text('footer') }); done('post embed'); return post(noteGood('Saved. Press **Preview** to see it.')); }

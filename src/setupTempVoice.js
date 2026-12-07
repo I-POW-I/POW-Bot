@@ -1,6 +1,6 @@
 /**
  * /setup > Join to create: pick a hub voice channel; whoever joins it gets a voice room of their own, deleted when empty.
- * The creator names and runs the room from a card in its chat; this page sets how rooms start and what a name may not contain.
+ * The creator names and runs the room from the message with buttons in its chat; this page sets how rooms start and what a name may not contain.
  *
  * customIds: setup:tempvoice[:hub|make|name|limit|own|ownsave|words|wordssave|am|chat|cd|reset|off]
  */
@@ -24,7 +24,7 @@ function viewTempVoice(guild, user, note) {
   const lacking = tv.NEEDS.filter(p => !guild.members.me.permissions.has(p));
   const own = !tv.NAMES.some(n => n[0] === s.name);
   const lines = [note,
-    'Members who join the **hub** channel get a voice room of their own and are moved into it. The creator runs it from a card in the room\'s chat: rename it, set a limit, lock it, switch its chat on or off. The room is deleted when everyone has left.',
+    'Members who join the **hub** channel get a voice room of their own and are moved into it. The creator runs it from the message with buttons in the room\'s chat: rename it, set a limit, lock it, switch its chat on or off. The room is deleted when everyone has left.',
     '',
     `**Hub channel:** ${s.hubId ? chan(s.hubId) : '*not set*'}`,
     `**Room name:** ${sample(s.name)}${own ? ' (your own)' : ''}`,

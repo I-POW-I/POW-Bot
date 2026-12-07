@@ -18,7 +18,7 @@ const REQUIRED = [
   { perm: 'ViewChannel',        why: 'See the channels it posts in' },
   { perm: 'SendMessages',       why: 'Post the panel, logs, alerts and announcements' },
   { perm: 'EmbedLinks',         why: 'Show embeds' },
-  { perm: 'AttachFiles',        why: 'Welcome and leave cards' },
+  { perm: 'AttachFiles',        why: 'Welcome and leave images' },
   { perm: 'ReadMessageHistory', why: 'Update the voice panel message and /purge' },
   { perm: 'Connect',            why: 'Join voice channels', serverWide: true },
   { perm: 'Speak',              why: 'Stay connected in voice', serverWide: true },

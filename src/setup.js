@@ -79,7 +79,7 @@ const PAGES = [
   { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel',},
   { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events',},
   { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post',},
-  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Cards or classic embeds, for everything or one area',},
+  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Images or embeds, for everything or one area',},
   { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted',},
 ];
 

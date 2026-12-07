@@ -95,12 +95,12 @@ function build(guild, menu) {
       .addOptions(roles.map(r => { const it = itemOf(menu, r), o = { label: it.label, value: r.id }; if (it.description) o.description = it.description; if (it.emoji) o.emoji = forComponent(it.emoji); return o; }));
     spec.rows.push(new ActionRowBuilder().addComponents(select));
   }
-  // Menus made before looks existed keep the plain embed they always had. A bare role list ("Roles" heading left out) is used for it.
+  // Menus made before formats existed keep the plain embed they always had. A bare role list ("Roles" heading left out) is used for it.
   const look = looks.resolve(menu.look ? { ...menu.look, colour: Number.isInteger(menu.colour) ? menu.colour : undefined } : { style: 'embed', banner: false, colour: Number.isInteger(menu.colour) ? menu.colour : undefined });
   const out = looks.render(spec, look, guild);
   // The payload is what a new message needs; `edit` and `card` ride along (not enumerable) for refresh().
   const payload = { ...out.send, allowedMentions: { parse: [] } };
-  Object.defineProperties(payload, { edit: { value: { ...out.edit, allowedMentions: { parse: [] } } }, card: { value: out.card } });
+  Object.defineProperties(payload, { edit: { value: { ...out.edit, allowedMentions: { parse: [] } } }, container: { value: out.container } });
   return payload;
 }
 
@@ -119,7 +119,7 @@ async function post(guild, menu, channel) {
 
 /**
  * Rewrite a posted menu. Returns { ok, messageId?, error? }.
- * A card and a classic message cannot be turned into each other, so when the look moves between the two the menu is posted
+ * A container and an ordinary message cannot be turned into each other, so when the format moves between the two the menu is posted
  * again and the old message removed: `messageId` is then the new one and the caller has to save it.
  */
 async function refresh(guild, menu) {
@@ -128,7 +128,7 @@ async function refresh(guild, menu) {
   if (!msg) return { ok: false, error: 'The posted message is gone. Post the menu again.' };
   try {
     const payload = build(guild, menu);
-    if (looks.isCard(msg) === payload.card) {
+    if (looks.isContainer(msg) === payload.container) {
       await msg.edit(payload.edit);
       if (typeOf(menu) === 'reactions') { await msg.reactions.removeAll().catch(() => {}); await addReactions(msg, guild, menu); }
       else if (msg.reactions.cache.size) await msg.reactions.removeAll().catch(() => {});

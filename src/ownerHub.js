@@ -46,8 +46,8 @@ const n  = (v) => Number(v || 0).toLocaleString('en-GB');
 const FEATURES = {
   streamerAlerts: 'Streamer alerts (Twitch / Kick / YouTube)', gameAlerts: 'Game alerts (free games and patch notes)',
   raidProtection: 'Raid protection (join floods, raid mode, account age gate)', autoMod: 'AutoMod (message filters)', checkpoint: 'Security Check Point (trap channel)',
-  cardPanels: 'Card panels (the panel, member cards, Wrapped, leaderboard and alert posts drawn as pictures instead of embeds)',
-  modernPanels: 'New panel look (the /setup and /owner screens in Discord\'s newer layout instead of embeds; screens already open keep their look)',
+  cardPanels: 'Image panels (the panel, member cards, Wrapped, leaderboard and alert posts drawn as images instead of embeds)',
+  modernPanels: 'Container screens (the /setup and /owner screens as containers, Discord\'s Components V2, instead of embeds; screens already open keep their format)',
 };
 
 const SECTIONS = [
@@ -577,7 +577,7 @@ function viewControl(note) {
     row(btn('owner:mt_toggle', m.enabled ? 'Turn maintenance OFF' : 'Turn maintenance ON', m.enabled ? ButtonStyle.Success : ButtonStyle.Danger),
       btn('owner:ft:streamerAlerts', `Streamer alerts: ${f.streamerAlerts !== false ? 'ON' : 'OFF'}`, f.streamerAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
       btn('owner:ft:gameAlerts', `Game alerts: ${f.gameAlerts !== false ? 'ON' : 'OFF'}`, f.gameAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary)),
-    row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels', 'modernPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Card panels', modernPanels: 'New look' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
+    row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels', 'modernPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Image panels', modernPanels: 'Containers' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
     row(btn('owner:op_cmds', 'Re-register commands'), btn('owner:op_backup', 'Back up now'), back(groupOf('control'))),
   ] };
 }

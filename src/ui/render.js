@@ -53,7 +53,7 @@ function noteBadPicture(url, why) {
   const key = `${host}:${why}`, last = badSeen.get(key) || 0;
   if (Date.now() - last < 3_600_000) return;
   badSeen.set(key, Date.now());
-  require('../logger').log('WARN', `A card picture could not be loaded from ${host}${where} (${why})`, { tag: 'UI' });
+  require('../logger').log('WARN', `An image could not be loaded from ${host}${where} (${why})`, { tag: 'UI' });
 }
 
 async function fetchImage(url) {

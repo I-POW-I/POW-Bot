@@ -17,7 +17,7 @@ const { audit } = require('./diagnostics');
 const BLUE = 0x5865F2, RED = 0xED4245, GREEN = 0x57F287;
 const FEATURES = require('./features').LOCKABLE.map(f => [f.key, f.label]);
 const LOOKS = [null, 'auto', 'card', 'embed'];
-const LOOK_TEXT = { auto: 'Smart (cards, embeds when too long)', card: 'Always cards', embed: 'Always classic embeds' };
+const LOOK_TEXT = { auto: 'Smart (images, embeds when too long)', card: 'Always images', embed: 'Always embeds' };
 const ephemeral = 64;
 
 // How long the bot goes without being able to answer (event loop delay). Long gaps are what turn into "Unknown interaction".
@@ -55,7 +55,7 @@ async function serverTools(guild, note) {
     .addOptions(FEATURES.map(([k, label]) => ({ label, value: k, default: locks.includes(k), description: locks.includes(k) ? 'Locked off here' : 'Allowed' })));
   return { embeds: [embed], components: [
     row(lockMenu),
-    row(btn(`owner:x_look:${guild.id}`, `Look: ${look ? { auto: 'Smart', card: 'Cards', embed: 'Embeds' }[look] : 'server choice'}`, ButtonStyle.Primary),
+    row(btn(`owner:x_look:${guild.id}`, `Format: ${look ? { auto: 'Smart', card: 'Images', embed: 'Embeds' }[look] : 'server choice'}`, ButtonStyle.Primary),
       btn(`owner:x_export:${guild.id}`, 'Export data'), btn(`owner:x_erase:${guild.id}`, 'Erase data…', ButtonStyle.Danger), btn('owner:to:servers', 'Back to servers')),
     row(btn(`owner:x_loglock:${guild.id}`, cfg.logLocks?.guilds?.[guild.id] ? 'Unlock log settings here' : 'Lock log settings here', cfg.logLocks?.guilds?.[guild.id] ? ButtonStyle.Success : ButtonStyle.Secondary),
       btn(`owner:x_loglockall:${guild.id}`, cfg.logLocks?.all ? 'Unlock log settings everywhere' : 'Lock log settings everywhere', cfg.logLocks?.all ? ButtonStyle.Success : ButtonStyle.Secondary)),

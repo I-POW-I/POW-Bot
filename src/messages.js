@@ -302,7 +302,7 @@ const REGISTRY = [
 /** Which messages are on the engine, and which are still worded in the code (shown in /owner > Messages). */
 const COVERAGE = {
   on: ['Giveaways (posts, announcements, replies)', 'Suggestions (post, decision message, replies)', 'Anti-nuke alert, lockdown and snapshot replies', 'Digest and health report headers', 'Staff log posts for raids and verification', 'The verification message, Why? answer and code screen', 'Onboarding steps', 'Event reminders and /event, /reply replies', 'The thank-you posted in a new server', 'The new server notice to the bot owner', 'Birthday command replies', 'Moderation messages to members', 'Security Check Point (warning, removal messages)', 'Verification replies to members', 'Welcome message to a new member', 'Command replies for /lock, /unlock, /slowmode, /raidmode and /poll', 'Switched off, blocked and waiting for approval', 'Message from the bot owner to a server owner'],
-  still: ['Welcome and leave posts (their own card designer in /setup)', 'The layout of log entries (who, what, when fields), because they are built from live Discord data', 'Technical error and restart alerts to the owner, because they carry live error details', 'Button and menu labels'],
+  still: ['Welcome and leave posts (their own image and embed designer in /setup)', 'The layout of log entries (who, what, when fields), because they are built from live Discord data', 'Technical error and restart alerts to the owner, because they carry live error details', 'Button and menu labels'],
 };
 const BY_KEY = new Map(REGISTRY.map(m => [m.key, m]));
 const get = (key) => BY_KEY.get(key) || null;

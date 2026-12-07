@@ -3,7 +3,7 @@
  * too long to read as a picture: Discord shows pictures at a limited height, so long text becomes small).
  *
  * Staff choose in /setup > Display for their own server: one choice for everything, and an override for each area.
- * The bot owner can switch cards off for the whole bot (/owner > Maintenance and features > Card panels) or force
+ * The bot owner can switch cards off for the whole bot (/owner > Maintenance and features > Image panels) or force
  * either look in a single server (the owner's per-server override).
  *
  * Areas:  setup (the /setup screens)   logs (entries in log channels)   commands (replies to commands and buttons)

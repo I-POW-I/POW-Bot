@@ -77,7 +77,7 @@ function viewPost(guild, type, note) {
   const hasEmbed = o.format === 'embed' || o.format === 'both';
   const lines = [note,
     `**Format:** ${cards.FORMATS[o.format].label}`,
-    o.card ? `**Card:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
+    o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
     `**Message above:** ${short(o.message, 60)}`,
     hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
     '',
@@ -86,7 +86,7 @@ function viewPost(guild, type, note) {
 
   const formatMenu = new StringSelectMenuBuilder().setCustomId(`setup:welcome:fmt:${L}`).setPlaceholder('How should it look?')
     .addOptions(Object.entries(cards.FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc, default: o.format === value })));
-  const styleMenu = new StringSelectMenuBuilder().setCustomId(`setup:welcome:sty:${L}`).setPlaceholder(o.card ? 'Card style' : 'Card style (turn on a format with the card to use it)')
+  const styleMenu = new StringSelectMenuBuilder().setCustomId(`setup:welcome:sty:${L}`).setPlaceholder(o.card ? 'Image style' : 'Image style (turn on a format with the image to use it)')
     .setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
 
   return {
@@ -95,7 +95,7 @@ function viewPost(guild, type, note) {
       new ActionRowBuilder().addComponents(formatMenu),
       new ActionRowBuilder().addComponents(styleMenu),
       new ActionRowBuilder().addComponents(
-        button(`setup:welcome:ct:${L}`, 'Edit message & card'), button(`setup:welcome:et:${L}`, 'Edit embed', ButtonStyle.Secondary, !hasEmbed),
+        button(`setup:welcome:ct:${L}`, 'Edit message & image'), button(`setup:welcome:et:${L}`, 'Edit embed', ButtonStyle.Secondary, !hasEmbed),
         button(`setup:welcome:shp:${L}`, `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card),
         button(`setup:welcome:ava:${L}`, `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, !(o.format === 'embed'))),
       new ActionRowBuilder().addComponents(
@@ -108,10 +108,10 @@ function messageModal(guild, type) {
   const o = cards.options(guild.id, type);
   const input = (id, label, style, value, max, placeholder) => new ActionRowBuilder().addComponents(
     new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(false).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
-  return new ModalBuilder().setCustomId(`setup:welcome:ctm:${letter(type)}`).setTitle(`${NAME[type]}: message and card`).addComponents(
+  return new ModalBuilder().setCustomId(`setup:welcome:ctm:${letter(type)}`).setTitle(`${NAME[type]}: message and image`).addComponents(
     input('message',  'Message above (blank = none)',        TextInputStyle.Paragraph, o.message,  cards.LIMITS.message,  '{mention} welcome to {server}!'),
-    input('title',    'Card title',                          TextInputStyle.Short,     o.title,    cards.LIMITS.title,    '{user}'),
-    input('subtitle', 'Card subtitle (blank = none)',        TextInputStyle.Short,     o.subtitle, cards.LIMITS.subtitle, 'Member {ordinal}'),
+    input('title',    'Image title',                          TextInputStyle.Short,     o.title,    cards.LIMITS.title,    '{user}'),
+    input('subtitle', 'Image subtitle (blank = none)',        TextInputStyle.Short,     o.subtitle, cards.LIMITS.subtitle, 'Member {ordinal}'),
     input('accent',   'Accent colour (hex, blank = default)', TextInputStyle.Short,    o.accent,   7,                     '#5865F2'),
   );
 }
@@ -227,7 +227,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     const rawAccent = text('accent'), accent = rawAccent ? cards.parseColour(rawAccent) : null;
     if (rawAccent && !accent) return post(noteBad('That is not a colour. Use a hex code such as `#5865F2`.'));
     patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent });
-    done(`${type} message and card`);
+    done(`${type} message and image`);
     return post(noteGood('Saved. Press **Preview** to see it.'));
   }
   if (type && action === 'etm') {
