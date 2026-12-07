@@ -20,7 +20,7 @@ const noteGood = (text) => `✅ ${text}`;
 const backButton = (page = 'home', label = 'Back') =>
   new ButtonBuilder().setCustomId(`setup:${page}`).setLabel(label).setStyle(ButtonStyle.Secondary);
 
-const channelSelect = (id, placeholder, current, types = [ChannelType.GuildText]) => {
+const channelSelect = (id, placeholder, current, types = [ChannelType.GuildText, ChannelType.GuildAnnouncement]) => {
   const m = new ChannelSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setChannelTypes(...types).setMinValues(1).setMaxValues(1);
   if (current) m.setDefaultChannels(current);
   return new ActionRowBuilder().addComponents(m);

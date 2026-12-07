@@ -23,6 +23,7 @@ function setConnection(guildId, { channelId, channelName, guildName, joinedAt, r
 
 function clearConnection(guildId) {
   store.delete(guildId);
+  try { require('./callCard').removeFor(guildId)?.catch?.(() => {}); } catch { /* the call card is optional */ }   // the control card left in the call's chat
 }
 
 function incrementReconnect(guildId) {

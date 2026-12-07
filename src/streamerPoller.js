@@ -351,4 +351,4 @@ async function startStreamerPoller(client) {
   if (hasYoutube) setTimeout(() => { tick('youtube'); setInterval(() => tick('youtube'), INTERVALS.youtube); }, 15000);
 }
 
-module.exports = { startStreamerPoller, handleEventSubSignal, pollPlatform, checkSubscription, freshPicture };
+module.exports = { startStreamerPoller, handleEventSubSignal, pollPlatform, checkSubscription, freshPicture, buildLiveEmbed, buildWatchButton };

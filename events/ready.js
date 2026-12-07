@@ -28,11 +28,11 @@ module.exports = {
 
     // ── Slash commands ────────────────────────────────────────────────────────
     try {
-      const { REST, Routes } = require('discord.js');
-      const rest = new REST({ version: '10' }).setToken(process.env.BOT_TOKEN);
-      const commandData = [...client.commands.values()].map(cmd => cmd.data.toJSON());
-      await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body: commandData });
-      log('INFO', `Registered ${commandData.length} global slash command(s)`);
+      const support = require('../src/supportServer');
+      const count = await support.registerGlobal(client);
+      log('INFO', `Registered ${count} global slash command(s)`);
+      const only = await support.registerGuildOnly(client);
+      if (only) log('INFO', `Registered ${only} slash command(s) for the support server`);
     } catch (err) {
       log('ERROR', 'Failed to register slash commands', { err });
     }

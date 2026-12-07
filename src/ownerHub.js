@@ -642,10 +642,11 @@ async function runReregister(client, by) {
   for (const guild of client.guilds.cache.values()) {
     try { await rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, guild.id), { body: [] }); cleared++; } catch { /* no access */ }
   }
+  const support = require('./supportServer');
+  const total = await support.registerGlobal(client), only = await support.registerGuildOnly(client);
   const body = [...client.commands.values()].map(c => c.data.toJSON());
-  await rest.put(Routes.applicationCommands(process.env.CLIENT_ID), { body });
-  audit({ action: 'Slash commands re-registered', actor: by, details: `${body.length} commands · cleared ${cleared} server(s)` });
-  return { count: body.length, cleared, names: body.map(c => `\`/${c.name}\``).join(', ') };
+  audit({ action: 'Slash commands re-registered', actor: by, details: `${body.length} commands (${only} only in the support server) · cleared ${cleared} server(s)` });
+  return { count: total + only, cleared, names: body.map(c => `\`/${c.name}\``).join(', ') };
 }
 
 async function sendLogs(interaction) {

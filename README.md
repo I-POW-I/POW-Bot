@@ -7,7 +7,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 ## What it does
 
 - Joins a voice channel and stays connected, with automatic rejoin after a restart or a dropped connection
-- Live voice control panel with Join, Move and Leave (with pickers and confirmations), My card, busy times, a weekly recap, the leaderboard and Wrapped (a personal and a server year in review, with optional message counting and a December auto-post)
+- Live voice control panel with Join, Move and Leave (with pickers and confirmations). Staff choose which extra buttons it has (leaderboard, My card, lookup, busy times, recap, Wrapped) and whether it is a container, an embed or the classic look. The bot can also post a control card in the text chat of the call it joins, with its own look, wording and who can press it
 - Voice leaderboard (all time, 30 days, 7 days) with optional role rewards and an optional weekly or monthly post
 - Logs for voice activity, deleted and edited messages, members (joins, leaves, kicks, bans and softbans, with who did it and why) and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it), plus what the bot's own protection did (Do not post catches, message filters, raid and anti-nuke alerts). Every log can be switched on and off by kind of event (51 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer and free game posts are drawn images; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is an embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
 - Welcome and leave posts: image, embed or both, five image styles, welcome-back for returning members and a welcome message
@@ -16,7 +16,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Role menus (members pick their own roles) as a drop-down, buttons or reactions, in normal, unique, add-only or remove-only mode, with their own label, emoji and description for each role, a required role and a role limit, and polls. A menu can be changed after it is posted
 - Join-to-create voice rooms: the owner of a room runs it from the message with buttons in the room's chat (rename, limit, lock, chat on or off, claim). Staff set the name pattern, starting limit, room chat, blocked words and the wait between rooms
 - Moderation: warn, timeout, kick, softban, ban and unban as numbered cases with a history and a mod log, plus lock and slowmode
-- Security Check Point: a trap channel that catches spam bots and hacked accounts and softbans, kicks, bans or times them out (staff choose)
+- Security Check Point: a trap channel that catches spam bots and hacked accounts and softbans, kicks, bans or times them out (staff choose). The warning is a container with the bot's picture and a button that shows how many it has caught
 - Raid protection: join-flood detection, raid mode with invite pause, account age gate, `/raidmode`
 - AutoMod: filters for invites, scam links, links, spam, mentions, capitals, emoji and your own words, with strikes, plus one-click Discord built-in rules
 - Streamer alerts (Twitch, Kick, YouTube), free game alerts (Epic, Steam, GOG) and game update alerts (Steam, Minecraft, Riot, any RSS feed)
@@ -38,6 +38,8 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/setup` | Set up everything in one place, in four menus (members and roles, safety and moderation, community and voice, alerts feeds and looks), with a checklist and a permission check | Manage Server |
 | `/help` | What every command does, by topic | Everyone |
 | `/leaderboard` | Voice time ranking for the server | Everyone |
+| `/stats` | Opens a panel for My card, lookup, busy times, the weekly recap and Wrapped. Staff choose whether it only works in one channel or anywhere | Everyone |
+| `/voice` | Join the bot to a voice channel, move it to another, or make it leave | Manage Server, or a role set in Who can do what |
 | `/changelog` | What changed in the bot recently | Everyone |
 | `/privacy` | See what the bot has stored about you, and delete it | Everyone |
 | `/serverinfo` | Details about the server | Everyone |

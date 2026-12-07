@@ -490,13 +490,13 @@ const sug = {
 
 // ── Routing ───────────────────────────────────────────────────────────────────
 
-const FEATURES = { gw, bd, ev, poll, sg: sug };
+const FEATURES = { gw, bd, ev, poll, sg: sug, demo: require('./demoPanel'), stats: require('./statsPanel') };
 const ACCESS = { gw: 'giveaway', ev: 'event', poll: 'poll', sg: 'suggestion' };   // the "Who can do what" name of each panel (src/access.js)
 const allowed = (interaction, key) => !ACCESS[key] || require('./featureAccess').canInteraction(interaction, ACCESS[key]);
 const denied = (interaction, key) => require('./featureAccess').why(interaction.guild.id, ACCESS[key]);
-const COMMANDS = { giveaway: 'gw', birthday: 'bd', event: 'ev', poll: 'poll', suggestion: 'sg' };
+const COMMANDS = { giveaway: 'gw', birthday: 'bd', event: 'ev', poll: 'poll', suggestion: 'sg', demo: 'demo', stats: 'stats' };
 
-/** /giveaway, /birthday, /event, /poll and /suggestion all just open their panel. */
+/** /giveaway, /birthday, /event, /poll, /suggestion, /demo and /stats all just open their panel. */
 async function open(interaction, feature) {
   const key = COMMANDS[feature], F = FEATURES[key], d = draftOf(key, interaction);
   if (!allowed(interaction, key)) return interaction.reply({ content: denied(interaction, key), flags: eph });

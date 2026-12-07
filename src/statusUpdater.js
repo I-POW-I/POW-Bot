@@ -1,6 +1,7 @@
 const {
   EmbedBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+  ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MessageFlags,
 } = require('discord.js');
 const { getVoiceConnection, VoiceConnectionStatus } = require('@discordjs/voice');
 const { log }                              = require('./logger');
@@ -170,9 +171,32 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
 
 // ── Panel buttons ─────────────────────────────────────────────────────────────
 
+/** The buttons a server can add to the panel. Join, Move and Leave are always there. */
+const OPTIONAL_BUTTONS = [
+  { key: 'leaderboard', label: 'Leaderboard',        id: 'bot_leaderboard' },
+  { key: 'card',        label: 'My card',            id: 'bot_myinfo' },
+  { key: 'lookup',      label: 'User lookup',        id: 'bot_lookup' },
+  { key: 'busy',        label: 'Busy times',         id: 'bot_busy' },
+  { key: 'recap',       label: 'Weekly recap',       id: 'bot_recap' },
+  { key: 'mywrapped',   label: 'My Wrapped',         id: 'bot_mywrapped' },
+  { key: 'swrapped',    label: 'Server Wrapped',     id: 'bot_swrapped' },
+];
+
+/**
+ * The panel's buttons. Until a server chooses its own (/setup > Voice panel > Buttons and look) the panel keeps the layout it
+ * always had: Join, Move, Leave, Leaderboard, My card and a "More…" menu. A server's own choice puts the buttons it picked in rows.
+ */
 function buildPanelButtons(guildId = null) {
   const inCall = guildId ? isConnected(guildId) : true;   // Move and Leave are greyed out when there is nothing to move or leave
   const b = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+  const chosen = guildId ? getGuildConfig(guildId).panelButtons : null;
+  if (Array.isArray(chosen)) {
+    const all = [b('bot_join', 'Join', ButtonStyle.Success), b('bot_move', 'Move', ButtonStyle.Primary, !inCall), b('bot_leave', 'Leave', ButtonStyle.Danger, !inCall),
+      ...OPTIONAL_BUTTONS.filter(o => chosen.includes(o.key)).map(o => b(o.id, o.label))];
+    const rows = [];
+    for (let n = 0; n < all.length; n += 5) rows.push(new ActionRowBuilder().addComponents(all.slice(n, n + 5)));
+    return rows;
+  }
   return [
     new ActionRowBuilder().addComponents(
       b('bot_join', 'Join', ButtonStyle.Success),
@@ -190,46 +214,83 @@ function buildPanelButtons(guildId = null) {
   ];
 }
 
+/** The same panel as a container (Discord's Components V2): text, dividers and the buttons inside one box. */
+function containerMessage(p, rows) {
+  const text = (t) => new TextDisplayBuilder().setContent(String(t).slice(0, 3800));
+  const line = () => new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small);
+  const c = new ContainerBuilder().setAccentColor(p.accent);
+  c.addTextDisplayComponents(text(`-# ${p.online.text[0]}${p.online.text.slice(1).toLowerCase()}\n## ${p.title}`));
+  c.addTextDisplayComponents(text([p.channel ? `${p.channelLabel || 'Bot is in'} **${p.channel}**` : null, p.status.text].filter(Boolean).join('\n')));
+  if (p.rows.length) {
+    c.addSeparatorComponents(line());
+    c.addTextDisplayComponents(text(`${p.listTitle ? '**Top this week**\n' : ''}${p.rows.map(r => `**${r.name}** · ${r.text}`).join('\n')}${p.more ? `\n+ ${p.more} more` : ''}`));
+  }
+  c.addSeparatorComponents(line());
+  c.addTextDisplayComponents(text(p.stats.map(f => `**${f.name}:** ${f.value}`).join('\n')));
+  c.addSeparatorComponents(line());
+  for (const r of rows) c.addActionRowComponents(r);
+  c.addTextDisplayComponents(text(`-# ${p.footer} · updated <t:${Math.floor(Date.now() / 1000)}:R>`));
+  return { components: [c], flags: MessageFlags.IsComponentsV2 };
+}
+
+/**
+ * The whole panel message for a server, in the look it chose (/setup > Voice panel > Buttons and look):
+ *   auto       follows the server's Display choice: a drawn card, or a classic embed
+ *   embed      always a classic embed
+ *   container  a container
+ */
+async function buildPanelMessage(guild) {
+  const embed = await buildPanelEmbed(guild.id, guild), rows = buildPanelButtons(guild.id), look = getGuildConfig(guild.id).panelLook;
+  if (look === 'container' && embed.data.panel) return containerMessage(embed.data.panel, rows);
+  // `liveStamp`: as a card the panel carries an "Updated … ago" line that Discord keeps counting
+  return look === 'embed' ? { embeds: [embed], components: rows, plainEmbeds: true } : { embeds: [embed], components: rows, liveStamp: true };
+}
+
 // ── Update panel ──────────────────────────────────────────────────────────────
 
-async function updatePanel(client) {
-  client.guilds.cache.forEach(async (guild) => {
-    const config = getGuildConfig(guild.id);
-    
-    // SAFETY FIX: Prevents your bot from crashing if a server hasn't built a status panel yet
-    if (!config || !config.panelChannelId || !config.panelMessageId) return;
+/** Bring one server's panel up to date (edit it, or post it again when it is due or its look changed). */
+async function updateGuildPanel(client, guild) {
+  const config = getGuildConfig(guild.id);
 
-    try {
-      const channel = await client.channels.fetch(config.panelChannelId);
-      if (!channel || !channel.isTextBased()) return;
+  // SAFETY FIX: Prevents your bot from crashing if a server hasn't built a status panel yet
+  if (!config || !config.panelChannelId || !config.panelMessageId) return;
 
-      const message = await channel.messages.fetch(config.panelMessageId);
-      if (!message) return;
+  try {
+    const channel = await client.channels.fetch(config.panelChannelId);
+    if (!channel || !channel.isTextBased()) return;
 
-      // Pass down the real synchronization data directly to the dashboard grid
-      const updatedEmbed = await buildPanelEmbed(guild.id, guild);
-      // `liveStamp`: as a card the panel carries an "Updated … ago" line that Discord keeps counting
-      const payload = { embeds: [updatedEmbed], components: buildPanelButtons(guild.id), liveStamp: true };
-      const repostMs = (Number(config.panelRepostMinutes) || 0) * 60000;
-      if (repostMs && Date.now() - message.createdTimestamp >= repostMs) {
-        // staff chose to delete and post again: the new message's sent time is the freshness stamp
-        const fresh = await channel.send(payload);
-        setGuildConfig(guild.id, { panelMessageId: fresh.id });
-        await message.delete().catch(() => {});
-        return;
-      }
-      await message.edit(payload);
-    } catch (err) {
-      log('WARN', 'Could not update panel', { guild: guild.name, err });
+    const message = await channel.messages.fetch(config.panelMessageId);
+    if (!message) return;
+
+    const payload = await buildPanelMessage(guild);
+    const repostMs = (Number(config.panelRepostMinutes) || 0) * 60000;
+    // a message cannot change between a container and a classic message, so a panel that is in the other look is posted again
+    const layoutChanged = !!message.flags?.has?.(MessageFlags.IsComponentsV2) !== !!payload.flags;
+    if (layoutChanged || (repostMs && Date.now() - message.createdTimestamp >= repostMs)) {
+      // staff chose to delete and post again: the new message's sent time is the freshness stamp
+      const fresh = await channel.send(payload);
+      setGuildConfig(guild.id, { panelMessageId: fresh.id });
+      await message.delete().catch(() => {});
+      return;
     }
-  });
+    await message.edit(payload);
+  } catch (err) {
+    log('WARN', 'Could not update panel', { guild: guild.name, err });
+  }
+}
+
+async function updatePanel(client) {
+  client.guilds.cache.forEach((guild) => { updateGuildPanel(client, guild); });
 }
 
 
 module.exports = {
   startStatusUpdater,
   updatePanel,
+  updateGuildPanel,
   buildPanelEmbed,
   buildPanelButtons,
+  buildPanelMessage,
+  OPTIONAL_BUTTONS,
   buildMemberEmbed,
 };

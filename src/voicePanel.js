@@ -37,6 +37,9 @@ const access = require('./featureAccess');
 const isAdmin = (member) => access.can(member, 'voice');
 const canControl = (guild, member) => access.can(member, 'voice', member.permissions, guild.id);
 const deniedControl = (guild) => access.why(guild.id, 'voice');
+/** May this member move or disconnect the bot? From the call card (`via` = 'call') the people in the call can too, if the server allows it. */
+const may = (guild, member, via) => canControl(guild, member) || (via === 'call' && require('./callCard').allows(guild, member));
+const deniedVia = (guild, via) => (via === 'call' && require('./callCard').settings(guild.id).who === 'incall' ? 'Only people in the call with me, or staff, can use this.' : deniedControl(guild));
 
 // ── Voice actions ─────────────────────────────────────────────────────────────
 
@@ -53,6 +56,7 @@ function connect(guild, channel, member, client) {
     setLastChannel(guild.id, channel.id);
     setStats(guild.id, { joinedAt: store.getEntry(guild.id).joinedAt, reconnectCount: 0 });
     require('./presence').refresh(client);
+    require('./callCard').post(guild, channel).catch(() => {});   // the control card in the call's chat, if the server turned it on
     log('VOICE', 'Joined channel', { guild: guild.name, channel: channel.name, by: member.user.tag });
     return { ok: true, text: `Joined **${channel.name}**.` };
   } catch (err) {
@@ -99,33 +103,44 @@ function joinScreen(guild, member) {
   return { embeds: [screen('Join a voice channel', text)], components: rows };
 }
 
-function moveScreen(guild) {
+function moveScreen(guild, via = '') {
   const entry = store.getEntry(guild.id);
   const options = voiceOptions(guild, entry?.channelId);
   if (!options.length) return { embeds: [screen('Move', 'There is no other voice channel I can move to.', RED)], components: [] };
   return {
     embeds: [screen('Move to another channel', `I am in **${entry?.channelName || 'a voice channel'}**. Pick where I should go. You will be asked to confirm.`)],
-    components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('bot_move_pick').setPlaceholder('Move to…').addOptions(options))],
+    components: [new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(via ? `bot_move_pick:${via}` : 'bot_move_pick').setPlaceholder('Move to…').addOptions(options))],
   };
 }
 
-function moveConfirm(guild, target) {
+function moveConfirm(guild, target, via = '') {
   const entry = store.getEntry(guild.id), from = guild.channels.cache.get(entry?.channelId);
   return {
     embeds: [screen('Move the bot?', `From **${entry?.channelName || 'the current channel'}**${from ? ` (${people(humans(from))})` : ''}\nTo **${target.name}** (${people(humans(target))})`)],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`bot_move_ok:${target.id}`).setLabel('Yes, move').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(via ? `bot_move_ok:${target.id}:${via}` : `bot_move_ok:${target.id}`).setLabel('Yes, move').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId('bot_move_no').setLabel('Cancel').setStyle(ButtonStyle.Secondary))],
   };
 }
 
-function leaveConfirm(guild) {
+function leaveConfirm(guild, via = '') {
   const entry = store.getEntry(guild.id), ch = guild.channels.cache.get(entry?.channelId);
   return {
     embeds: [screen('Disconnect the bot?', `I will leave **${entry?.channelName || 'the voice channel'}**${ch ? `, where ${people(humans(ch))} ${humans(ch) === 1 ? 'is' : 'are'} now` : ''}. I will stay out until someone uses Join again.`, RED)],
     components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId('bot_leave_ok').setLabel('Yes, disconnect').setStyle(ButtonStyle.Danger),
+      new ButtonBuilder().setCustomId(via ? `bot_leave_ok:${via}` : 'bot_leave_ok').setLabel('Yes, disconnect').setStyle(ButtonStyle.Danger),
       new ButtonBuilder().setCustomId('bot_leave_no').setLabel('Cancel').setStyle(ButtonStyle.Secondary))],
+  };
+}
+
+/** The /voice panel: only Join, Move and Leave. The buttons are the same ones the live voice panel has, so they behave the same. */
+function controlView(guild) {
+  const entry = store.getEntry(guild.id), ch = entry && guild.channels.cache.get(entry.channelId);
+  const where = connected(guild.id) && entry ? `I am in **${entry.channelName}**${ch ? ` with ${people(humans(ch))}` : ''}.` : 'I am not in a voice channel.';
+  const b = (id, label, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
+  return {
+    embeds: [screen('Voice control', `${where}\nMake me join a voice channel, move to another one, or leave.`)],
+    components: [new ActionRowBuilder().addComponents(b('bot_join', 'Join', ButtonStyle.Success), b('bot_move', 'Move', ButtonStyle.Primary), b('bot_leave', 'Leave', ButtonStyle.Danger))],
   };
 }
 
@@ -149,7 +164,7 @@ const lookupPrompt = (interaction) => interaction.reply({
 
 async function button(interaction, client) {
   const { guild, member, customId: id } = interaction;
-  const [name, arg] = id.split(':');
+  const [name, arg, arg2] = id.split(':');
 
   switch (name) {
     case 'bot_join': {
@@ -166,12 +181,12 @@ async function button(interaction, client) {
       return refreshPanel(client);
     }
     case 'bot_move': {
-      if (!isAdmin(member) && !canControl(guild, member)) return say(interaction, deniedControl(guild));
+      if (!may(guild, member, arg)) return say(interaction, deniedVia(guild, arg));
       if (!connected(guild.id)) return say(interaction, 'I am not in a voice channel. Use **Join** first.');
-      return interaction.reply({ ...moveScreen(guild), flags: EPHEMERAL });
+      return interaction.reply({ ...moveScreen(guild, arg), flags: EPHEMERAL });
     }
     case 'bot_move_ok': {
-      if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', deniedControl(guild), RED));
+      if (!may(guild, member, arg2)) return interaction.update(done('Move', deniedVia(guild, arg2), RED));
       const target = guild.channels.cache.get(arg);
       if (!target?.isVoiceBased()) return interaction.update(done('Move', 'That channel no longer exists.', RED));
       disconnect(guild, { forget: false });
@@ -183,12 +198,12 @@ async function button(interaction, client) {
     case 'bot_leave_no':
       return interaction.update(done('Cancelled', 'Nothing was changed.', BLUE));
     case 'bot_leave': {
-      if (!canControl(guild, member)) return say(interaction, deniedControl(guild));
+      if (!may(guild, member, arg)) return say(interaction, deniedVia(guild, arg));
       if (!connected(guild.id) && !store.getEntry(guild.id)) return say(interaction, 'I am not connected.');
-      return interaction.reply({ ...leaveConfirm(guild), flags: EPHEMERAL });
+      return interaction.reply({ ...leaveConfirm(guild, arg), flags: EPHEMERAL });
     }
     case 'bot_leave_ok': {
-      if (!canControl(guild, member)) return interaction.update(done('Disconnect', deniedControl(guild), RED));
+      if (!may(guild, member, arg)) return interaction.update(done('Disconnect', deniedVia(guild, arg), RED));
       const entry = disconnect(guild);
       require('./presence').refresh(client);
       log('VOICE', 'Left via panel', { guild: guild.name, by: member.user.tag });
@@ -239,11 +254,12 @@ async function menu(interaction, client) {
     await interaction.update(done(r.ok ? 'Joined' : 'Could not join', r.text, r.ok ? GREEN : RED));
     return refreshPanel(client);
   }
-  if (id === 'bot_move_pick') {
-    if (!isAdmin(member) && !canControl(guild, member)) return interaction.update(done('Move', deniedControl(guild), RED));
+  if (id.split(':')[0] === 'bot_move_pick') {
+    const via = id.split(':')[1];
+    if (!may(guild, member, via)) return interaction.update(done('Move', deniedVia(guild, via), RED));
     const target = guild.channels.cache.get(interaction.values[0]);
     if (!target?.isVoiceBased()) return interaction.update(done('Move', 'That channel no longer exists.', RED));
-    return interaction.update(moveConfirm(guild, target));
+    return interaction.update(moveConfirm(guild, target, via));
   }
   return null;
 }
@@ -276,4 +292,4 @@ async function handle(interaction, client) {
   return true;
 }
 
-module.exports = { handle, connect, disconnect, voiceOptions, joinScreen, moveScreen, moveConfirm, leaveConfirm, canControl };
+module.exports = { handle, connect, disconnect, voiceOptions, joinScreen, moveScreen, moveConfirm, leaveConfirm, canControl, controlView };

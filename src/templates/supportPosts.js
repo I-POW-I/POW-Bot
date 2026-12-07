@@ -2,54 +2,95 @@
  * The posts the support server starts with. The bot posts them, remembers where, and the owner can reword any of them from
  * /owner > Support server and have the posted message changed in place.
  *
- * Written the way a person running the server would write them: short, plain, a bit of personality, no sales talk.
- * {ch:key} becomes a link to the channel (the keys are in NAMES in supportKit.js) and {role:Name} a mention of that role.
- * Each text stays under Discord's 2000 characters.
+ * Written the way a person running the server would write them, not the way a brochure does.
+ * {ch:name} becomes a link to the channel (the name as it is written in supportKit.js, without the 〉) and {role:Name} a mention
+ * of that role. Each text stays under Discord's 2000 characters.
+ *
+ * The Commands post is not typed out here: it is built from the commands folder, so a new command shows up in it by itself.
  */
+
+const fs = require('fs');
+const path = require('path');
+
+const COMMANDS_DIR = path.join(__dirname, '..', '..', 'commands');
+const HIDDEN = new Set(['owner']);
+
+/** Every command the bot has, from the files themselves: { name, description, everyone }. */
+function commandList() {
+  const out = [];
+  for (const file of fs.readdirSync(COMMANDS_DIR).filter(f => f.endsWith('.js'))) {
+    try {
+      const j = require(path.join(COMMANDS_DIR, file)).data.toJSON();
+      if (!HIDDEN.has(j.name)) out.push({ name: j.name, description: j.description, everyone: j.default_member_permissions == null });
+    } catch { /* a command that does not load is left out of the post */ }
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The text of the Commands post: what anyone can use (with a line on each), then what staff use (names only). */
+function commandsText() {
+  const all = commandList(), everyone = all.filter(c => c.everyone), staff = all.filter(c => !c.everyone);
+  const lines = [
+    '# Try the bot',
+    'Start with `/demo`. Pick a streamer, a game, a free game or a feed and it shows you the alert the bot would post. Only you can see it and nothing is saved or posted, so poke at anything you like. The commands below work for real, so `/suggest` posts a real suggestion.',
+    '',
+    '## For everyone',
+    ...everyone.map(c => `\`/${c.name}\` ${c.description.replace(/\.$/, '')}`),
+  ];
+  if (staff.length) lines.push('', '## For staff and server owners', 'These only show up for people with the right permissions, and in your own server `/setup` decides who gets which.', staff.map(c => `\`/${c.name}\``).join(' '));
+  let text = lines.join('\n');
+  if (text.length > 1990) text = `${text.slice(0, 1985).replace(/\n[^\n]*$/, '')}\n…`;
+  return text;
+}
+
+/** The six short rules Discord shows new members to agree to (Server Settings > Onboarding or Safety Setup, where your version has it). */
+const RULES_SCREENING = [
+  '**Got a question?** Just ask it. Someone will answer when they can, so there is no need to ping anyone.',
+  '**Discord\'s Terms** Breaking Discord\'s Terms of Service gets you banned here as well.',
+  '**Don\'t DM staff** Only message staff if they have messaged you first. Ask in the server instead.',
+  '**Helping others** Help is welcome, as long as you know what you are talking about. If staff have picked something up, leave it with them.',
+  '**Pings** Don\'t ping people or staff for no reason. Replies in a post do not need one.',
+  '**More rules** The full list is in the rules channel. Short version: be decent, keep it clean and no ads or spam.',
+].join('\n');
 
 const POSTS = [
   {
     key: 'start.welcome', channel: 'start', label: 'Start here: welcome',
     text: [
       '# Welcome to the POW-Bot server',
-      'This is where POW-Bot lives. If you came for help, to report something odd or just to see what we are up to, you are in the right place.',
+      'This is where POW-Bot lives. It\'s a Discord bot for running a server: moderation and logs, giveaways, welcome posts, voice stats and a fair bit more. If something isn\'t working, you want to try it first, or you just want to see what we\'re up to, you\'re in the right place.',
       '',
-      '## Where things are',
-      '{ch:rules} the short list of rules',
-      '{ch:faq} quick answers to the usual questions',
-      '{ch:get-help} something not working? Start a post there',
-      '{ch:bug-reports} think you found a bug? Tell us there',
-      '{ch:suggestions} got an idea? Drop it in',
-      '{ch:commands} try the bot\'s commands without cluttering chat',
-      '{ch:roles} pick the pings you actually want',
+      '## Where to go',
+      '{ch:get-help} if something isn\'t working or you can\'t work it out',
+      '{ch:bug-reports} when you think you\'ve found a bug',
+      '{ch:suggestions} for ideas',
+      '{ch:try-the-bot} to play with the bot without setting anything up',
+      '{ch:faq} for the questions we get asked a lot',
+      '{ch:roles} to pick the pings you want',
+      '',
+      'Leave {ch:do-not-post} alone. It\'s there to catch scam accounts, and posting in it gets you removed.',
     ].join('\n'),
   },
   {
     key: 'start.about', channel: 'start', label: 'Start here: what the bot does',
     text: [
-      '## What POW-Bot does',
-      'It looks after a server so you do not have to do it all by hand. Moderation and logs, AutoMod and raid protection, welcome posts, giveaways, join-to-create voice rooms, suggestions, a voice leaderboard with rank roles, role menus, server templates, plus game and streamer alerts.',
+      '## What the bot does',
+      'POW-Bot looks after a server so the owner doesn\'t have to do it all by hand. The main parts are moderation and logs, AutoMod and raid protection, welcome and leave posts, giveaways, join-to-create voice rooms, suggestions, role menus, a voice leaderboard with rank roles, and alerts for streamers, game updates and free games.',
       '',
-      'Type `/help` in any server it is in to see everything it can do, and `/setup` (if you manage the server) to switch things on.',
+      'You set it all up with `/setup`, and nothing turns on until you say so. `/help` shows what it can do in your server.',
       '',
-      'Staff are the people with the coloured names on the right. If you need one, post in {ch:get-help} first. It is usually quicker than a ping.',
+      'Staff are the coloured names on the right. If you need one, post in {ch:get-help} first. It\'s normally quicker than a ping.',
     ].join('\n'),
   },
   {
     key: 'rules', channel: 'rules', label: 'Rules',
     text: [
       '# Rules',
-      'Not many. Be decent and use some common sense and you will be fine.',
+      'A short list. Be decent and use some common sense and you\'ll be fine.',
       '',
-      '**1. Be kind.** No harassment, hate or personal attacks. Disagree all you like, just do not make it personal.',
-      '**2. Keep it clean.** No NSFW, gore or anything else that could get a server removed.',
-      '**3. No spam or ads.** That covers invite links and self-promo, in channels and in DMs.',
-      '**4. Use the right channel.** Help goes in {ch:get-help}, bugs in {ch:bug-reports}. It keeps everything easy to find.',
-      '**5. Do not ping staff for no reason.** We see new posts. Waiting is quicker than pinging.',
-      '**6. Keep private things private.** Yours and other people\'s, tokens and passwords most of all. We will never ask for yours.',
-      '**7. Follow Discord\'s Terms and Community Guidelines.** They apply here too.',
+      RULES_SCREENING.replace('The full list is in the rules channel. Short version: be decent, keep it clean and no ads or spam.', 'Be decent: no harassment, hate or personal attacks. Keep it clean: nothing NSFW or gory. No ads, spam or invite links, in channels or DMs. Never share tokens or passwords, yours or anyone else\'s, and we\'ll never ask for yours.'),
       '',
-      'Staff have the final say. If you think we got something wrong, message a moderator politely and we will have another look.',
+      'Staff have the final say. If you think we got something wrong, say so in {ch:get-help} and a moderator will take another look.',
     ].join('\n'),
   },
   {
@@ -57,70 +98,66 @@ const POSTS = [
     text: [
       '# FAQ',
       '**How do I set the bot up?**',
-      'Run `/setup` in your server. It walks you through each part, and nothing is switched on until you say so.',
+      'Run `/setup` in your server. It takes you through one part at a time, and nothing is switched on until you choose to.',
       '',
-      '**The bot is not responding.**',
-      'Check {ch:status-updates} first. If nothing is posted there, make sure the bot can see and write in that channel, then start a post in {ch:get-help}.',
+      '**Can I try it before adding it?**',
+      'Yes. Head to {ch:try-the-bot} and use `/demo`. It\'s all preview, only you see it and nothing gets saved.',
       '',
-      '**A command says I am not allowed to use it.**',
-      'Who can use what is set per server under `/setup`, in the Who can do what part. Ask whoever runs your server.',
+      '**The bot isn\'t responding.**',
+      'Look in {ch:status-updates} first. If it\'s quiet there, check the bot can see and send messages in the channel you\'re using, then start a post in {ch:get-help}.',
+      '',
+      '**A command says I\'m not allowed.**',
+      'Who can use what is set per server, under Who can do what in `/setup`. Whoever runs your server can change it.',
       '',
       '**How do I report a bug?**',
       'Start a post in {ch:bug-reports}. Say what you did, what you expected and what happened instead. Screenshots help.',
       '',
-      '**Can I ask for a feature?**',
-      'Yes, that is what {ch:suggestions} is for. Use `/suggest` and people can vote.',
+      '**I\'ve got an idea.**',
+      'Use `/suggest` in {ch:suggestions} and people can vote on it.',
       '',
-      'Not covered here? Ask in {ch:get-help} and we will add it.',
+      'Not here? Ask in {ch:get-help} and we\'ll add it.',
     ].join('\n'),
   },
   {
     key: 'announce.first', channel: 'announcements', label: 'Announcements: first post',
     text: [
-      '# 5.16.0 is out',
+      '# We\'re open',
       '{role:Announcements}',
-      'Two changes this time.',
+      'POW-Bot has a proper home now. New versions and anything big will be posted here, and it stays quiet in between because we only post when there\'s something worth saying.',
       '',
-      '**Giveaways can have their own wording.** Every giveaway can now carry its own post text and its own message for the winners, set from the `/giveaway` panel under Own wording.',
-      '',
-      '**Servers can reword a few things.** The verification message, the Do not post warning, welcome and leave text and the names of temporary voice rooms can each be changed right where you set them up.',
-      '',
-      'Spotted something off? {ch:bug-reports} is the place.',
+      'Want a ping when something goes up? Pick Announcements in {ch:roles}. For the bot going down or being fixed, see {ch:status-updates}.',
     ].join('\n'),
   },
   {
     key: 'status.first', channel: 'status', label: 'Status: first post',
     text: [
       '# Status',
-      'This is where we post if the bot goes down, is slow or is being fixed. If it is quiet in here, things are fine.',
-      'Want a ping when something happens? Pick {role:Status Updates} in {ch:roles}.',
+      'If the bot goes down, gets slow or is being fixed, we say so here. If it\'s quiet, everything\'s fine.',
+      'Want a ping when that happens? Pick Status Updates in {ch:roles}.',
     ].join('\n'),
   },
   {
     key: 'suggestions.guide', channel: 'suggestions', label: 'Suggestions: guide', pin: true,
     text: [
       '# Got an idea?',
-      'Use `/suggest` and type it out. It shows up here with vote buttons, and everyone can say yes or no. Staff mark each one as approved, denied or implemented.',
+      'Type `/suggest` and write it out. It shows up here with vote buttons so everyone can say yes or no, and staff mark each one as approved, denied or done.',
       '',
-      'A few things that help:',
-      '• One idea per suggestion.',
-      '• Say what problem it fixes, not just what to add.',
-      '• Have a quick look through what is already here first.',
+      'It helps if you:',
+      '• keep to one idea per suggestion',
+      '• say what problem it solves, not only what to add',
+      '• have a quick look through what\'s already here first',
     ].join('\n'),
   },
   {
-    key: 'commands.guide', channel: 'commands', label: 'Commands: guide', pin: true,
-    text: [
-      '# Commands',
-      'Use the bot here so the other channels stay tidy. `/help` lists everything the bot can do.',
-    ].join('\n'),
+    key: 'commands.guide', channel: 'tryit', label: 'Try the bot: commands', pin: true,
+    get text() { return commandsText(); },
   },
   {
     key: 'giveaways.guide', channel: 'giveaways', label: 'Giveaways: guide',
     text: [
       '# Giveaways',
-      'Giveaways run in this channel. Press the button on one to enter. When it ends the bot picks the winners and posts them right here.',
-      'Do not want to miss one? Pick {role:Giveaway Notifications} in {ch:roles}.',
+      'They run in this channel. Press the button on one to enter, and when it ends the bot picks the winners and posts them right here.',
+      'Don\'t want to miss one? Pick Giveaway Notifications in {ch:roles}.',
     ].join('\n'),
   },
 ];
@@ -139,4 +176,4 @@ function fill(guild, text, names) {
     });
 }
 
-module.exports = { POSTS, fill };
+module.exports = { POSTS, fill, commandList, commandsText, RULES_SCREENING };

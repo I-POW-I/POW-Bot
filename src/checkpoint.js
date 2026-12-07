@@ -11,10 +11,12 @@
  * Settings live in the server's config under `checkpoint` (see settings()).
  */
 
-const { EmbedBuilder, ChannelType, PermissionFlagsBits: P } = require('discord.js');
+const discord = require('discord.js');
+const { EmbedBuilder, ChannelType, PermissionFlagsBits: P, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = discord;
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const { duration } = require('./duration');
+const { selectOne } = require('./database');
 
 const HOUR = 3_600_000;
 
@@ -61,35 +63,98 @@ function isExempt(member, s) {
 
 // ── The warning message in the channel ────────────────────────────────────────
 
+const STATS_ID = 'checkpoint:stats';
+const canContainer = () => typeof discord.ContainerBuilder === 'function' && typeof discord.SectionBuilder === 'function' && typeof discord.ThumbnailBuilder === 'function';
+
+/**
+ * The warning, as a container: the bot's picture beside the title and text, and under them a button that shows how many the trap has
+ * caught. The picture and the button are fixed (and the stats are always on); the title, text and colour are the server's own
+ * (/setup > Security Check Point > Edit the warning message). A server whose Discord cannot show containers gets the classic embed.
+ */
 function warningMessage(s, guild) {
   const t = require('./messages').render('checkpoint.warning', guild?.id, { server: guild?.name || '', action: actionText(s) });
-  return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
+  if (!canContainer()) return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
+  const logo = guild?.client?.user?.displayAvatarURL?.({ extension: 'png', size: 256 });
+  const text = new discord.TextDisplayBuilder().setContent(`## ${t.title}\n${t.description}`.slice(0, 3500));
+  const box = new discord.ContainerBuilder().setAccentColor(t.colour);
+  if (logo) box.addSectionComponents(new discord.SectionBuilder().addTextDisplayComponents(text).setThumbnailAccessory(new discord.ThumbnailBuilder().setURL(logo)));
+  else box.addTextDisplayComponents(text);
+  box.addSeparatorComponents(new discord.SeparatorBuilder().setSpacing(discord.SeparatorSpacingSize.Small));
+  box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(STATS_ID).setLabel(`${Number(s.caught || 0).toLocaleString('en-GB')} caught so far`).setStyle(ButtonStyle.Secondary)));
+  return { components: [box], flags: MessageFlags.IsComponentsV2 };
 }
 
-/** Post the warning, or refresh the one that is already there. */
+/** Post the warning, or refresh the one that is already there (a message in the old look is posted again, as Discord cannot change a message into a container). */
 async function postWarning(guild, channel, s) {
+  const msg = warningMessage(s, guild), wantsContainer = !!msg.flags;
   if (s.messageId) {
     const old = await channel.messages.fetch(s.messageId).catch(() => null);
-    if (old) { await old.edit(warningMessage(s, guild)); return old.id; }
+    if (old) {
+      if (!!old.flags?.has?.(MessageFlags.IsComponentsV2) === wantsContainer) { await old.edit(msg); return old.id; }
+      await old.delete().catch(() => {});
+    }
   }
-  const sent = await channel.send(warningMessage(s, guild));
+  const sent = await channel.send(msg);
   await sent.pin().catch(() => {});
   return sent.id;
 }
 
+// A raid can catch many in a minute, so the count on the button is refreshed at most once every 20 seconds.
+const refreshTimers = new Map();
+function scheduleRefresh(guild) {
+  if (refreshTimers.has(guild.id)) return;
+  const timer = setTimeout(async () => {
+    refreshTimers.delete(guild.id);
+    try {
+      const s = settings(guild.id), channel = s.channelId && guild.channels.cache.get(s.channelId);
+      if (channel?.isTextBased() && s.messageId) await postWarning(guild, channel, s).then(id => { if (id !== s.messageId) save(guild.id, { ...settings(guild.id), messageId: id }); });
+    } catch (err) { log('WARN', 'Security Check Point: could not update the count', { guild: guild.name, err }); }
+  }, 20_000);
+  timer.unref?.();
+  refreshTimers.set(guild.id, timer);
+}
+
+/** The private card behind the count button: how many were caught, what happens, and the bot's links. */
+async function statsCard(guild) {
+  const s = settings(guild.id), week = Date.now() - 7 * 86_400_000;
+  const like = 'Security Check Point:%';
+  const lastWeek = Number((await selectOne('SELECT COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND reason LIKE ? AND created_at >= ?', [guild.id, like, week]).catch(() => null))?.n || 0);
+  const last = Number((await selectOne('SELECT MAX(created_at) AS at FROM mod_cases WHERE guild_id = ? AND reason LIKE ?', [guild.id, like]).catch(() => null))?.at || 0);
+  const embed = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: guild.name }).setTitle('Security Check Point')
+    .setDescription('A trap for spam bots and hacked accounts. They post in every channel they can see, so one of those posts lands in that channel and the account is dealt with.')
+    .addFields(
+      { name: 'Caught so far', value: Number(s.caught || 0).toLocaleString('en-GB'), inline: true },
+      { name: 'Last 7 days', value: lastWeek.toLocaleString('en-GB'), inline: true },
+      { name: 'Last caught', value: last ? `<t:${Math.floor(last / 1000)}:R>` : 'Not yet', inline: true },
+      { name: 'Anyone who posts there is', value: actionText(s), inline: false },
+      { name: 'Never actioned', value: 'The server owner and staff', inline: false });
+  return { embeds: [embed], components: require('./links').linkRows({ invite: true }) };
+}
+
+/** The count button. Returns true when the interaction was this one. */
+async function handleComponent(interaction) {
+  if (!interaction.isButton() || interaction.customId !== STATS_ID || !interaction.guild) return false;
+  await interaction.reply({ ...(await statsCard(interaction.guild)), flags: [MessageFlags.Ephemeral] });
+  return true;
+}
+
+/** Who can do what in the trap channel: everyone can read and post (that is the trap), nobody can add reactions, files or threads. */
+function trapOverwrites(guild) {
+  const me = guild.members.me;
+  return [
+    { id: guild.roles.everyone.id, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory], deny: [P.AddReactions, P.CreatePublicThreads, P.CreatePrivateThreads, P.AttachFiles] },
+    { id: me.id, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageMessages, P.ReadMessageHistory, P.ManageChannels] },
+  ];
+}
+const TRAP_TOPIC = 'Do not post here. Anything sent in this channel gets you removed from the server.';
+
 /** Create the trap channel, visible to everyone and placed at the top, then post the warning in it. */
 async function createChannel(guild, by) {
-  const me = guild.members.me;
-  const channel = await guild.channels.create({
-    name: 'do-not-post', type: ChannelType.GuildText, position: 0,
-    topic: 'Do not post here. Anything sent in this channel gets you removed from the server.',
+  return guild.channels.create({
+    name: 'do-not-post', type: ChannelType.GuildText, position: 0, topic: TRAP_TOPIC,
     reason: `Security Check Point created by ${by?.tag || by?.username || 'staff'}`,
-    permissionOverwrites: [
-      { id: guild.roles.everyone.id, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory], deny: [P.AddReactions, P.CreatePublicThreads, P.CreatePrivateThreads, P.AttachFiles] },
-      { id: me.id, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.ManageMessages, P.ReadMessageHistory, P.ManageChannels] },
-    ],
+    permissionOverwrites: trapOverwrites(guild),
   });
-  return channel;
 }
 
 // ── Checks ─────────────────────────────────────────────────────────────────────
@@ -197,6 +262,7 @@ async function handleMessage(message) {
     const result = await act(guild, message.author, member, s);
     if (result.ok) {
       save(guild.id, { ...s, caught: s.caught + 1 });
+      scheduleRefresh(guild);   // the count on the warning's button
       try {   // it is a case like any other, so /history shows it
         const c = await require('./moderation').createCase({ guildId: guild.id, user: message.author, moderator: guild.client.user, action: s.action,
           reason: 'Security Check Point: posted in the Do not post channel', durationMs: s.action === 'timeout' ? TIMEOUTS[s.timeout] : null });
@@ -223,6 +289,6 @@ async function sendTest(guild, by) {
 }
 
 module.exports = {
-  ACTIONS, TIMEOUTS, DELETE_WINDOWS, settings, save, actionText, isExempt, warningMessage, postWarning, createChannel,
-  diagnose, handleMessage, sendTest, logEntry, act,
+  ACTIONS, TIMEOUTS, DELETE_WINDOWS, settings, save, actionText, isExempt, warningMessage, postWarning, createChannel, trapOverwrites, TRAP_TOPIC,
+  diagnose, handleMessage, sendTest, logEntry, act, handleComponent, statsCard, STATS_ID,
 };

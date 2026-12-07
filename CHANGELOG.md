@@ -1,5 +1,29 @@
 # Changelog
 
+## 5.19.0
+
+Voice and stats get their own commands, the voice panel and the call card can look the way you want, and the Security Check Point has a new look. Nothing here needs a change in the Developer Portal.
+
+**Commands**
+
+- **`/voice`.** Join the bot to a voice channel, move it to another one or make it leave. It opens a private panel and checks who you are every time you press a button.
+- **`/stats`.** My card, lookup, busy times, the weekly recap and Wrapped, in one private panel. In `/setup` > Stats command, choose whether it only works in one channel (and whether the answer is private or posted for everyone) or works anywhere with private answers.
+
+**Voice panel**
+
+- **Buttons and look.** Join, Move and Leave always stay. Choose which of the other buttons the panel has, and whether it is a container, an embed or the classic look. If you change the layout, the bot reposts the panel by itself.
+- **Call card.** When the bot joins a call it can post a control card in that call's text chat. Choose the buttons, their wording and colours, the title and text, the accent colour, who can press them (everyone, people in the call, or staff) and whether the card is removed or kept when the bot leaves.
+
+**Security Check Point**
+
+- **New warning.** It is a container with the bot's picture and a button that shows how many it has caught, how many in the last 7 days, the last catch and what happens to them. The channel stays at the top of the list.
+
+**Setup**
+
+- **Making channels.** Everything that can make channels for you (logs, birthdays, Check Point, Join to create) now shows you what it will make first. Untick, rename, pick a category or have a new one, then create. The bot remembers what it made, so you can remove it again later from the same page.
+- **Choosing channels.** The channel pickers now also show announcement channels.
+- **Voice panel is optional.** It no longer counts towards the core setup.
+
 ## 5.18.0
 
 Setup is easier to find your way around, welcome roles can wait for Discord's own rules and onboarding, and role menus and posts can look like the ones in other bots. Nothing here needs a change in the Developer Portal. Everything you set up before keeps working.

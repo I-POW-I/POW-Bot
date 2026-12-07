@@ -213,7 +213,7 @@ module.exports = [
 
   // ── Messages from the bot to a new server ───────────────────────────────────
   post('join.thanks', SV, 'Thanks for adding the bot', 'Posted in a new server when the bot joins, so its admins know where to start.', ['server'], [
-    ['standard', 'Standard', '👋 Thanks for adding POW-Bot!', 'A server admin can set everything up in one place:\n\n**`/setup`**: voice panel, logs, welcome messages, verification, alerts and more, with a checklist and permission checks.\n**`/help`**: what every command does.\n\nMembers need nothing, the voice panel does the rest.\n\n**Tip:** drag my role near the top of the role list (Server Settings, Roles) and do not block it in channel settings, so I can manage roles and post everywhere I need to.'],
+    ['standard', 'Standard', '👋 Thanks for adding POW-Bot!', 'A server admin can set everything up in one place:\n\n**`/setup`**: voice panel, logs, welcome messages, verification, alerts and more, with a checklist and permission checks.\n**`/help`**: what every command does.\n\nMembers need nothing. The voice panel is optional: post it if you want a live place for voice stats.\n\n**Tip:** drag my role near the top of the role list (Server Settings, Roles) and do not block it in channel settings, so I can manage roles and post everywhere I need to.'],
     ['short', 'Short', '👋 Thanks for adding POW-Bot!', 'Admins: run **`/setup`** to get started, and **`/help`** to see the commands. Keep my role near the top of the role list.'],
   ]),
 

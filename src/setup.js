@@ -46,9 +46,10 @@ const verifyLookKit = require('./setupVerifyLook');
 const autoRoleKit = require('./setupAutoRole');
 const fixesKit = require('./setupFixes');
 const commandsKit = require('./setupCommands');
+const voiceKit = require('./setupVoice');
 const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -59,6 +60,7 @@ const { LOG_TYPES } = require('./logs');
 
 const PAGES = [
   { value: 'panel',     label: 'Voice panel',                emoji: '🎛️', desc: 'Where the control panel lives', group: 'community' },
+  { value: 'stats',     label: 'Stats command',              emoji: '📈', desc: 'Where /stats works and who sees the answers', group: 'community' },
   { value: 'logs',      label: 'Logs',                       emoji: '📜', desc: 'Voice, messages, members, server changes, moderation, commands', group: 'safety' },
   { value: 'welcome',   label: 'Welcome & leave',            emoji: '👋', desc: 'Welcome and leave posts, welcome message', group: 'members' },
   { value: 'autorole',  label: 'Auto roles',                 emoji: '🎖️', desc: 'Roles every new member gets, and when', group: 'members' },
@@ -121,7 +123,7 @@ async function summary(guild) {
   const logsSet   = LOG_TYPES.filter(t => getLogChannel(guild.id, t.key)).length;
 
   return [
-    { key: 'panel',   core: true,  done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Post the control panel' },
+    { key: 'panel',   core: false, done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Off. A live panel for voice stats and the bot\'s join, move and leave buttons' },
     { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet. Start here' },
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
     { key: 'autorole', core: false, done: ((c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id))).length > 0, text: (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).length ? `${(c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).map(role).join(' ')} · ${require('./welcome').WHEN[require('./welcome').whenOf(c)].label.toLowerCase()}${vs.roleId ? ' · not given while verification is on' : ''}` : 'None. Give every new member a role, like Member' },
@@ -235,10 +237,9 @@ async function viewHome(guild, note) {
     .setTitle(`Setup — ${guild.name}`)
     .setDescription([note, `**Core setup: ${coreDone} of ${core.length}**${coreDone === core.length ? ' — all done' : ''}`,
       switchedOff.length ? `🔒 **Switched off by the bot owner for this server:** ${switchedOff.join(', ')}. Settings stay saved, but these do nothing until they are switched back on.` : null,
-      coreDone === 0 ? ['**Start here** — three quick steps, pick each from the menu below:',
-        '1. **Voice panel** — choose where the control panel lives',
-        '2. **Logs** — choose where logs are posted',
-        '3. **Welcome & leave** — choose a welcome channel',
+      coreDone === 0 ? ['**Start here** — two quick steps, pick each from the menu below:',
+        '1. **Logs** — choose where logs are posted',
+        '2. **Welcome & leave** — choose a welcome channel',
         '_Everything saves the moment you pick it. Press **Permission check** at any time to see what is missing. Keep my role near the top of the role list so I can manage roles and members._'].join('\n') : null,
     ].filter(Boolean).join('\n\n'))
     .addFields(
@@ -311,7 +312,7 @@ function viewPanel(guild, note) {
       '', 'Pick a channel and I\'ll post the live control panel there (an old panel is replaced). Members use its buttons to make me join/leave and look up voice stats.',
       '', 'The panel updates every minute. It can edit itself in place, or delete and post again every few minutes so its sent time stays fresh.'].filter(Boolean).join('\n'))],
     components: [channelSelect('setup:panel:set', 'Post the control panel in…', c.panelChannelId),
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), backButton())],
+      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panelstyle').setLabel('Buttons and look').setStyle(ButtonStyle.Primary), backButton())],
   };
 }
 
@@ -392,12 +393,12 @@ const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, control: v
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 async function postPanel(guild, channel, client, by) {
-  const { buildPanelEmbed, buildPanelButtons } = require('./statusUpdater');
+  const { buildPanelMessage } = require('./statusUpdater');
   const existing = getGuildConfig(guild.id);
   if (existing.panelChannelId && existing.panelMessageId) {
     try { const old = await guild.channels.fetch(existing.panelChannelId); await (await old?.messages.fetch(existing.panelMessageId))?.delete(); } catch { /* already gone */ }
   }
-  const message = await channel.send({ embeds: [await buildPanelEmbed(guild.id, guild)], components: buildPanelButtons(guild.id), liveStamp: true });
+  const message = await channel.send(await buildPanelMessage(guild));
   setGuildConfig(guild.id, { panelChannelId: channel.id, panelMessageId: message.id });
   log('INFO', 'Control panel deployed', { guild: guild.name, channel: channel.name, by: by.tag });
 }

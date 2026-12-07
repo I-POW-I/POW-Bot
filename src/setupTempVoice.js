@@ -2,7 +2,7 @@
  * /setup > Join to create: pick a hub voice channel; whoever joins it gets a voice room of their own, deleted when empty.
  * The creator names and runs the room from the message with buttons in its chat; this page sets how rooms start and what a name may not contain.
  *
- * customIds: setup:tempvoice[:hub|make|name|limit|own|ownsave|words|wordssave|am|chat|cd|reset|off]
+ * customIds: setup:tempvoice[:hub|make|rmmade|name|limit|own|ownsave|words|wordssave|am|chat|cd|reset|off]
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType } = require('discord.js');
@@ -39,7 +39,7 @@ function viewTempVoice(guild, user, note) {
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:name').setPlaceholder(own ? 'Room name: your own' : 'Room name').addOptions(tv.NAMES.map(([v, label]) => ({ label, value: v, default: v === s.name })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:limit').setPlaceholder('Starting limit').addOptions(tv.LIMITS.map(n => ({ label: n ? `${n} people` : 'No limit', value: String(n), default: n === s.limit })))),
     row(button('own', 'Write my own name…'), button('words', 'Blocked words…'), button('chat', `Chat: ${tv.CHAT[s.chat]}`), button('cd', `Wait: ${s.cooldown ? `${s.cooldown}s` : 'none'}`), button('am', `AutoMod words: ${s.useAutomod ? 'on' : 'off'}`)),
-    row(button('make', 'Create a hub channel for me', ButtonStyle.Primary), button('reset', 'Reset', ButtonStyle.Secondary, tv.isDefault(s)), button('off', 'Turn off', ButtonStyle.Danger, !s.hubId), backButton('home', 'Back to setup')),
+    row(button('make', 'Create a hub channel for me', ButtonStyle.Primary), button('reset', 'Reset', ButtonStyle.Secondary, tv.isDefault(s)), button('off', 'Turn off', ButtonStyle.Danger, !s.hubId), ...(require('./channelStep').hasMade(guild, 'tempvoice') ? [button('rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : []), backButton('home', 'Back to setup')),
   ] };
 }
 const VIEWS = { tempvoice: (guild, user, note) => viewTempVoice(guild, user, note) };
@@ -64,13 +64,21 @@ async function handle(interaction, { guild, by, action }) {
   }
   if (action === 'make') {
     if (!guild.members.me.permissions.has('ManageChannels')) return show(noteBad('I need **Manage Channels** to create it.'));
-    await interaction.deferUpdate();
-    try {
-      const channel = await guild.channels.create({ name: '➕ Join to create', type: ChannelType.GuildVoice, reason: `Join to create hub: ${by.tag}` });
-      s.hubId = channel.id; tv.save(guild.id, s); done('Join to create hub created', channel.name);
-      return show(noteGood(`Created ${channel}. Move it wherever you like.`));
-    } catch { return show(noteBad('Discord refused to create the channel.')); }
+    // the shared step: they see the channel, can rename it or put it in a category, then it is made (src/channelStep.js)
+    return require('./channelStep').open(interaction, {
+      feature: 'tempvoice', title: 'The Join to create channel',
+      intro: 'Whoever joins this voice channel gets a room of their own. The room is deleted when everyone has left.',
+      items: [{ key: 'hub', name: '➕ Join to create', kind: 'voice', locked: true }],
+      cancelled: async () => viewTempVoice(guild, by),
+      onDone: async (i, created) => {
+        const channel = guild.channels.cache.get(created[0]?.id);
+        if (!channel) return viewTempVoice(guild, by, noteBad('The channel was made, but I can no longer see it.'));
+        const now = tv.settings(guild.id); now.hubId = channel.id; tv.save(guild.id, now); done('Join to create hub created', channel.name);
+        return viewTempVoice(guild, by, noteGood(`Created ${channel}. Move it wherever you like.`));
+      },
+    });
   }
+  if (action === 'rmmade') return respond(interaction, require('./channelStep').removeView(guild, 'tempvoice'));
   if (action === 'name') { const v = interaction.values[0]; if (tv.NAMES.some(n => n[0] === v)) { s.name = v; tv.save(guild.id, s); done('Join to create room name', v); } return show(noteGood('Room name saved. It applies to new rooms.')); }
   if (action === 'limit') { s.limit = Number(interaction.values[0]) || 0; tv.save(guild.id, s); done('Join to create limit', String(s.limit)); return show(noteGood('Limit saved. It applies to new rooms.')); }
   if (action === 'own') { await interaction.showModal(ownModal(s)); return true; }

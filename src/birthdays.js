@@ -145,6 +145,12 @@ async function buildPost(guild, people, { mention = true } = {}) {
 // ── A channel the bot makes ───────────────────────────────────────────────────
 
 const NEEDS = ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles'];
+const CHANNEL_TOPIC = 'Birthdays of the people here. Add yours with /birthday.';
+/** A read-only birthdays channel: everyone can read it, only the bot posts. */
+const channelOverwrites = (guild) => [
+  { id: guild.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
+  { id: guild.members.me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.MentionEveryone] },
+];
 /** Make a read-only #birthdays channel (everyone can read, only the bot posts). Returns the channel or throws a readable Error. */
 async function createChannel(guild, by) {
   const me = guild.members.me;
@@ -152,11 +158,8 @@ async function createChannel(guild, by) {
   const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === 'birthdays');
   if (existing) return existing;
   return guild.channels.create({
-    name: 'birthdays', type: ChannelType.GuildText, topic: 'Birthdays of the people here. Add yours with /birthday.', reason: `Birthdays channel${by ? `: ${by.tag || by.username}` : ''}`,
-    permissionOverwrites: [
-      { id: guild.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory], deny: [PermissionFlagsBits.SendMessages] },
-      { id: me.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.EmbedLinks, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.MentionEveryone] },
-    ],
+    name: 'birthdays', type: ChannelType.GuildText, topic: CHANNEL_TOPIC, reason: `Birthdays channel${by ? `: ${by.tag || by.username}` : ''}`,
+    permissionOverwrites: channelOverwrites(guild),
   });
 }
 
@@ -218,4 +221,4 @@ function start(client) {
 }
 const stop = () => { clearInterval(timer); timer = null; };
 
-module.exports = { MONTHS, WHO, WHY, NEEDS, DEFAULT_TZ, settings, save, SETTING_KEYS, validZone, validDate, validYear, isLeap, dateText, localParts, fallsOn, get, upsert, remove, setLocked, setZone, count, upcoming, mayChange, isStaff, buildPost, createChannel, dueNow, runGuild, sweepRole, tick, start, stop, plain: (key, guildId, vars) => messages.plain(key, guildId, vars) };
+module.exports = { MONTHS, WHO, WHY, NEEDS, DEFAULT_TZ, settings, save, SETTING_KEYS, validZone, validDate, validYear, isLeap, dateText, localParts, fallsOn, get, upsert, remove, setLocked, setZone, count, upcoming, mayChange, isStaff, buildPost, createChannel, channelOverwrites, CHANNEL_TOPIC, dueNow, runGuild, sweepRole, tick, start, stop, plain: (key, guildId, vars) => messages.plain(key, guildId, vars) };

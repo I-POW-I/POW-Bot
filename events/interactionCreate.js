@@ -14,6 +14,8 @@ const DELEGATES = [
   () => require('../src/tempVoiceRoom').handle,          // the card in a Join to create room
   () => require('../src/verification').handleInteraction, // verify button, human check, "Why?"
   () => require('../src/onboarding').handleInteraction,   // the Get started steps
+  () => require('../src/checkpoint').handleComponent,     // the count button on the Check Point warning
+  () => require('../src/channelStep').handle,             // the "create these channels?" step and removing what the bot made
   () => require('../commands/help').handleComponent,      // /help category menu
   () => require('../commands/privacy').handleComponent,   // /privacy delete buttons
 ];

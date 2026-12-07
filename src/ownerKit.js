@@ -14,7 +14,7 @@ const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelect
 const looks = require('./ui/looks');
 const tpl = require('./templates');
 const kit = require('./templates/supportKit');
-const { POSTS, fill } = require('./templates/supportPosts');
+const { POSTS, fill, RULES_SCREENING } = require('./templates/supportPosts');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { isOwner } = require('./permissions');
 const { audit } = require('./diagnostics');
@@ -97,7 +97,7 @@ const TIDY = {
   deleteRoles: ['verified', 'member'],
   renameChannels: [   // [old name, new name, kind]: renamed in place, so the messages stay
     ['rules', kit.NAMES.rules, 'text'], ['faq', kit.NAMES.faq, 'text'], ['announcements', kit.NAMES.announcements, 'news'], ['statusupdates', kit.NAMES.status, 'news'],
-    ['suggestions', kit.NAMES.suggestions, 'text'], ['roles', kit.NAMES.roles, 'text'], ['newpeople', kit.NAMES.welcome, 'text'], ['giveaways', kit.NAMES.giveaways, 'text'], ['general', kit.NAMES.chat, 'text'],
+    ['suggestions', kit.NAMES.suggestions, 'text'], ['commands', kit.NAMES.tryit, 'text'], ['roles', kit.NAMES.roles, 'text'], ['newpeople', kit.NAMES.welcome, 'text'], ['giveaways', kit.NAMES.giveaways, 'text'], ['general', kit.NAMES.chat, 'text'],
   ],
   deleteChannels: ['verify', 'changelog', 'featurerequests'],                 // any kind
   deleteOldText: ['gethelp', 'bugreports', 'bugsreports'],                    // only the plain text ones: the new ones are forums
@@ -352,10 +352,10 @@ function onboardingSpec(guild) {
   const roles = (...n) => n.map(role).filter(Boolean);
   const N = kit.NAMES;
   return {
-    defaultChannels: ch(N.start, N.rules, N.faq, N.announcements, N.status, N.roles, N.chat, N.welcome, N.commands, N.suggestions, N.help),
+    defaultChannels: ch(N.start, N.rules, N.faq, N.announcements, N.status, N.roles, N.chat, N.welcome, N.tryit, N.suggestions, N.help),
     prompts: [
       { title: 'What brings you here?', singleSelect: true, required: false, inOnboarding: true, options: [
-        { title: 'I need help with the bot', description: 'Start a post and someone will pick it up', emoji: '🛟', channels: ch(N.help, N.commands) },
+        { title: 'I need help with the bot', description: 'Start a post and someone will pick it up', emoji: '🛟', channels: ch(N.help, N.tryit) },
         { title: 'I found a bug', description: 'Tell us what went wrong', emoji: '🐛', channels: ch(N.bugs) },
         { title: 'I have an idea', description: 'Suggest something and let people vote', emoji: '💡', channels: ch(N.suggestions) },
         { title: 'Just looking around', description: 'Say hi and have a look about', emoji: '👀', channels: ch(N.chat) },
@@ -382,7 +382,8 @@ async function viewNative(guild, note) {
     '**The server settings** this tries to set: the rules channel (〉rules), the updates channel (〉staff-news), verification level Medium, and 〉AFK as the AFK channel after 5 minutes.',
     '',
     '**Two things I cannot do for you:**',
-    '• Turn on **Rules Screening** (Server Settings > Safety Setup > DM and Spam Protection > Edit > Members must accept rules before they can talk or DM). Discord gives bots no access to it.',
+    '• Turn on **Rules Screening**. Discord gives bots no access to it, and where it sits in the menus has moved between versions (look under Safety Setup and under Onboarding, in Advanced Mode). The six rules to paste into it:',
+    `\`\`\`\n${RULES_SCREENING}\n\`\`\``,
     '• The **welcome screen** shown in the server guide, if you want one.',
   ].filter(Boolean).join('\n'));
   return { embeds: [embed], components: [row(btn('owner:kit_onb', 'Set the onboarding', ButtonStyle.Primary), btn('owner:kit_srv', 'Set the server settings', ButtonStyle.Primary), back())] };
@@ -421,6 +422,8 @@ async function handle(interaction, client) {
   if (!isOwner(by.id)) { await interaction.reply({ content: 'Only the bot owner can do this.', flags: MessageFlags.Ephemeral }); return true; }
   const guild = interaction.guild;
   if (!guild) { await interaction.reply({ content: 'Open /owner inside the support server to use this.', flags: MessageFlags.Ephemeral }); return true; }
+  const support = require('./supportServer');
+  if (support.mark(guild.id) || support.isSupport(guild.id)) support.registerGuildOnly(interaction.client).catch(() => {});   // /demo lives only in this server
   const go = async (view) => { if (interaction.deferred || interaction.replied) await interaction.editReply(view); else await interaction.update(view); return true; };
   const wait = () => interaction.deferUpdate();
 

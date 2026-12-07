@@ -8,7 +8,7 @@
  * customIds: setup:birthdays[:<action>[:<arg>]]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType } = require('discord.js');
 const kit = require('./setupKit');
 const cards = require('./cards');
 const b = require('./birthdays');
@@ -45,7 +45,7 @@ async function viewMain(guild, user, note) {
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:who').setPlaceholder('Who can add a birthday for someone else?').addOptions(Object.entries(b.WHO).map(([value, label]) => ({ label: label.slice(0, 100), value, default: s.who === value })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:hour').setPlaceholder('What time should the post go out?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: hourText(h), value: String(h), default: s.hour === h })))),
     row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:tg', s.enabled ? 'Posts on' : 'Posts off', s.enabled ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone…')),
-    row(button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`), button('setup:birthdays:pv', 'Preview', ButtonStyle.Success), backButton('home', 'Back to setup')),
+    row(button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`), button('setup:birthdays:pv', 'Preview', ButtonStyle.Success), ...(require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : []), backButton('home', 'Back to setup')),
   ] };
 }
 
@@ -126,10 +126,28 @@ async function handle(interaction, { guild, by, action, arg }) {
     return main(noteGood(`Birthday posts go to ${channel}.`));
   }
   if (action === 'mk') {
+    const existing = guild.channels.cache.find(c => c.type === ChannelType.GuildText && c.name === 'birthdays');
+    if (!existing) {
+      // the shared step: they see the channel, can rename it or put it in a category, then it is made (src/channelStep.js)
+      return require('./channelStep').open(interaction, {
+        feature: 'birthdays', title: 'The birthdays channel',
+        intro: 'Everyone can read this channel, and only I can post in it. Birthday posts go here.',
+        items: [{ key: 'birthdays', name: 'birthdays', kind: 'text', topic: b.CHANNEL_TOPIC, locked: true }],
+        overwrites: (g) => b.channelOverwrites(g),
+        cancelled: async () => viewMain(guild, by),
+        onDone: async (i, created) => {
+          const channel = guild.channels.cache.get(created[0]?.id);
+          if (!channel) return viewMain(guild, by, noteBad('The channel was made, but I can no longer see it.'));
+          patch({ birthdayChannelId: channel.id, birthdayEnabled: true }); done('channel made', `#${channel.name}`);
+          return viewMain(guild, by, noteGood(`Made ${channel}. Everyone can read it and only I can post there.`));
+        },
+      });
+    }
     await interaction.deferUpdate();
-    try { const channel = await b.createChannel(guild, by); patch({ birthdayChannelId: channel.id, birthdayEnabled: true }); done('channel made', `#${channel.name}`); return main(noteGood(`Made ${channel}. Everyone can read it and only I can post there.`)); }
+    try { const channel = await b.createChannel(guild, by); patch({ birthdayChannelId: channel.id, birthdayEnabled: true }); done('channel made', `#${channel.name}`); return main(noteGood(`Using the existing ${channel}. Everyone can read it and only I can post there.`)); }
     catch (err) { return main(noteBad(err.message)); }
   }
+  if (action === 'rmmade') return respond(interaction, require('./channelStep').removeView(guild, 'birthdays'));
   if (action === 'tg') { await interaction.deferUpdate(); const now = b.settings(guild.id).enabled; patch({ birthdayEnabled: !now }); done(`posts ${!now ? 'on' : 'off'}`); return main(); }
   if (action === 'ag') { await interaction.deferUpdate(); const now = b.settings(guild.id).showAge; patch({ birthdayShowAge: !now }); done(`ages ${!now ? 'shown' : 'hidden'}`); return main(noteGood(!now ? 'Ages show on a post when the member gave a year.' : 'Ages are never shown.')); }
   if (action === 'who') { await interaction.deferUpdate(); const v = interaction.values[0]; if (b.WHO[v]) { patch({ birthdayWho: v }); done('who can add', v); } return main(noteGood('Saved.')); }

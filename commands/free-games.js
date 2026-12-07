@@ -138,6 +138,7 @@ async function showCurrent(interaction) {
 }
 
 module.exports = {
+  epicEmbed,
   data: new SlashCommandBuilder()
     .setName('free-games')
     .setDescription('Games that are free right now on Epic, Steam and GOG')

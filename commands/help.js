@@ -15,7 +15,7 @@ const CATEGORIES = [
       '**`/botinfo`**: status, memory use and version.',
       '**Fix guides** and **Permission check** in **`/setup`** explain what to do when the bot is missing a permission, and **Command rules** controls who sees which commands and how often members can use them.',
       '',
-      'Members don\'t need any commands. The **voice panel** does everything.',
+      'Members don\'t need any commands. The optional **voice panel** gives them voice stats, the leaderboard and their own card in one place.',
     ],
   },
   {
@@ -34,7 +34,10 @@ const CATEGORIES = [
       '',
       'Messages and reactions only appear in Wrapped if staff switch on counting in **`/setup` > Wrapped**. Only numbers are kept, never what anyone wrote.',
       '',
-      'Post or move the panel in **`/setup` > Voice panel**.',
+      'Post or move the panel in **`/setup` > Voice panel**. There you can also pick which buttons it has and how it looks, and let me post a small control card in a call\'s own text chat when I join.',
+      '',
+      '**`/voice`**: Join, Move and Leave in a private panel, for servers that have no voice panel. *(same people as the Join button)*',
+      '**`/stats`**: your card, a member\'s card, busy times, the weekly recap and Wrapped, in a private panel. Staff can limit it to one channel in **`/setup` > Stats command**, so people can choose to post an answer for everyone.',
     ],
   },
   {

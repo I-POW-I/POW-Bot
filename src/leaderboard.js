@@ -32,7 +32,7 @@ const BLUE = 0x5865F2;
 const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** One entry per block, with space between them so a long list stays readable. */
-const rankLines = (ranking) => ranking.map((r, i) => `${MEDALS[i] || `**${i + 1}.**`} <@${r.id}>\n${duration(r.ms)}`).join('\n\n');
+const rankLines = (ranking) => ranking.map((r, i) => `${MEDALS[i] || `**${i + 1}.**`} ${r.name ?? `<@${r.id}>`}\n${duration(r.ms)}`).join('\n\n');
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 
@@ -308,5 +308,5 @@ function start(client) {
 
 module.exports = {
   PERIODS, PRESETS, FREQUENCIES, MAX_TIERS, settings, setPost, periodKey, postView, postDue, save, ladder, presetLadder, parseLadder, defaultName, sortTiers,
-  totals, totalFor, duration, view, ensureRoles, roleProblems, syncMember, syncAll, onVoiceLeave, start, canManageRoles,
+  totals, totalFor, duration, rankLines, view, ensureRoles, roleProblems, syncMember, syncAll, onVoiceLeave, start, canManageRoles,
 };

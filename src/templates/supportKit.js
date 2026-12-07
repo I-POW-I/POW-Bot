@@ -127,7 +127,7 @@ const CATEGORIES = [
     { name: `${A}bug-reports`, kind: 'forum', tags: FORUM_BUGS,
       topic: 'Something broken? Tell us what you did, what you expected and what actually happened. Screenshots help a lot. Have a quick look through the open posts first so we do not get the same report twice.' },
     { name: `${A}suggestions`, topic: 'Got an idea for the bot? Use /suggest and people can vote on it. One idea at a time.' },
-    { name: `${A}commands`, topic: 'Use the bot\'s commands here so the other channels stay tidy.' },
+    { name: `${A}try-the-bot`, topic: 'Try the bot without installing it. Use /demo and see what its alerts and posts would look like. Only you see the replies and nothing is saved.' },
   ] },
   { name: cat('💬', 'COMMUNITY'), channels: [
     { name: `${A}chat`, topic: 'Hang out and talk about whatever you like.' },
@@ -201,7 +201,7 @@ function layout() {
 /** Names the rest of the kit refers to. */
 const NAMES = {
   start: `${A}start-here`, rules: `${A}rules`, faq: `${A}faq`, announcements: `${A}announcements`, status: `${A}status-updates`, roles: `${A}roles`,
-  help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, commands: `${A}commands`,
+  help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, tryit: `${A}try-the-bot`,
   chat: `${A}chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
 };
 

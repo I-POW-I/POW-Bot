@@ -67,7 +67,7 @@ function viewCheckpoint(guild, user, note) {
         button('setup:checkpoint:toggle', s.enabled ? 'Turn off' : 'Turn on', s.enabled ? ButtonStyle.Danger : ButtonStyle.Success, !channelOk),
         button('setup:checkpoint:test', 'Test it', ButtonStyle.Primary, !channelOk),
         button('setup:checkpoint:more', 'More options')),
-      new ActionRowBuilder().addComponents(backButton('home', 'Back to setup'), button('setup:checkpoint:look', 'Edit the warning message')),
+      new ActionRowBuilder().addComponents(backButton('home', 'Back to setup'), button('setup:checkpoint:look', 'Edit the warning message'), ...(require('./channelStep').hasMade(guild, 'checkpoint') ? [button('setup:checkpoint:removemade', 'Remove the channel I made', ButtonStyle.Danger)] : [])),
     ],
   };
 }
@@ -179,20 +179,25 @@ async function handle(interaction, { guild, by, action }) {
   if (action === 'more') return more();
 
   if (action === 'create') {
-    await interaction.deferUpdate();
-    if (!guild.members.me.permissions.has('ManageChannels')) return show(noteBad('I need the **Manage Channels** permission to create the channel. Give me that permission, or choose a channel you already have.'));
-    try {
-      const channel = await cp.createChannel(guild, by);
-      s = { ...s, channelId: channel.id, messageId: null, enabled: true };
-      s = await refreshWarning(guild, s);
-      cp.save(guild.id, s);
-      changed('channel created', `#${channel.name}`);
-      return show(noteGood(`Created ${channel} and turned the Security Check Point **on**. ${effectiveLog(guild, s) ? '' : 'Choose a log channel below so you can see who it catches.'}`));
-    } catch (err) {
-      log('WARN', 'Security Check Point: could not create the channel', { guild: guild.name, err });
-      return show(noteBad(`Discord would not let me create the channel: ${err.message}`));
-    }
+    // the shared step: they see the channel, can rename it or put it in a category, then it is made (src/channelStep.js)
+    return require('./channelStep').open(interaction, {
+      feature: 'checkpoint', title: 'The Security Check Point channel',
+      intro: 'This is the trap channel. Everyone can see it and post in it, which is the point: spam bots post in every channel they can see, and whoever posts here is dealt with. It goes at the top of the list unless you put it in a category.',
+      items: [{ key: 'trap', name: 'do-not-post', kind: 'text', topic: cp.TRAP_TOPIC, locked: true }],
+      overwrites: (g) => cp.trapOverwrites(g), position: 0,
+      cancelled: async () => viewCheckpoint(guild, by),
+      onDone: async (i, created) => {
+        const channel = guild.channels.cache.get(created[0]?.id);
+        if (!channel) return viewCheckpoint(guild, by, noteBad('The channel was made, but I can no longer see it.'));
+        let next = { ...cp.settings(guild.id), channelId: channel.id, messageId: null, enabled: true };
+        next = await refreshWarning(guild, next);
+        cp.save(guild.id, next);
+        changed('channel created', `#${channel.name}`);
+        return viewCheckpoint(guild, by, noteGood(`Created ${channel} and turned the Security Check Point **on**. ${effectiveLog(guild, next) ? '' : 'Choose a log channel below so you can see who it catches.'}`));
+      },
+    });
   }
+  if (action === 'removemade') return respond(interaction, require('./channelStep').removeView(guild, 'checkpoint'));
 
   if (action === 'channel') {
     await interaction.deferUpdate();
