@@ -50,6 +50,7 @@ function cleanOpts(raw = {}) {
   const image = text(raw.image, 500); if (image && /^https:\/\/\S+$/.test(image)) o.image = image;
   const title = text(raw.title, 250); if (title) o.title = title;
   const body = text(raw.text, 1500); if (body) o.text = body;
+  const winText = text(raw.winText, 1500); if (winText) o.winText = winText;   // this giveaway's own winner announcement
   const serverDays = nat(raw.serverDays, 3650); if (serverDays) o.serverDays = serverDays;
   const msgs = nat(raw.messages, 100000); if (msgs) o.messages = msgs;
   const deny = ids(raw.denyRoleIds), bypass = ids(raw.bypassRoleIds); if (deny.length) o.denyRoleIds = deny; if (bypass.length) o.bypassRoleIds = bypass;
@@ -247,7 +248,8 @@ async function announce(guild, g, winnerIds, key, extra = {}) {
   const o = optsOf(g), msg = g.message_id ? await ch.messages.fetch(g.message_id).catch(() => null) : null;
   const claim = o.claimMin && winnerIds.length ? duration(o.claimMin * 60_000) : '';
   const k = claim && key === 'giveaway.won' ? 'giveaway.wonClaim' : key;
-  const content = messages.plain(k, g.guild_id, { winners: winnersText(g, winnerIds, o), prize: g.prize, claim, ...extra });
+  const vars = { winners: winnersText(g, winnerIds, o), prize: g.prize, claim, ...extra };
+  const content = (key === 'giveaway.won' && o.winText && messages.fill(o.winText, vars).trim()) || messages.plain(k, g.guild_id, vars);   // the giveaway's own winner wording, if it has some
   await ch.send({ content, components: claim ? [claimRow(g)] : [], allowedMentions: { users: winnerIds }, ...(msg ? { reply: { messageReference: msg.id, failIfNotExists: false } } : {}) }).catch(() => {});
   return { ch, msg };
 }

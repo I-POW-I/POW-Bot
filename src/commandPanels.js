@@ -74,7 +74,7 @@ const prizesText = (tiers) => tiers.map(t => t.winners > 1 ? `${t.prize} x${t.wi
 /** The options the panel has collected, in the form the giveaway stores. */
 function optsFromDraft(d) {
   return {
-    pingRoleIds: d.pingRoleIds, colour: d.colour, btnLabel: d.btnLabel, btnStyle: d.btnStyle, btnEmoji: d.btnEmoji, look: d.look, image: d.image, title: d.title, text: d.text,
+    pingRoleIds: d.pingRoleIds, colour: d.colour, btnLabel: d.btnLabel, btnStyle: d.btnStyle, btnEmoji: d.btnEmoji, look: d.look, image: d.image, title: d.title, text: d.text, winText: d.winText,
     serverDays: d.serverDays, messages: d.messages, denyRoleIds: d.denyRoleIds, bypassRoleIds: d.bypassRoleIds, bonusRoleIds: d.bonusRoleIds, bonusBoosters: d.bonusBoosters, bonusExtra: d.bonusExtra,
     minEntrants: d.minEntrants, onShort: d.onShort, winRoleIds: d.winRoleIds, dm: d.dm, claimMin: d.claimMin,
   };
@@ -101,7 +101,7 @@ const gw = {
     else lines.push('Extra entries: off');
     if (d.prizesText) lines.push(`Prizes: ${clip(d.prizesText.split('\n').join(' · '), 150)}`);
     if (d.pingRoleIds?.length) lines.push(`Pings when it starts: ${mentionList(d.pingRoleIds)}`);
-    const look = [d.look === 'B' ? 'Look B' : null, d.colour != null ? `colour ${hexText(d.colour)}` : null, d.btnLabel ? `button "${d.btnLabel}"` : null, d.btnStyle ? `${STYLE_NAMES[d.btnStyle]} button` : null, d.image ? 'banner' : null, d.title || d.text ? 'own wording' : null].filter(Boolean);
+    const look = [d.look === 'B' ? 'Look B' : null, d.colour != null ? `colour ${hexText(d.colour)}` : null, d.btnLabel ? `button "${d.btnLabel}"` : null, d.btnStyle ? `${STYLE_NAMES[d.btnStyle]} button` : null, d.image ? 'banner' : null, d.title || d.text || d.winText ? 'own wording' : null].filter(Boolean);
     if (look.length) lines.push(`Post: ${look.join(', ')}`);
     if (d.minEntrants) lines.push(`Needs ${d.minEntrants} entrants, otherwise ${d.onShort === 'extend' ? 'it is extended once' : 'it is cancelled'}`);
     if (d.winRoleIds?.length) lines.push(`Winners get: ${mentionList(d.winRoleIds)}`);
@@ -128,7 +128,7 @@ const gw = {
       const preview = await gws.embed(sample, 0).catch(() => null);
       const lookSel = new StringSelectMenuBuilder().setCustomId('pnl:gw:look').setPlaceholder('Look of the post').addOptions([{ label: 'Look A: title and text', value: 'A', default: d.look !== 'B' }, { label: 'Look B: title and boxes', value: 'B', default: d.look === 'B' }]);
       const styleSel = new StringSelectMenuBuilder().setCustomId('pnl:gw:btnstyle').setPlaceholder('Button colour').addOptions(Object.entries(STYLE_NAMES).map(([value, label]) => ({ label, value, default: (d.btnStyle || 'primary') === value })));
-      return { embeds: [frame('Giveaways: how the post looks', AMBER, withNote(note, 'Below is how the post will look. Wording can use {prize} {time} {host} {count} {rules} {winners}.'), field), ...(preview ? [preview] : [])],
+      return { embeds: [frame('Giveaways: how the post looks', AMBER, withNote(note, 'Below is how the post will look. Own wording changes the post and the winner message. The post can use {prize} {time} {host} {count} {rules} {winners}, the winner message {winners} {prize} {claim}.'), field), ...(preview ? [preview] : [])],
         components: [row(lookSel), row(styleSel), roleMenu('pnl:gw:ping', 'Roles to ping when it starts (optional)', d.pingRoleIds, guild), row(button('pnl:gw:style', 'Colour, button text, banner…'), button('pnl:gw:wording', 'Own wording…'), back)] };
     }
     if (page === 'extras') {
@@ -191,7 +191,7 @@ const gw = {
     if (action === 'bonusn') return i.showModal(modal('pnl:gw:bonusm', 'Extra entries', input('extra', `Extra entries (1 to ${gws.MAX_BONUS})`, { required: true, max: 2, value: String(d.bonusExtra || 1) })));
     if (action === 'style') return i.showModal(modal('pnl:gw:stylem', 'Colour, button and banner', input('colour', 'Embed colour (like #F5B642, empty: gold)', { max: 7, value: hexText(d.colour) }), input('label', 'Button text (empty: Enter)', { max: 40, value: d.btnLabel || '' }),
       input('emoji', 'Button emoji (empty: 🎁)', { max: 40, value: d.btnEmoji || '' }), input('image', 'Banner picture link (https://…, empty: none)', { max: 500, value: d.image || '' })));
-    if (action === 'wording') return i.showModal(modal('pnl:gw:wordingm', 'Own wording', input('title', 'Title (empty: the server wording)', { max: 250, value: d.title || '' }), input('text', 'Text (empty: the server wording)', { long: true, max: 1500, value: d.text || '', placeholder: 'Press Enter to join!  Ends {time}. {rules}' })));
+    if (action === 'wording') return i.showModal(modal('pnl:gw:wordingm', 'Own wording', input('title', 'Post title (empty: the standard wording)', { max: 250, value: d.title || '' }), input('text', 'Post text (empty: the standard wording)', { long: true, max: 1500, value: d.text || '', placeholder: 'Press Enter to join!  Ends {time}. {rules}' }), input('wintext', 'Winner message (empty: the standard wording)', { long: true, max: 1500, value: d.winText || '', placeholder: 'Congratulations {winners}! You won {prize}.' })));
     if (action === 'minimum') return i.showModal(modal('pnl:gw:minimumm', 'Minimum entrants', input('min', 'Entrants needed (empty: no minimum)', { max: 6, value: d.minEntrants ? String(d.minEntrants) : '' }), input('short', 'If it falls short: cancel or extend', { max: 6, value: d.onShort || 'cancel', placeholder: 'cancel' })));
     if (action === 'claimtime') return i.showModal(modal('pnl:gw:claimm', 'Time to claim', input('minutes', 'Minutes to claim (empty: no claiming)', { max: 5, value: d.claimMin ? String(d.claimMin) : '' })));
     if (action === 'tsave') return i.showModal(modal('pnl:gw:tsavem', 'Save as a template', input('name', 'Template name', { required: true, max: 40 })));
@@ -223,7 +223,7 @@ const gw = {
       d.colour = c ? hexOf(c) : null; d.btnLabel = textOf(i, 'label') || null; d.btnEmoji = textOf(i, 'emoji') || null; d.image = img || null;
       return again(good('Saved.'));
     }
-    if (action === 'wordingm') { d.title = textOf(i, 'title') || null; d.text = textOf(i, 'text') || null; return again(good('Saved.')); }
+    if (action === 'wordingm') { d.title = textOf(i, 'title') || null; d.text = textOf(i, 'text') || null; d.winText = textOf(i, 'wintext') || null; return again(good('Saved.')); }
     if (action === 'minimumm') {
       const m = textOf(i, 'min'); if (!needNumber(m)) return again(bad('Use a whole number, or leave it empty.'));
       d.minEntrants = m ? Number(m) : null; d.onShort = /^ext/i.test(textOf(i, 'short')) ? 'extend' : 'cancel';

@@ -313,19 +313,22 @@ const preset = (m, id) => m.presets.find(p => p.id === id) || m.presets[0];
 // ── What the owner chose ──────────────────────────────────────────────────────
 
 const store = () => globalConfig.get().messages || {};
-/** The only messages servers may change until the owner unlocks more: the verification message, the Do not post post and the giveaway posts. Welcome and leave posts have their own designer, and temp voice names their own setting. Everything else starts locked. */
+/** The only messages servers may change until the owner unlocks more: the verification message and the Do not post post. Welcome and leave posts have their own designer, temp voice names their own setting, and a giveaway's post is worded in the giveaway's own panel. Everything else starts locked. */
 const OPEN_FOR_SERVERS = new Set([
   'verify.prompt',                                   // the verification message
   'checkpoint.warning',                              // the "Do not post in this channel" post (the DMs stay locked)
-  'giveaway.post', 'giveaway.ended', 'giveaway.endedNone', 'giveaway.won', 'giveaway.nobody', 'giveaway.reroll',
-  'giveaway.in', 'giveaway.left', 'giveaway.over', 'giveaway.needRole', 'giveaway.needAge', 'giveaway.needVoice',
-  'giveaway.needServer', 'giveaway.needMessages', 'giveaway.denied', 'giveaway.wonClaim', 'giveaway.redraw', 'giveaway.nobodyLeft', 'giveaway.cancelled', 'giveaway.extended', 'giveaway.claimed', 'giveaway.claimLate', 'giveaway.claimNot',
 ]);
+/** Where in /setup a server changes a message. A message with no place here cannot be changed by a server, whatever the owner switches. */
+const SERVER_PLACES = {
+  'verify.prompt': 'Verification > Look and wording',
+  'checkpoint.warning': 'Security Check Point > the warning message',
+};
+const serverPlace = (key) => SERVER_PLACES[key] || null;
 const openByDefault = (key) => OPEN_FOR_SERVERS.has(key);
 /** { preset, custom, edited, serversMayChange } with defaults filled in. */
 function setting(key) {
   const m = get(key), s = store()[key] || {};
-  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: s.serversMayChange === undefined ? openByDefault(key) : s.serversMayChange !== false };
+  return { preset: s.preset && (s.preset === 'custom' || m?.presets.some(p => p.id === s.preset)) ? s.preset : m?.presets[0].id, custom: s.custom || null, edited: s.edited || {}, serversMayChange: !!serverPlace(key) && (s.serversMayChange === undefined ? openByDefault(key) : s.serversMayChange !== false) };
 }
 function save(key, fn) {
   globalConfig.update(c => { c.messages = c.messages || {}; const cur = c.messages[key] || {}; c.messages[key] = { ...cur, edited: { ...(cur.edited || {}) } }; fn(c.messages[key]); });
@@ -402,4 +405,4 @@ function render(key, guildId, vars = {}) {
 const embedOf = (key, guildId, vars = {}) => { const v = render(key, guildId, vars), { EmbedBuilder } = require('discord.js'); return new EmbedBuilder().setColor(v.colour ?? 0x5865F2).setTitle(v.title).setDescription(v.description); };
 const sampleVars = (key) => Object.fromEntries((get(key)?.vars || []).map(n => [n, VARS[n]?.sample ?? n]));
 
-module.exports = { COVERAGE, plain, embedOf, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, serversWithOwn, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };
+module.exports = { COVERAGE, plain, embedOf, REGISTRY, VARS, get, preset, setting, ownerText, pickPreset, setText, setCustom, reset, setServersMayChange, isChanged, serversWithOwn, serverPlace, setServerText, serverText, unknownVars, render, sampleVars, fill, TITLE_MAX, BODY_MAX };

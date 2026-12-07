@@ -5,7 +5,7 @@
  *   rules  the rules text: start from a ready-made set, edit it or write your own, and switch the step on or off
  *   more   the role given at the end, and shortcuts to the wording of every step
  *
- * The wording of each message (presets, your own text) is in /setup > Message wording; the buttons here jump straight to it.
+ * The wording of each message is set by the bot owner (/owner > Messages); the buttons here open the message and show it as locked unless the owner has opened it.
  * customIds: setup:onboarding[:<action>]
  */
 

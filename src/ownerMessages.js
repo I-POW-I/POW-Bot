@@ -44,13 +44,13 @@ function viewMessage(key, note) {
   if (!m) return viewList('That message does not exist.');
   const s = messages.setting(key), view = messages.render(key, null, messages.sampleVars(key));
   const info = new EmbedBuilder().setColor(BLUE).setTitle(m.label).setDescription([note, m.desc, '',
-    `**In use:** ${stateText(key)}`, `**Servers can change it:** ${s.serversMayChange ? 'yes (free for every server)' : 'no, owner only (this is where a premium option can go later)'}`,
+    `**In use:** ${stateText(key)}`, `**Servers can change it:** ${!messages.serverPlace(key) ? 'no, owner only (servers have no place to edit this one)' : s.serversMayChange ? `yes, in /setup > ${messages.serverPlace(key)}` : 'no, owner only (this is where a premium option can go later)'}`,
     messages.serversWithOwn(key) ? `**Servers with their own wording:** ${messages.serversWithOwn(key)}${s.serversMayChange ? '' : ' (kept, but not shown while this is locked)'}` : null,
     `**Placeholders:** ${m.vars.map(v => `\`{${v}}\` ${messages.VARS[v]?.label || ''}`).join(' · ')}`, '', '**Preview** (with sample values)'].filter(x => x !== undefined && x !== null && x !== false).join('\n'));
   const preview = new EmbedBuilder().setColor(view.colour ?? BLUE).setDescription(m.plain ? view.description : `**${view.title}**\n${view.description}`);
   const presetMenu = new StringSelectMenuBuilder().setCustomId(`owner:msg_preset:${key}`).setPlaceholder('Pick a preset…')
     .addOptions([...m.presets.map(p => ({ label: p.label, value: p.id, description: clip(p.title, 100), default: s.preset === p.id })), { label: 'My own text', value: 'custom', description: 'Write it yourself', default: s.preset === 'custom' }]);
-  const buttons = [btn(`owner:msg_edit:${key}`, 'Edit text…', ButtonStyle.Primary), btn(`owner:msg_new:${key}`, 'Write from scratch…'), btn(`owner:msg_lock:${key}`, s.serversMayChange ? 'Lock for servers' : 'Let servers change it'), btn(`owner:msg_reset:${key}`, 'Reset', ButtonStyle.Danger, !messages.isChanged(key))];
+  const buttons = [btn(`owner:msg_edit:${key}`, 'Edit text…', ButtonStyle.Primary), btn(`owner:msg_new:${key}`, 'Write from scratch…'), btn(`owner:msg_lock:${key}`, s.serversMayChange ? 'Lock for servers' : 'Let servers change it', ButtonStyle.Secondary, !messages.serverPlace(key)), btn(`owner:msg_reset:${key}`, 'Reset', ButtonStyle.Danger, !messages.isChanged(key))];
   const rows = [row(presetMenu), row(...buttons)];
   const extra = [];
   if (key === 'checkpoint.warning') extra.push(btn('owner:msg_push', 'Update posted warnings'));
@@ -122,6 +122,7 @@ async function handle(interaction, client) {
     case 'msg_edit': return interaction.showModal(textModal('edit', key)).then(() => true);
     case 'msg_new':  return interaction.showModal(textModal('new', key)).then(() => true);
     case 'msg_lock': {
+      if (!messages.serverPlace(key)) return go(viewMessage(key, 'Servers have no place to edit this message, so it stays owner only.'));
       const on = !messages.setting(key).serversMayChange;
       messages.setServersMayChange(key, on);
       audit({ action: 'Message lock changed', actor: by, details: `${messages.get(key).label}: servers ${on ? 'can' : 'cannot'} change it` });
