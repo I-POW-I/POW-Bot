@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.19.3
+
+- **Invite permissions.** The invite and the Update permissions button now ask for the same list as the Developer Portal. It adds Add Reactions (reaction role menus need it) and the permissions the coming ticket and application features use, plus what lets staff roles from templates keep their powers. A server that leaves any of these off only loses that one thing.
+- **Anti-nuke page.** It now has a Full protection invite button (Administrator) of its own, instead of only in Fix guides. It disappears once the bot already has Administrator.
+
 ## 5.19.2
 
 - **Security Check Point look.** The warning now reads "Do not send messages in this channel", with a short line saying what happens to anyone who posts, and a button showing the number caught (for example 🪤 Softbans: 1,234). Pressing it opens a private page with an explanation of what a Check Point is, this server's totals (including the last 7 days and the last catch) and the totals across every server: how many servers the bot is in and how many have been sent to the cells. A short joke closes the page. A server's post changes to the new look the next time it is refreshed or someone is caught.

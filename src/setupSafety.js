@@ -21,6 +21,7 @@ const when = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 async function viewNuke(guild, user, note) {
   const s = nuke.settings(guild.id), snaps = await snapshots.list(guild.id), locked = nuke.isLocked(guild.id);
   const limits = Object.entries(nuke.BUCKETS).filter(([, b]) => b.level === 'basic' || s.level === 'full').map(([k, b]) => `${b.label}: **${s.limits[k]}** a minute`).join('\n');
+  const hasAdmin = !!guild.members.me?.permissions.has('Administrator'), fullInvite = hasAdmin ? [] : require('./invites').buttons(guild.id, ['full']);
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Anti-nuke' }).setTitle('Anti-nuke and snapshots').setDescription([note,
     'Stops one person with powerful permissions from deleting or banning their way through the server. Going over a limit triggers the response below. The server owner and trusted people are never touched.', '',
     `**Anti-nuke:** ${onOff(s.enabled)} · **Level:** ${s.level === 'full' ? 'Full (also counts creations, webhooks, bot adds, role changes)' : 'Basic (deleted channels and roles, bans, kicks)'}`,
@@ -29,13 +30,15 @@ async function viewNuke(guild, user, note) {
     `**Snapshots:** ${s.snapshots ? `saved every ${s.snapshotHours} hours` : 'not saved on a schedule'} · ${snaps.length} kept${snaps[0] ? `, newest ${when(snaps[0].at)}` : ''}`,
     `**At the first sign of an attack:** ${s.snapFirst ? 'a snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'off, nothing extra is saved'}`,
     `**Lockdown:** ${locked ? '🔒 ON. Press the button to end it.' : 'off'}`,
-    '-# Want the strongest protection? **Fix guides** in /setup has the full protection invite, which adds Administrator so lockdown and restoring always work.',
+    hasAdmin ? '-# I have Administrator here, so lockdown and putting things back always work. To go back, turn Administrator off on my role.'
+      : '-# Want the strongest protection? The **Full protection invite** button gives me Administrator, so lockdown and putting things back always work. To go back, turn Administrator off on my role.',
     s.enabled && !guild.members.me.permissions.has('ManageRoles') ? '\n⚠️ I need Manage Roles, Kick Members and Ban Members to respond.' : null].filter(v => v != null).join('\n'));
   return { embeds: [embed], components: [
     row(new StringSelectMenuBuilder().setCustomId('setup:antinuke:resp').setPlaceholder('What happens when a limit is passed?').addOptions(Object.entries(nuke.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value })))),
     row(new UserSelectMenuBuilder().setCustomId('setup:antinuke:trust').setPlaceholder('Trusted people (never acted on)').setMinValues(0).setMaxValues(10).setDefaultUsers(s.trusted.slice(0, 10))),
     row(button('setup:antinuke:tg', s.enabled ? 'Anti-nuke on' : 'Anti-nuke off', s.enabled ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:antinuke:lvl', s.level === 'full' ? 'Level: Full' : 'Level: Basic'), button('setup:antinuke:rst', `Put back deleted: ${onOff(s.restore)}`), button('setup:antinuke:lim', 'Edit limits'), button('setup:antinuke:first', `Snapshot at first sign: ${onOff(s.snapFirst)}`)),
     row(button('setup:antinuke:snap', s.snapshots ? 'Scheduled snapshots on' : 'Scheduled snapshots off', s.snapshots ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:antinuke:now', 'Take a snapshot now'), button('setup:antinuke:lock', locked ? 'End lockdown' : 'Panic lockdown', locked ? ButtonStyle.Success : ButtonStyle.Danger), button('setup:wording:go:antinuke.alert', 'Alert wording…'), backButton('home', 'Back to setup')),
+    ...(fullInvite.length ? [row(...fullInvite)] : []),
   ] };
 }
 

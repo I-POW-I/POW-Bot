@@ -36,15 +36,26 @@ const REQUIRED = [
   { perm: 'PinMessages',        why: 'Pin the warning in the Security Check Point channel', serverWide: true },
   { perm: 'MentionEveryone',    why: 'Ping roles in streamer, game and event posts', serverWide: true },
   { perm: 'SendPolls',          why: '/poll', serverWide: true },
+  { perm: 'AddReactions',       why: 'Reaction role menus', serverWide: true },
 ];
 
-/** Permissions Discord offers that the bot never uses. Handy when filling in the Developer Portal. */
-const NOT_NEEDED = ['Administrator', 'Create Events', 'Manage Webhooks', 'Manage Nicknames', 'Change Nickname', 'Mute Members', 'Deafen Members', 'Move Members', 'Bypass Slowmode', 'View Server Insights', 'View Server Subscription Insights'];
+/**
+ * Asked for in the invite as well, but not checked as missing: they are for what is coming (tickets and applications: private threads,
+ * archiving and locking), for handing out staff roles from templates (a bot can only give a role permissions it holds itself),
+ * and for small conveniences. A server that leaves one off loses only that.
+ */
+const INVITE_EXTRAS = [
+  'CreatePrivateThreads', 'ManageThreads', 'MuteMembers', 'DeafenMembers', 'MoveMembers', 'ManageNicknames', 'ChangeNickname',
+  'ViewGuildInsights', 'ViewCreatorMonetizationAnalytics', 'CreateInstantInvite', 'CreateEvents', 'ManageWebhooks', 'BypassSlowmode',
+];
+
+/** Permissions Discord offers that the invite leaves off. Handy when filling in the Developer Portal. */
+const NOT_NEEDED = ['Administrator', 'Manage Expressions', 'Create Expressions', 'Video', 'Use Voice Activity', 'Set Voice Channel Status', 'Use Slash Commands'];
 
 const label = (perm) => LABELS[perm] || perm;
 
 /** The number to use as the bot's permissions in the Developer Portal and the invite link. */
-const permissionInteger = () => new PermissionsBitField(REQUIRED.map(r => r.perm)).bitfield.toString();
+const permissionInteger = () => new PermissionsBitField([...REQUIRED.map(r => r.perm), ...INVITE_EXTRAS]).bitfield.toString();
 
 /** Server-wide permissions the bot is missing, as readable names. */
 function missingServerWide(guild) {
@@ -52,4 +63,4 @@ function missingServerWide(guild) {
   return REQUIRED.filter(r => r.serverWide && !me?.permissions.has(PermissionFlagsBits[r.perm])).map(r => label(r.perm));
 }
 
-module.exports = { NOT_NEEDED, REQUIRED, label, permissionInteger, missingServerWide };
+module.exports = { NOT_NEEDED, REQUIRED, INVITE_EXTRAS, label, permissionInteger, missingServerWide };
