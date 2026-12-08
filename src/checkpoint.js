@@ -66,21 +66,27 @@ function isExempt(member, s) {
 const STATS_ID = 'checkpoint:stats';
 const canContainer = () => typeof discord.ContainerBuilder === 'function' && typeof discord.SectionBuilder === 'function' && typeof discord.ThumbnailBuilder === 'function';
 
+// The button on the post says what the trap does, with the running count: "Softbans: 129".
+const NOUN = { softban: 'Softbans', kick: 'Kicks', ban: 'Bans', timeout: 'Timeouts' };
+const num = (v) => Number(v || 0).toLocaleString('en-GB');
+const logoOf = (guild) => guild?.client?.user?.displayAvatarURL?.({ extension: 'png', size: 256 });
+
 /**
- * The warning, as a container: the bot's picture beside the title and text, and under them a button that shows how many the trap has
- * caught. The picture and the button are fixed (and the stats are always on); the title, text and colour are the server's own
- * (/setup > Security Check Point > Edit the warning message). A server whose Discord cannot show containers gets the classic embed.
+ * The warning, as a container: the title and text with the bot's picture beside them, and under them a button with the count.
+ * The picture and the button are fixed (and the stats are always on); the title and text are the server's own
+ * (/setup > Security Check Point > Edit the warning message). The colour bar only shows when the server picked a colour.
+ * A server whose Discord cannot show containers gets the classic embed.
  */
 function warningMessage(s, guild) {
-  const t = require('./messages').render('checkpoint.warning', guild?.id, { server: guild?.name || '', action: actionText(s) });
+  const messages = require('./messages'), t = messages.render('checkpoint.warning', guild?.id, { server: guild?.name || '', action: actionText(s) });
   if (!canContainer()) return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
-  const logo = guild?.client?.user?.displayAvatarURL?.({ extension: 'png', size: 256 });
+  const logo = logoOf(guild);
   const text = new discord.TextDisplayBuilder().setContent(`## ${t.title}\n${t.description}`.slice(0, 3500));
-  const box = new discord.ContainerBuilder().setAccentColor(t.colour);
+  const box = new discord.ContainerBuilder();
+  if (t.colour !== messages.get('checkpoint.warning').colour) box.setAccentColor(t.colour);
   if (logo) box.addSectionComponents(new discord.SectionBuilder().addTextDisplayComponents(text).setThumbnailAccessory(new discord.ThumbnailBuilder().setURL(logo)));
   else box.addTextDisplayComponents(text);
-  box.addSeparatorComponents(new discord.SeparatorBuilder().setSpacing(discord.SeparatorSpacingSize.Small));
-  box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(STATS_ID).setLabel(`${Number(s.caught || 0).toLocaleString('en-GB')} caught so far`).setStyle(ButtonStyle.Secondary)));
+  box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(STATS_ID).setEmoji('🪤').setLabel(`${NOUN[s.action] || 'Caught'}: ${num(s.caught)}`).setStyle(ButtonStyle.Secondary)));
   return { components: [box], flags: MessageFlags.IsComponentsV2 };
 }
 
@@ -114,27 +120,77 @@ function scheduleRefresh(guild) {
   refreshTimers.set(guild.id, timer);
 }
 
-/** The private card behind the count button: how many were caught, what happens, and the bot's links. */
+// One line under the stats, picked at random each time. Two short lines, the way the stats page of other trap bots ends.
+const JOKES = [
+  'I keep waiting for the cells to fill up.\nThere is, sadly, always room for one more.',
+  'Nobody ever reads the sign.\nThat is the whole business model.',
+  'Not one bot has ever read the pinned message.\nWe checked.',
+  'If this number ever stops going up, spam has been solved.\nDon\'t hold your breath.',
+  'Every single one of them was sure they were the first to find this channel.',
+  'The cells have no windows and no Wi-Fi.\nThe bots still never learn.',
+];
+
+/** How many the trap has caught across every server, ever. It starts from the cases already on record, then counts up from there. */
+async function lifetimeTotal() {
+  const gc = require('./globalConfig');
+  if (Number.isFinite(gc.get().checkpointCaught)) return gc.get().checkpointCaught;
+  const n = Number((await selectOne('SELECT COUNT(*) AS n FROM mod_cases WHERE reason LIKE ?', ['Security Check Point:%']).catch(() => null))?.n || 0);
+  gc.update(g => { if (!Number.isFinite(g.checkpointCaught)) g.checkpointCaught = n; });
+  return gc.get().checkpointCaught;
+}
+
+/** One more caught, in the count for every server. */
+function countGlobal() {
+  try { require('./globalConfig').update(g => { if (Number.isFinite(g.checkpointCaught)) g.checkpointCaught += 1; }); } catch { /* the count is only for show */ }
+}
+
+const INTRO = [
+  '## What is a Security Check Point?',
+  'A **Security Check Point** is a channel used to catch unwanted activity.',
+  'POW-Bot watches a channel that is visible to members but not meant for normal use. Spam bots and hacked accounts often post in every channel they can see, so one of those posts lands there.',
+  'When someone posts in it, POW-Bot can automatically remove them by softbanning, kicking, banning or timing them out.',
+].join('\n\n');
+
+/** The private page behind the count button: what a Check Point is, this server's numbers and the numbers for every server POW-Bot is in. */
 async function statsCard(guild) {
   const s = settings(guild.id), week = Date.now() - 7 * 86_400_000;
   const like = 'Security Check Point:%';
   const lastWeek = Number((await selectOne('SELECT COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND reason LIKE ? AND created_at >= ?', [guild.id, like, week]).catch(() => null))?.n || 0);
   const last = Number((await selectOne('SELECT MAX(created_at) AS at FROM mod_cases WHERE guild_id = ? AND reason LIKE ?', [guild.id, like]).catch(() => null))?.at || 0);
-  const embed = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: guild.name }).setTitle('Security Check Point')
-    .setDescription('A trap for spam bots and hacked accounts. They post in every channel they can see, so one of those posts lands in that channel and the account is dealt with.')
-    .addFields(
-      { name: 'Caught so far', value: Number(s.caught || 0).toLocaleString('en-GB'), inline: true },
-      { name: 'Last 7 days', value: lastWeek.toLocaleString('en-GB'), inline: true },
-      { name: 'Last caught', value: last ? `<t:${Math.floor(last / 1000)}:R>` : 'Not yet', inline: true },
-      { name: 'Anyone who posts there is', value: actionText(s), inline: false },
-      { name: 'Never actioned', value: 'The server owner and staff', inline: false });
-  return { embeds: [embed], components: require('./links').linkRows({ invite: true }) };
+  const total = Math.max(await lifetimeTotal(), Number(s.caught || 0)), servers = guild.client?.guilds?.cache?.size || 1;
+  const joke = JOKES[Math.floor(Math.random() * JOKES.length)].split('\n').map(l => `-# ${l}`).join('\n');
+
+  if (!canContainer()) {
+    const embed = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: guild.name }).setTitle('Security Check Point Statistics')
+      .setDescription(`${INTRO.split('\n\n').slice(1, 2).join('')}\n\n**Server Stats:**\nTotal sent to the cells in this server: ${num(s.caught)}\nCaught in the last 7 days: ${num(lastWeek)}\n\n**Global Stats:**\nTotal servers: ${num(servers)}\nTotal sent to the cells: ${num(total)}\n\n${joke}`);
+    return { embeds: [embed], components: require('./links').linkRows({ invite: true }) };
+  }
+
+  const code = (v) => `\`${num(v)}\``;
+  const channel = s.channelId && guild.channels.cache.get(s.channelId);
+  const intro = new discord.ContainerBuilder().addTextDisplayComponents(new discord.TextDisplayBuilder().setContent(INTRO));
+  for (const r of require('./links').linkRows({ invite: true })) intro.addActionRowComponents(r);
+
+  const stats = new discord.ContainerBuilder();
+  const lines = ['## Security Check Point Statistics', '**Server Stats:**', `Total sent to the cells in this server: ${code(s.caught)}`,
+    ...(channel ? [`- <#${channel.id}> ${code(s.caught)}`] : []), `Caught in the last 7 days: ${code(lastWeek)}`,
+    ...(last ? [`Last caught: <t:${Math.floor(last / 1000)}:R>`] : []), '', '**Global Stats:**', `Total servers: ${code(servers)}`, `Total sent to the cells: ${code(total)}`];
+  const body = new discord.TextDisplayBuilder().setContent(lines.join('\n'));
+  const logo = logoOf(guild);
+  if (logo) stats.addSectionComponents(new discord.SectionBuilder().addTextDisplayComponents(body).setThumbnailAccessory(new discord.ThumbnailBuilder().setURL(logo)));
+  else stats.addTextDisplayComponents(body);
+  const support = /^https:\/\/\S+$/i.test(String(process.env.SUPPORT_URL || '').trim()) ? process.env.SUPPORT_URL.trim() : null;
+  const small = new discord.TextDisplayBuilder().setContent(joke);
+  if (support) stats.addSectionComponents(new discord.SectionBuilder().addTextDisplayComponents(small).setButtonAccessory(new ButtonBuilder().setLabel('Support server').setStyle(ButtonStyle.Link).setURL(support)));
+  else stats.addTextDisplayComponents(small);
+  return { components: [intro, stats], flags: MessageFlags.IsComponentsV2 };
 }
 
 /** The count button. Returns true when the interaction was this one. */
 async function handleComponent(interaction) {
   if (!interaction.isButton() || interaction.customId !== STATS_ID || !interaction.guild) return false;
-  await interaction.reply({ ...(await statsCard(interaction.guild)), flags: [MessageFlags.Ephemeral] });
+  const card = await statsCard(interaction.guild);
+  await interaction.reply({ ...card, flags: card.flags ? MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral : MessageFlags.Ephemeral });
   return true;
 }
 
@@ -262,6 +318,7 @@ async function handleMessage(message) {
     const result = await act(guild, message.author, member, s);
     if (result.ok) {
       save(guild.id, { ...s, caught: s.caught + 1 });
+      countGlobal();
       scheduleRefresh(guild);   // the count on the warning's button
       try {   // it is a case like any other, so /history shows it
         const c = await require('./moderation').createCase({ guildId: guild.id, user: message.author, moderator: guild.client.user, action: s.action,

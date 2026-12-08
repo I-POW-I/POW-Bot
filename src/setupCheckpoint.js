@@ -128,7 +128,7 @@ function viewLook(guild, note) {
       new ActionRowBuilder().addComponents(menu),
       new ActionRowBuilder().addComponents(
         button('setup:checkpoint:lookedit', 'Write my own…', ButtonStyle.Primary, locked),
-        button('setup:checkpoint:lookreset', 'Reset to the standard red message', ButtonStyle.Secondary, locked || !own),
+        button('setup:checkpoint:lookreset', 'Reset to the standard message', ButtonStyle.Secondary, locked || !own),
         backButton('checkpoint', 'Back')),
     ],
   };
@@ -277,7 +277,7 @@ async function handle(interaction, { guild, by, action }) {
       changed('warning message reset');
     }
     s = await refreshWarning(guild, s); cp.save(guild.id, s);
-    return respond(interaction, viewLook(guild, noteGood(action === 'lookreset' ? 'Back to the standard red message.' : 'Saved.')));
+    return respond(interaction, viewLook(guild, noteGood(action === 'lookreset' ? 'Back to the standard message.' : 'Saved.')));
   }
 
   // More options

@@ -38,6 +38,7 @@ module.exports = {
     }
 
     // ── Auto-rejoin ───────────────────────────────────────────────────────────
+    try { require('../src/callCard').attach(client); } catch { /* the call card is optional */ }
     log('INFO', 'Checking for channels to auto-rejoin...');
     let rejoined = 0;
 

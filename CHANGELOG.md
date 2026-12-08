@@ -1,5 +1,10 @@
 # Changelog
 
+## 5.19.2
+
+- **Security Check Point look.** The warning now reads "Do not send messages in this channel", with a short line saying what happens to anyone who posts, and a button showing the number caught (for example 🪤 Softbans: 1,234). Pressing it opens a private page with an explanation of what a Check Point is, this server's totals (including the last 7 days and the last catch) and the totals across every server: how many servers the bot is in and how many have been sent to the cells. A short joke closes the page. A server's post changes to the new look the next time it is refreshed or someone is caught.
+- **Call card.** A control card left in a call's text chat before a restart is now removed when the bot leaves that call. Before, it stayed behind saying the bot was still there.
+
 ## 5.19.1
 
 Small fixes to 5.19.0. Nothing here needs a change in the Developer Portal.
@@ -120,7 +125,6 @@ A big update: the bot is easier to set up, safer to run, and gets feeds, server 
 - A planned (repeating) event is only forgotten when Discord says it is gone, not when Discord was slow to answer. Stat channels are left alone while Discord reports a server as down.
 - A streamer's live post that cannot be sent (for example the channel was deleted) is reported once in a while, not every minute. YouTube channel links must have a real channel ID, and `m.` phone links for Kick, Twitch and YouTube are understood.
 - The database address (`DATABASE_URL`) is blanked out in alerts, like the bot token.
-- Tests were added for all of this: 291 now run with `npm test`.
 
 ## 5.15.0
 

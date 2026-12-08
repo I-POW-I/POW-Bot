@@ -261,7 +261,7 @@ const REGISTRY = [
     key: 'checkpoint.warning', area: 'Security Check Point', label: 'The warning in the trap channel', desc: 'The message pinned in the do-not-post channel.',
     vars: ['server', 'action'], colour: 0xED4245, serverColour: true,   // servers may also pick the colour (red unless they do)
     presets: [
-      { id: 'standard', label: 'Standard', title: '⛔ Do not post in this channel', body: 'This channel is a trap for spam bots and hacked accounts.\nAnyone who sends a message here is **{action}** automatically.\n\nNothing happens in this channel, so there is no reason to type in it. If you can read this, you are fine: just do not post.' },
+      { id: 'standard', label: 'Standard', title: 'DO NOT SEND MESSAGES IN THIS CHANNEL', body: 'This channel is used to catch spam bots and hacked accounts. Anyone who sends a message here will be **{action}**.' },
       { id: 'short',    label: 'Short',    title: 'Do not post here',          body: 'Posting in this channel gets you **{action}**. It is here to catch spam bots and hacked accounts.\n\nIf you can read this, you are fine. Just do not post.' },
       { id: 'strict',   label: 'Strict',   title: '⛔ Stop. Do not post here.', body: 'Anyone who sends a message in this channel is **{action}** straight away, with no warning.\n\nIt is a trap for spam bots. Reading it is fine. Posting is not.' },
     ],

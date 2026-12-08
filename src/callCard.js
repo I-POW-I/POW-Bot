@@ -87,6 +87,8 @@ const queue = (guildId, fn) => {
   return next;
 };
 let clientRef = null;
+/** Give the card the bot's client at startup, so a card left in a call's chat before a restart is still cleaned up when the bot leaves. */
+const attach = (client) => { clientRef = client || clientRef; };
 
 async function messageOf(client, ref) {
   const channel = await client.channels.fetch(ref.channelId).catch(() => null);
@@ -138,4 +140,4 @@ function allows(guild, member) {
   return !!inCall && member.voice?.channelId === inCall;
 }
 
-module.exports = { BUTTONS, STYLES, STYLE_NAMES, LOOKS, WHO, DEFAULT_TITLE, DEFAULT_TEXT, settings, save, build, post, removeFor, allows, hex, clean };
+module.exports = { attach, BUTTONS, STYLES, STYLE_NAMES, LOOKS, WHO, DEFAULT_TITLE, DEFAULT_TEXT, settings, save, build, post, removeFor, allows, hex, clean };
