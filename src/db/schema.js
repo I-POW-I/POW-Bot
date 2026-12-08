@@ -29,9 +29,9 @@ const TABLES = [
   { name: 'activity',               key: ['guild_id', 'user_id', 'day', 'hour', 'channel_id'], cols: ['guild_id', 'user_id', 'day', 'hour', 'channel_id', 'messages', 'reactions'], sum: 'messages' },
   { name: 'patch_posts',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'title', 'url', 'pages', 'created_at'], sum: 'created_at' },
   { name: 'feed_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'kind', 'target', 'label', 'channel_id', 'role_id', 'include_words', 'exclude_words', 'style', 'enabled', 'seen', 'added_by', 'created_at', 'last_checked', 'last_posted', 'error', 'errors'], sum: 'created_at' },
-  { name: 'tickets',                key: ['id'],   cols: ['id', 'guild_id', 'number', 'category', 'channel_id', 'user_id', 'claimed_by', 'status', 'opened_at', 'closed_at', 'closed_by', 'close_reason', 'rating', 'answers', 'added', 'staff_replied_at', 'pinged', 'panel_id', 'thread'], sum: 'opened_at' },
+  { name: 'tickets',                key: ['id'],   cols: ['id', 'guild_id', 'number', 'category', 'channel_id', 'user_id', 'claimed_by', 'status', 'opened_at', 'closed_at', 'closed_by', 'close_reason', 'rating', 'answers', 'added', 'staff_replied_at', 'pinged', 'panel_id', 'thread', 'priority', 'notes', 'deleted_at'], sum: 'opened_at' },
   { name: 'ticket_transcripts',     key: ['id'],   cols: ['id', 'guild_id', 'ticket_id', 'format', 'body', 'created_at', 'expires_at'], sum: 'created_at' },
-  { name: 'applications',           key: ['id'],   cols: ['id', 'guild_id', 'position', 'user_id', 'status', 'answers', 'submitted_at', 'decided_by', 'decided_at', 'reason', 'review_channel_id', 'review_message_id', 'thread_id', 'mode', 'took'], sum: 'submitted_at' },
+  { name: 'applications',           key: ['id'],   cols: ['id', 'guild_id', 'position', 'user_id', 'status', 'answers', 'submitted_at', 'decided_by', 'decided_at', 'reason', 'review_channel_id', 'review_message_id', 'thread_id', 'mode', 'took', 'reminded_at'], sum: 'submitted_at' },
   { name: 'invite_joins',           key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'inviter_id', 'code', 'kind', 'joined_at', 'left_at', 'fake', 'fake_reason'], sum: 'joined_at' },
   { name: 'invite_bonus',           key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'amount'], sum: 'amount' },
   { name: 'invite_links',           key: ['guild_id', 'code'], cols: ['guild_id', 'code', 'user_id', 'created_at'], sum: 'created_at' },
@@ -231,6 +231,11 @@ function migrations(dialect) {
       // A ticket's priority and the staff notes kept on it
       id: 16, name: 'ticket priority and notes', tolerate: true,
       sql: ['ALTER TABLE tickets ADD COLUMN priority TEXT', 'ALTER TABLE tickets ADD COLUMN notes TEXT'],
+    },
+    {
+      // When a closed ticket's channel was cleaned up, and when the team was last reminded about an application nobody has decided
+      id: 17, name: 'ticket cleanup and application reminders', tolerate: true,
+      sql: [`ALTER TABLE tickets ADD COLUMN deleted_at ${INT}`, `ALTER TABLE applications ADD COLUMN reminded_at ${INT}`],
     },
   ];
 }

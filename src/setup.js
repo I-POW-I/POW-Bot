@@ -137,7 +137,7 @@ async function summary(guild) {
   const tkSet = require('./tickets').settings(guild.id), tkDone = tkSet.on && tkSet.staffRoleIds.length > 0 && tkSet.categories.length > 0 && tkSet.panels.some(p => p.messageId);
   const mbCount = require('./messageBuilder').items(guild.id).length;
   const ivSet = require('./inviteTracker').settings(guild.id);
-  const apSet = require('./applications').settings(guild.id), apPosted = apSet.panels.filter(p => p.messageId).length, apDone = apSet.on && apSet.staffRoleIds.length > 0 && apSet.positions.length > 0 && exists(apSet.reviewChannelId) && apPosted > 0;
+  const apSet = require('./applications').settings(guild.id), apPosted = apSet.panels.filter(p => p.messageId).length, apDone = apSet.on && require('./applications').isReady(guild, apSet);
   const logsSet   = LOG_TYPES.filter(t => getLogChannel(guild.id, t.key)).length;
 
   return [

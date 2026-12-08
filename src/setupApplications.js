@@ -64,7 +64,7 @@ const label = (p) => `${p.emoji ? `${p.emoji} ` : ''}${p.label}`;
 const pickable = Object.keys(A.LAYOUTS);
 const roleOk = (guild, r) => (r ? require('./roleGuard').refusal(guild, r) : null);
 
-const stateOf = (st, guild) => (!st.on ? 'off' : (st.staffRoleIds.length && st.positions.length && guild.channels.cache.has(st.reviewChannelId) && st.panels.some(p => p.messageId) ? 'on' : 'setup'));
+const stateOf = (st, guild) => (!st.on ? 'off' : (A.isReady(guild, st) ? 'on' : 'setup'));
 
 function viewMain(guild, user, note) {
   const st = A.settings(guild.id), review = st.reviewChannelId && guild.channels.cache.get(st.reviewChannelId);
@@ -109,7 +109,9 @@ function viewPos(guild, id, note) {
     intro: pos ? 'The things members can apply for. Pick one to change it.' : 'No positions yet. Press **Add position** to start from a preset.',
     fields: pos ? [
       ['Name', label(pos)], ['Description', pos.desc || '*none*'], ['Questions', `${A.questionsOf(pos).length} ${pos.mode === 'dm' ? 'by direct message' : 'in a form'}`],
-      ['Role on accept', role ? `${role}` : '*none*'], ['Status', pos.open === false ? 'Closed' : 'Open'], ['Rules', [pos.minDays ? `${pos.minDays} days in the server` : null, pos.cooldownHours ? `${hours(pos.cooldownHours)} between tries` : null, pos.thread ? 'discussion thread' : null].filter(Boolean).join(', ') || 'None'],
+      ['Role on accept', role ? `${role}` : '*none*'], ['More roles', [(pos.removeRoleIds || []).length ? `takes away ${(pos.removeRoleIds || []).length}` : null, pos.denyRoleId ? 'gives one on deny' : null].filter(Boolean).join(', ') || 'None'],
+      ['Own channels', [pos.reviewChannelId ? 'waiting' : null, pos.acceptedChannelId ? 'accepted' : null, pos.deniedChannelId ? 'denied' : null].filter(Boolean).join(', ') || 'None, it uses the server\'s'],
+      ['Status', pos.open === false ? 'Closed' : 'Open'], ['Rules', [pos.minDays ? `${pos.minDays} days in the server` : null, pos.cooldownHours ? `${hours(pos.cooldownHours)} between tries` : null, pos.thread ? 'discussion thread' : null].filter(Boolean).join(', ') || 'None'],
     ] : [],
   });
   const comps = [];
@@ -118,6 +120,7 @@ function viewPos(guild, id, note) {
     comps.push(roleOne(`setup:applications:prole:${pos.id}`, 'Role given when accepted (optional)', pos.roleId));
     comps.push(row(button(`setup:applications:pdet:${pos.id}`, 'Details'), button(`setup:applications:pq:${pos.id}`, 'Questions'), button(`setup:applications:rules:${pos.id}`, 'Rules'),
       button(`setup:applications:pmode:${pos.id}`, pos.mode === 'dm' ? 'Direct messages' : 'In a form'), button(`setup:applications:pop:${pos.id}`, pos.open === false ? 'Closed' : 'Open', pos.open === false ? ButtonStyle.Secondary : ButtonStyle.Success)));
+    comps.push(row(button(`setup:applications:proles:${pos.id}`, 'More roles'), button(`setup:applications:pch:${pos.id}`, 'Channels for this position')));
   }
   comps.push(bar({ preview: pos ? `setup:applications:ppv:${pos.id}` : null, back: ['applications', 'Back'], extra: [...(st.positions.length < A.MAX_POSITIONS ? [button('setup:applications:padd', 'Add position', ButtonStyle.Primary)] : []), ...(pos ? [button(`setup:applications:prm:${pos.id}`, 'Remove', ButtonStyle.Danger)] : [])] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
@@ -218,13 +221,87 @@ function viewReview(guild, arg, note) {
 function viewDecisions(guild, note) {
   const st = A.settings(guild.id), name = (id) => (id && guild.channels.cache.get(id) ? `<#${id}>` : '*not set*');
   const embed = screen({ section: SECTION, title: 'Decisions', state: null, note, intro: 'Staff always decide by hand. This is what happens to the review post afterwards.',
-    fields: [['The post', A.DECIDED[st.decided].label], ['Accepted channel', st.decided === 'move' ? name(st.acceptedChannelId) : '*only when moving*'], ['Denied channel', st.decided === 'move' ? name(st.deniedChannelId) : '*only when moving*'], ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*']] });
+    fields: [['The post', A.DECIDED[st.decided].label], ['Accepted channel', st.decided === 'move' ? name(st.acceptedChannelId) : '*only when moving*'], ['Denied channel', st.decided === 'move' ? name(st.deniedChannelId) : '*only when moving*'], ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*'],
+      ['Saved reasons', st.reasons.length ? `${st.reasons.length}` : 'None'], ['Reminders', st.remind.afterHours || st.remind.expireDays ? [st.remind.afterHours ? `after ${hours(st.remind.afterHours)}` : null, st.remind.expireDays ? `expire after ${st.remind.expireDays} days` : null].filter(Boolean).join(', ') : 'Off']] });
   return { embeds: [embed], components: [
     menu('setup:applications:dstyle', 'What happens to the post?', Object.entries(A.DECIDED).map(([value, d]) => ({ label: d.label, value, description: d.desc.slice(0, 100), default: st.decided === value }))),
     chanPick('setup:applications:dacc', 'Channel for accepted applications (when posts move)', st.acceptedChannelId),
     chanPick('setup:applications:dden', 'Channel for denied applications (when posts move)', st.deniedChannelId),
     menu('setup:applications:ddel', 'How long before the post is deleted (when deleting)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
-    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mkrev:d', 'Make the channels for me', ButtonStyle.Primary, !missingChannels(guild, st).length)] }),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mkrev:d', 'Make the channels for me', ButtonStyle.Primary, !missingChannels(guild, st).length), button('setup:applications:rsn', 'Saved reasons'), button('setup:applications:rmd', 'Reminders')] }),
+  ] };
+}
+
+// ---------- more roles, own channels, saved reasons and reminders ----------
+function viewPosRoles(guild, id, note) {
+  const st = A.settings(guild.id), pos = A.positionOf(st, id);
+  if (!pos) return viewPos(guild, null, noteBad('That position no longer exists.'));
+  const one = (rid) => (rid && guild.roles.cache.get(rid) ? `${guild.roles.cache.get(rid)}` : '*none*'), take = (pos.removeRoleIds || []).filter(r => guild.roles.cache.has(r));
+  const embed = screen({ section: SECTION, title: `Roles: ${pos.label}`, state: null, note,
+    intro: 'What happens to the applicant\'s roles when you decide. I need Manage Roles, and my role has to sit above every role named here.',
+    fields: [['Given when accepted', one(pos.roleId)], ['Taken away when accepted', take.length ? roles(take) : '*none*'], ['Given when denied', one(pos.denyRoleId)]] });
+  return { embeds: [embed], components: [
+    roleOne(`setup:applications:rgive:${id}`, 'Role given when accepted (optional)', pos.roleId),
+    roleMulti(`setup:applications:rtake:${id}`, 'Roles taken away when accepted, such as Applicant (optional)', take, 5),
+    roleOne(`setup:applications:rdeny:${id}`, 'Role given when denied (optional)', pos.denyRoleId),
+    bar({ back: [`applications:pos:${id}`, 'Back'] }),
+  ] };
+}
+
+const slugOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'position';
+const POS_CHANNEL_FIELDS = { prch: 'reviewChannelId', pach: 'acceptedChannelId', pdch: 'deniedChannelId' };
+const moves = (st, pos) => (pos.decided && A.DECIDED[pos.decided] ? pos.decided : st.decided) === 'move';
+/** What "make channels for this position" would create: only the channels it does not have of its own yet. */
+function posChannelItems(guild, st, pos) {
+  const have = (id) => !!(id && guild.channels.cache.get(id)), slug = slugOf(pos.label);
+  return [
+    ...(have(pos.reviewChannelId) ? [] : [{ key: 'review', name: `${slug}-waiting`, kind: 'text', topic: `New ${pos.label} applications waiting for the team`, on: true }]),
+    ...(moves(st, pos) && !have(pos.acceptedChannelId) ? [{ key: 'accepted', name: `${slug}-accepted`, kind: 'text', topic: `Accepted ${pos.label} applications`, on: true }] : []),
+    ...(moves(st, pos) && !have(pos.deniedChannelId) ? [{ key: 'denied', name: `${slug}-denied`, kind: 'text', topic: `Denied ${pos.label} applications`, on: true }] : []),
+  ];
+}
+function viewPosChannels(guild, id, note) {
+  const st = A.settings(guild.id), pos = A.positionOf(st, id);
+  if (!pos) return viewPos(guild, null, noteBad('That position no longer exists.'));
+  const own = (v, fb) => (v && guild.channels.cache.get(v) ? `<#${v}>` : `The server's: ${fb}`), move = moves(st, pos), lack = posChannelItems(guild, st, pos);
+  const embed = screen({ section: SECTION, title: `Channels: ${pos.label}`, state: null, note,
+    intro: move ? 'Give this position channels of its own. Anything left blank uses the server\'s channels.' : 'Give this position a waiting channel of its own. Its decided posts stay in that channel, because this position does not move them.',
+    fields: [['Waiting', own(pos.reviewChannelId, chan(st.reviewChannelId))], ...(move ? [['Accepted', own(pos.acceptedChannelId, chan(st.acceptedChannelId))], ['Denied', own(pos.deniedChannelId, chan(st.deniedChannelId))]] : [])] });
+  const comps = [chanPick(`setup:applications:prch:${id}`, 'Waiting channel (blank = the server\'s)', pos.reviewChannelId)];
+  if (move) comps.push(chanPick(`setup:applications:pach:${id}`, 'Accepted channel (blank = the server\'s)', pos.acceptedChannelId), chanPick(`setup:applications:pdch:${id}`, 'Denied channel (blank = the server\'s)', pos.deniedChannelId));
+  comps.push(bar({ extra: [button(`setup:applications:pcmk:${id}`, lack.length ? `Make channels for this position (${lack.length})` : 'Nothing to make', ButtonStyle.Success, !lack.length),
+    button(`setup:applications:pcclr:${id}`, 'Use the server\'s', ButtonStyle.Secondary, !Object.values(POS_CHANNEL_FIELDS).some(f => pos[f]))], back: [`applications:pos:${id}`, 'Back'] }));
+  return { embeds: [embed], components: comps };
+}
+
+function viewReasons(guild, key, note) {
+  const st = A.settings(guild.id), cur = st.reasons.find(r => r.id === key) || null;
+  const embed = screen({ section: SECTION, title: 'Saved reasons', state: null, note,
+    intro: 'Ready-made reasons for Accept with reason and Deny with reason. A reviewer picks one, can change the wording, and the applicant sees it.',
+    fields: st.reasons.length ? st.reasons.slice(0, 24).map(r => [`${r.name} (${A.REASON_KINDS[r.kind].toLowerCase()})`, clip(r.text, 200)]) : [['Reasons', 'None yet. Press **Add accept reason** or **Add deny reason**.']] });
+  const comps = [];
+  if (st.reasons.length) comps.push(menu('setup:applications:rsnpick', 'Pick one to change…', st.reasons.map(r => ({ label: clip(r.name, 100), value: r.id, description: clip(`${A.REASON_KINDS[r.kind]}: ${r.text}`, 100), default: cur?.id === r.id }))));
+  const full = st.reasons.length >= A.MAX_REASONS;
+  comps.push(row(button('setup:applications:rsnadd:accept', 'Add accept reason', ButtonStyle.Success, full), button('setup:applications:rsnadd:deny', 'Add deny reason', ButtonStyle.Danger, full),
+    button(`setup:applications:rsned:${cur?.id || ''}`, 'Edit', ButtonStyle.Secondary, !cur), button(`setup:applications:rsndel:${cur?.id || ''}`, 'Delete', ButtonStyle.Secondary, !cur)));
+  comps.push(bar({ back: ['applications:dec', 'Back'] }));
+  return { embeds: [embed], components: comps };
+}
+const reasonFormModal = (id, title, r = {}) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
+  input('name', 'Name (what reviewers pick)', TextInputStyle.Short, r.name, 40, 'Great answers', true),
+  input('text', 'The reason the applicant sees', TextInputStyle.Paragraph, r.text, 800, 'Your answers were thoughtful and showed you know the community.', true));
+
+const REMIND_HOURS = [0, 6, 12, 24, 48, 72, 168], EXPIRE_DAYS = [0, 3, 7, 14, 30, 60, 90];
+function viewReminders(guild, note) {
+  const st = A.settings(guild.id), r = st.remind, clash = r.afterHours && r.expireDays && r.expireDays * 24 <= r.afterHours;
+  const embed = screen({ section: SECTION, title: 'Reminders and expiry', state: null, note: [note, clash ? noteBad('Applications expire before the reminder is due, so nobody is reminded.') : null].filter(Boolean).join('\n') || null,
+    intro: 'Tell the team about applications nobody has decided, and close the ones that wait too long. Staff still decide every application by hand. Turning expiry on also closes applications that are already waiting longer than that.',
+    fields: [['Remind the team after', r.afterHours ? hours(r.afterHours) : 'Never'], ['Expire after', r.expireDays ? `${r.expireDays} day${r.expireDays === 1 ? '' : 's'}, the applicant is told` : 'Never, they wait until decided'], ['Who is reminded', r.roleIds.length ? roles(r.roleIds) : 'The position\'s ping roles, or the staff roles']] });
+  return { embeds: [embed], components: [
+    menu('setup:applications:rmh', 'Remind the team when an application has waited…', REMIND_HOURS.map(v => ({ label: v ? hours(v) : 'Never remind', value: String(v), default: r.afterHours === v }))),
+    menu('setup:applications:rme', 'Expire an application after…', EXPIRE_DAYS.map(v => ({ label: v ? `${v} days` : 'Never expire', value: String(v), description: v ? 'It is closed as expired and the applicant is told' : undefined, default: r.expireDays === v }))),
+    roleMulti('setup:applications:rmr', 'Who is reminded? (blank = ping roles, then staff roles)', r.roleIds, 5),
+    bar({ back: ['applications:dec', 'Back'] }),
   ] };
 }
 
@@ -281,7 +358,7 @@ function viewWiz(guild, stepIn, note) {
         menu('setup:applications:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, l]) => ({ label: l, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
   }
   const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
-  const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', guild.channels.cache.has(st.reviewChannelId) ? '✅ Waiting channel' : '⬜ Waiting channel', st.positions.length ? '✅ Positions' : '⬜ Positions', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Applications are on' : '⬜ Applications are off'];
+  const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', (st.positions.length ? st.positions.every(p => A.channelFor(guild, st, p, 'review')) : guild.channels.cache.has(st.reviewChannelId)) ? '✅ Waiting channel' : '⬜ Waiting channel', st.positions.length ? '✅ Positions' : '⬜ Positions', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Applications are on' : '⬜ Applications are off'];
   return mk('Finish', 'Post the panel and switch applications on. Everything can be changed later from the Applications page.', [['Checklist', ready.join('\n')]],
     [row(button('setup:applications:wpost', panel?.messageId ? 'Update the panel post' : 'Post the panel', ButtonStyle.Success, !panel), button('setup:applications:wtg', st.on ? 'Applications are on' : 'Switch applications on', st.on ? ButtonStyle.Secondary : ButtonStyle.Primary, st.on)), nav()]);
 }
@@ -412,7 +489,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     patch({ positions: [...s.positions, { id, label: lab, emoji: p?.emoji || '', desc: p?.desc || '', open: true, mode: 'form', questions: (p?.qs || []).slice(0, A.MAX_FORM_QUESTIONS).map(q => ({ q, long: !/^how old|^how many/i.test(q) })), roleId: null, oneOpen: true, withdraw: true }] });
     done('position added', lab); return pos(id, noteGood(`Added **${lab}**. Change the questions, pick the role it gives, then put it on a panel.`));
   }
-  if (['prole', 'pdet', 'pq', 'pmode', 'pop', 'prm', 'prmy', 'ppv', 'pdetm', 'pqm', 'rules', 'rdays', 'rcool', 'rping', 'rone', 'rwd', 'rth', 'rlim', 'rlimm', 'rdec'].includes(action)) {
+  if (['prole', 'proles', 'rgive', 'rtake', 'rdeny', 'pch', 'prch', 'pach', 'pdch', 'pcclr', 'pcmk', 'pdet', 'pq', 'pmode', 'pop', 'prm', 'prmy', 'ppv', 'pdetm', 'pqm', 'rules', 'rdays', 'rcool', 'rping', 'rone', 'rwd', 'rth', 'rlim', 'rlimm', 'rdec'].includes(action)) {
     const p = A.positionOf(st(), arg);
     if (!p) return pos(null, noteBad('That position no longer exists.'));
     if (action === 'prole') {
@@ -420,6 +497,46 @@ async function handle(interaction, { guild, by, action, arg }) {
       if (!r) { setPos(arg, { roleId: null }); return pos(arg, noteGood('No role is given on accept.')); }
       const refused = roleOk(guild, r); if (refused) return pos(arg, noteBad(refused));
       setPos(arg, { roleId: r.id }); done('position role', p.label); return pos(arg, noteGood(`${r} is given when someone is accepted.`));
+    }
+    if (action === 'proles') return respond(interaction, viewPosRoles(guild, arg));
+    if (action === 'rgive' || action === 'rdeny') {
+      await upd(); const r = interaction.roles.first(), field = action === 'rgive' ? 'roleId' : 'denyRoleId', back = (n) => respond(interaction, viewPosRoles(guild, arg, n));
+      if (!r) { setPos(arg, { [field]: null }); return back(noteGood('Cleared.')); }
+      const refused = roleOk(guild, r); if (refused) return back(noteBad(refused));
+      setPos(arg, { [field]: r.id }); done(`position ${field}`, `${p.label}: ${r.name}`); return back(noteGood(`${r} is given when someone is ${action === 'rgive' ? 'accepted' : 'denied'}.`));
+    }
+    if (action === 'rtake') {
+      await upd(); const rs = [...interaction.roles.values()].filter(r => r.id !== guild.id), back = (n) => respond(interaction, viewPosRoles(guild, arg, n));
+      const bad = rs.find(r => r.managed || r.editable === false);
+      if (bad) return back(noteBad(`I can't take away ${bad}: it is above my own role, or it belongs to a bot. Move my role higher in Server Settings > Roles.`));
+      setPos(arg, { removeRoleIds: rs.map(r => r.id).slice(0, 5) }); done('position roles taken away', p.label); return back(noteGood(rs.length ? `${rs.map(r => `${r}`).join(', ')} ${rs.length === 1 ? 'is' : 'are'} taken away when someone is accepted.` : 'No roles are taken away.'));
+    }
+    if (action === 'pch') return respond(interaction, viewPosChannels(guild, arg));
+    if (POS_CHANNEL_FIELDS[action]) {
+      await upd(); const channel = interaction.channels.first(), field = POS_CHANNEL_FIELDS[action];
+      const missing = channel ? missingIn(channel, guild, [...POST_PERMS, ...(action === 'prch' && p.thread ? ['CreatePublicThreads'] : [])]) : [];
+      if (missing.length) return respond(interaction, viewPosChannels(guild, arg, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+      setPos(arg, { [field]: channel?.id || null }); done(`position ${field}`, `${p.label}: ${channel?.name || 'cleared'}`);
+      return respond(interaction, viewPosChannels(guild, arg, noteGood(channel ? `Saved: ${channel}. Make sure only your staff can see it.` : 'Cleared. It uses the server\'s again.')));
+    }
+    if (action === 'pcclr') { await upd(); setPos(arg, Object.fromEntries(Object.values(POS_CHANNEL_FIELDS).map(f => [f, null]))); done('position channels cleared', p.label); return respond(interaction, viewPosChannels(guild, arg, noteGood('This position uses the server\'s channels again.'))); }
+    if (action === 'pcmk') {
+      const items = posChannelItems(guild, st(), p);
+      if (!items.length) return respond(interaction, viewPosChannels(guild, arg, noteGood('Nothing to make.')));
+      const staffOnly = (g, item) => (item.kind === 'category' ? undefined : [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'CreatePublicThreads', 'SendMessagesInThreads'] },
+        ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory', 'SendMessages'] }))]);
+      return require('./channelStep').open(interaction, {
+        feature: 'applications', title: `Channels for ${p.label}`, intro: 'Untick what you do not want and rename the rest. Only staff can see these channels.',
+        items, categoryName: `${p.label} applications`, overwrites: staffOnly, cancelled: async () => viewPosChannels(guild, arg),
+        onDone: async (i, created) => {
+          const by2 = Object.fromEntries(created.map(c => [c.key, c.id])), next = {};
+          if (by2.review) next.reviewChannelId = by2.review;
+          if (by2.accepted) next.acceptedChannelId = by2.accepted;
+          if (by2.denied) next.deniedChannelId = by2.denied;
+          setPos(arg, next); done('position channels made', `${p.label}: ${created.map(c => `#${c.name}`).join(', ')}`);
+          return viewPosChannels(guild, arg, noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')}. Only staff can see them.`));
+        },
+      });
     }
     if (action === 'pdet') return interaction.showModal(detailsModal(p));
     if (action === 'pq') return interaction.showModal(questionsModal(p));
@@ -531,6 +648,33 @@ async function handle(interaction, { guild, by, action, arg }) {
     }
     done(`decisions ${action}`); return respond(interaction, viewDecisions(guild, note.startsWith('⚠') ? note : noteGood(note)));
   }
+
+  // saved reasons
+  if (action === 'rsn') return respond(interaction, viewReasons(guild, null));
+  if (action === 'rsnpick') { await upd(); return respond(interaction, viewReasons(guild, interaction.values[0])); }
+  if (action === 'rsnadd') { if (!A.REASON_KINDS[arg]) return respond(interaction, viewReasons(guild, null)); if (st().reasons.length >= A.MAX_REASONS) return respond(interaction, viewReasons(guild, null, noteBad(`You can keep ${A.MAX_REASONS} saved reasons.`))); return interaction.showModal(reasonFormModal(`setup:applications:rsnaddm:${arg}`, `New ${A.REASON_KINDS[arg].toLowerCase()} reason`)); }
+  if (action === 'rsnaddm') {
+    if (!A.REASON_KINDS[arg]) return respond(interaction, viewReasons(guild, null));
+    const name = text('name'), body = text('text'); if (!name || !body) return respond(interaction, viewReasons(guild, null, noteBad('A reason needs a name and some text.')));
+    const id = A.newKey(st().reasons, name); patch({ reasons: [...st().reasons, { id, kind: arg, name, text: body }] }); done('saved reason added', name);
+    return respond(interaction, viewReasons(guild, id, noteGood(`Saved **${name}**. Reviewers see it under ${A.REASON_KINDS[arg] === 'Accept' ? 'Accept with reason' : 'Deny with reason'}.`)));
+  }
+  if (action === 'rsned') { const r = st().reasons.find(x => x.id === arg); if (!r) return respond(interaction, viewReasons(guild, null, noteBad('That reason no longer exists.'))); return interaction.showModal(reasonFormModal(`setup:applications:rsnedm:${arg}`, 'Change this reason', r)); }
+  if (action === 'rsnedm') {
+    const name = text('name'), body = text('text'); if (!st().reasons.some(x => x.id === arg)) return respond(interaction, viewReasons(guild, null, noteBad('That reason no longer exists.')));
+    if (!name || !body) return respond(interaction, viewReasons(guild, arg, noteBad('A reason needs a name and some text.')));
+    patch({ reasons: st().reasons.map(x => (x.id === arg ? { ...x, name, text: body } : x)) }); done('saved reason changed', name); return respond(interaction, viewReasons(guild, arg, noteGood('Saved.')));
+  }
+  if (action === 'rsndel') { await upd(); patch({ reasons: st().reasons.filter(x => x.id !== arg) }); done('saved reason removed', arg); return respond(interaction, viewReasons(guild, null, noteGood('Removed.'))); }
+
+  // reminders and expiry
+  if (action === 'rmd') return respond(interaction, viewReminders(guild));
+  if (action === 'rmh' || action === 'rme') {
+    await upd(); const n = Number(interaction.values[0]), list2 = action === 'rmh' ? REMIND_HOURS : EXPIRE_DAYS;
+    if (list2.includes(n)) { patch({ remind: { ...st().remind, [action === 'rmh' ? 'afterHours' : 'expireDays']: n } }); done(`reminders ${action}`, String(n)); }
+    return respond(interaction, viewReminders(guild, noteGood('Saved.')));
+  }
+  if (action === 'rmr') { await upd(); patch({ remind: { ...st().remind, roleIds: [...interaction.roles.values()].filter(r => r.id !== guild.id).map(r => r.id).slice(0, 5) } }); done('reminder roles'); return respond(interaction, viewReminders(guild, noteGood('Saved.'))); }
 
   // notices
   if (action === 'log') {

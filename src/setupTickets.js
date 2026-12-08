@@ -124,6 +124,7 @@ function viewCats(guild, key, note) {
       ['Questions', parts.length ? `${parts.reduce((n, p) => n + p.length, 0)} in ${parts.length} part${parts.length === 1 ? '' : 's'}` : 'None, opens straight away'],
       ['Staff', cat.staffRoleIds?.length ? roles(cat.staffRoleIds) : 'The server staff roles'], ['Status', cat.open === false ? 'Closed to new tickets' : 'Open'],
       ['Auto replies', (cat.autoReplies || []).length ? `${cat.autoReplies.length} set` : 'None'],
+      ['Own channels', [cat.openCategoryId || cat.closedCategoryId ? 'its own categories' : null, cat.logChannelId ? 'a log' : null, cat.transcriptChannelId ? 'transcripts' : null].filter(Boolean).join(', ') || 'None, it uses the server\'s'],
     ] : [],
   });
   const comps = [];
@@ -136,7 +137,7 @@ function viewCats(guild, key, note) {
   if (st.categories.length < T.MAX_CATEGORIES) {
     comps.push(menu('setup:tickets:cadd', 'Add a category…', [...Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji })), { label: 'Blank category', value: 'blank', description: 'Start empty' }]));
   }
-  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'], extra: cat ? [button(`setup:tickets:ar:${cat.key}`, `Auto replies${(cat.autoReplies || []).length ? ` (${cat.autoReplies.length})` : ''}`)] : [] }));
+  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'], extra: cat ? [button(`setup:tickets:ar:${cat.key}`, `Auto replies${(cat.autoReplies || []).length ? ` (${cat.autoReplies.length})` : ''}`), button(`setup:tickets:cch:${cat.key}`, 'Channels')] : [] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
@@ -257,16 +258,18 @@ function viewBtns(guild, arg, note) {
   ] };
 }
 
+const DELETE_DAYS = [0, 1, 3, 7, 14, 30, 90];
+const deleteText = (st) => (st.closeStyle === 'delete' ? 'Straight away (the channel goes when the ticket closes)' : st.deleteClosedDays ? `${st.deleteClosedDays} day${st.deleteClosedDays === 1 ? '' : 's'} after closing` : 'Never, they are kept');
+const deleteMenu = (id, st) => menu(id, 'Delete closed tickets after…', DELETE_DAYS.map(d => ({ label: d ? `${d} day${d === 1 ? '' : 's'} after closing` : 'Never, keep them', value: String(d), description: d ? 'The channel is deleted. The transcript stays for its own number of days.' : 'Closed tickets stay until staff delete them', default: st.deleteClosedDays === d })));
 function viewClosing(guild, note) {
   const st = T.settings(guild.id), cat = (id) => (id && guild.channels.cache.get(id) ? `**${guild.channels.cache.get(id).name}**` : '*none*');
-  const embed = screen({ section: SECTION, title: 'Closing tickets', state: null, note, intro: 'What happens when a ticket is closed, and where tickets live.',
+  const embed = screen({ section: SECTION, title: 'Closing tickets', state: null, note, intro: 'What happens when a ticket is closed, and where tickets live. Turning on deleting also removes closed tickets that are already older than that.',
     fields: [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Ask first', st.closeConfirm ? 'Yes, with a confirm button' : 'No'], ['Opener can close', st.creatorClose ? 'Yes' : 'Staff only'],
-      ['New tickets go in', cat(st.openCategoryId)], ['Closed tickets move to', cat(st.closedCategoryId)], ['Name pattern', `\`${st.namePattern}\``]] });
+      ['Closed tickets are deleted', deleteText(st)], ['New tickets go in', cat(st.openCategoryId)], ['Closed tickets move to', st.closeStyle === 'rename' ? cat(st.closedCategoryId) : 'Not used'], ['Name pattern', `\`${st.namePattern}\``]] });
   return { embeds: [embed], components: [
     menu('setup:tickets:cstyle', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
-    chanPick('setup:tickets:ocat:x', 'Category for new tickets (blank = top of the list)', st.openCategoryId, [ChannelType.GuildCategory]),
-    chanPick('setup:tickets:ccat:x', 'Category closed tickets move to (Rename and move)', st.closedCategoryId, [ChannelType.GuildCategory]),
-    row(button('setup:tickets:cnf', `Ask first: ${st.closeConfirm ? 'on' : 'off'}`, st.closeConfirm ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:ccl', `Opener can close: ${st.creatorClose ? 'on' : 'off'}`, st.creatorClose ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:npm', 'Name pattern')),
+    deleteMenu('setup:tickets:cdel', st),
+    row(button('setup:tickets:cnf', `Ask first: ${st.closeConfirm ? 'on' : 'off'}`, st.closeConfirm ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:ccl', `Opener can close: ${st.creatorClose ? 'on' : 'off'}`, st.creatorClose ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:npm', 'Name pattern'), button('setup:tickets:chans', 'Channels')),
     bar({ back: ['tickets', 'Back'] }),
   ] };
 }
@@ -301,11 +304,11 @@ function viewTranscripts(guild, note) {
 function viewEvents(guild, note) {
   const st = T.settings(guild.id);
   const embed = screen({ section: SECTION, title: 'Log events', state: st.logChannelId ? 'on' : 'setup', note, intro: 'Pick the events that are written to the log channel.',
-    fields: [['Log channel', chan(st.logChannelId)], ['Recorded', list(Object.keys(T.EVENTS).filter(k => st.events[k] !== false).map(k => T.EVENTS[k]), 'Nothing')]] });
+    fields: [['Log channel', chan(st.logChannelId)], ['Recorded', list(Object.keys(T.EVENTS).filter(k => st.events[k] !== false).map(k => T.EVENTS[k]), 'Nothing')], ['Own channels', Object.keys(st.eventChannels).length ? `${Object.keys(st.eventChannels).length} of ${Object.keys(T.EVENTS).length} events` : 'None, everything goes to the log channel']] });
   return { embeds: [embed], components: [
     chanPick('setup:tickets:log:e', 'Which channel is the log?', st.logChannelId),
     menu('setup:tickets:evs', 'Which events are logged?', Object.entries(T.EVENTS).map(([value, label]) => ({ label, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(T.EVENTS).length }),
-    row(button('setup:tickets:mklog', 'Make a log channel for me', ButtonStyle.Primary, !!st.logChannelId)),
+    row(button('setup:tickets:mklog', 'Make a log channel for me', ButtonStyle.Primary, !!st.logChannelId), button('setup:tickets:evch:e', 'Log channels by event')),
     bar({ back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -338,6 +341,8 @@ function viewChannels(guild, note, back = 'c') {
       ['Log channel', inCat(guild, st.logChannelId)],
       ['Transcript channel', st.transcriptChannelId ? inCat(guild, st.transcriptChannelId) : 'The log channel'],
       ['Panels', st.panels.length ? st.panels.map(p => `${p.title || p.id}: ${inCat(guild, p.channelId)}`).join('\n').slice(0, 900) : '*none yet*'],
+      ['Own log channels', Object.keys(st.eventChannels).length ? `${Object.keys(st.eventChannels).length} of ${Object.keys(T.EVENTS).length} events` : 'None'],
+      ['Categories with their own channels', String(st.categories.filter(c => c.openCategoryId || c.closedCategoryId || c.logChannelId || c.transcriptChannelId).length)],
     ],
   });
   const comps = [];
@@ -346,9 +351,78 @@ function viewChannels(guild, note, back = 'c') {
   comps.push(chanPick(`setup:tickets:log:${back}`, 'Log channel', st.logChannelId));
   comps.push(chanPick(`setup:tickets:tchan:${back}`, 'Transcript channel (blank = the log channel)', st.transcriptChannelId));
   const make = button(`setup:tickets:mkall:${back}`, lack.length ? `Make what is missing (${lack.length})` : 'Nothing is missing', ButtonStyle.Success, !lack.length);
-  if (wiz) comps.push(row(make, button(`setup:tickets:wiz:${Number(back[1]) - 1}`, 'Previous'), button(`setup:tickets:wiz:${Number(back[1]) + 1}`, 'Next', ButtonStyle.Primary)));
-  else comps.push(bar({ extra: [make], back: ['tickets', 'Back'] }));
+  const byEvent = button(`setup:tickets:evch:${back}`, 'Log channels by event');
+  if (wiz) comps.push(row(make, byEvent, button(`setup:tickets:wiz:${Number(back[1]) - 1}`, 'Previous'), button(`setup:tickets:wiz:${Number(back[1]) + 1}`, 'Next', ButtonStyle.Primary)));
+  else comps.push(bar({ extra: [make, byEvent], back: ['tickets', 'Back'] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+// ---------- log channels, one for each kind of event ----------
+const EVENT_GROUPS = {
+  opened:   { name: 'ticket-opened',   topic: 'Tickets that were opened', events: ['opened'] },
+  closed:   { name: 'ticket-closed',   topic: 'Tickets that were closed, reopened or deleted, and their transcripts', events: ['closed', 'reopened', 'deleted', 'transcript'] },
+  activity: { name: 'ticket-activity', topic: 'Tickets that were claimed or handed over, and people added or removed', events: ['claimed', 'reassigned', 'added'] },
+  rated:    { name: 'ticket-ratings',  topic: 'The ratings people give after a ticket closes', events: ['rated'] },
+};
+const eventHave = (guild, st, ev) => !!(st.eventChannels[ev] && guild.channels.cache.get(st.eventChannels[ev]));
+const missingEventChannels = (guild, st) => Object.entries(EVENT_GROUPS).filter(([, g]) => !g.events.some(e => eventHave(guild, st, e)))
+  .map(([key, g]) => ({ key: `ev-${key}`, name: g.name, kind: 'text', topic: g.topic, on: key !== 'rated' || st.rating }));
+const eventBack = (back) => (back === 'e' ? 'tickets:events' : /^w\d$/.test(back) ? `tickets:wiz:${back[1]}` : 'tickets:chans');
+/** Staff can read these channels, nobody else can see them, and only the bot writes in them. */
+const logOverwrites = (g, staffIds) => [
+  { id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles'] },
+  ...staffIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory'], deny: ['SendMessages'] })),
+];
+
+function viewEventChannels(guild, evIn, back = 'c', note) {
+  const st = T.settings(guild.id), ev = T.EVENTS[evIn] ? evIn : Object.keys(T.EVENTS)[0], lack = missingEventChannels(guild, st);
+  const where = (e) => (eventHave(guild, st, e) ? `<#${st.eventChannels[e]}>` : 'Main log');
+  const embed = screen({ section: SECTION, title: 'Log channels', state: null, note,
+    intro: 'Send each kind of event to a channel of its own. An event without one goes to the log channel of its category if that has one, and otherwise to the main log channel.',
+    fields: [['Main log', inCat(guild, st.logChannelId)], ...Object.entries(T.EVENTS).map(([k, label]) => [label, where(k)])] });
+  return { embeds: [embed], components: [
+    menu(`setup:tickets:evsel:${back}`, 'Pick an event…', Object.entries(T.EVENTS).map(([value, label]) => ({ label, value, description: eventHave(guild, st, value) ? clip(`Its own channel: #${guild.channels.cache.get(st.eventChannels[value]).name}`, 100) : 'Goes to the main log', default: value === ev }))),
+    chanPick(`setup:tickets:evset:${back}.${ev}`, `Channel for: ${T.EVENTS[ev]} (blank = the main log)`, eventHave(guild, st, ev) ? st.eventChannels[ev] : null),
+    row(button(`setup:tickets:evmk:${back}.${ev}`, lack.length ? `Make channels for me (${lack.length})` : 'Nothing is missing', ButtonStyle.Success, !lack.length), button(`setup:tickets:evclr:${back}.${ev}`, 'Use the main log for all', ButtonStyle.Secondary, !Object.keys(st.eventChannels).length)),
+    bar({ back: [eventBack(back), 'Back'] }),
+  ] };
+}
+
+// ---------- the channels of one category ----------
+const CAT_CHANNEL_FIELDS = { cocat: 'openCategoryId', cccat: 'closedCategoryId', clog: 'logChannelId', ctr: 'transcriptChannelId' };
+function viewCatChannels(guild, key, note) {
+  const st = T.settings(guild.id), cat = T.categoryOf(st, key);
+  if (!cat) return viewCats(guild, null, noteBad('That category no longer exists.'));
+  const threads = st.mode === 'threads', renames = st.closeStyle === 'rename';
+  const own = (id, fallback) => (id && guild.channels.cache.get(id) ? `<#${id}>` : fallback);
+  const server = (id, none = '*not set*') => `The server's: ${id && guild.channels.cache.get(id) ? `<#${id}>` : none}`;
+  const embed = screen({ section: SECTION, title: `Channels · ${cat.label}`, state: null, note,
+    intro: 'Give this kind of ticket places of its own. Anything left blank uses the server\'s channels from the Channels page.',
+    fields: [
+      ...(threads ? [] : [['New tickets go in', own(cat.openCategoryId, server(st.openCategoryId))]]),
+      ...(!threads && renames ? [['Closed tickets move to', own(cat.closedCategoryId, server(st.closedCategoryId))]] : []),
+      ['Log channel', own(cat.logChannelId, server(st.logChannelId))],
+      ['Transcript channel', own(cat.transcriptChannelId, st.transcriptChannelId ? server(st.transcriptChannelId) : 'The log channel')],
+    ] });
+  const comps = [];
+  if (!threads) comps.push(chanPick(`setup:tickets:cocat:${key}`, 'Category for new tickets (blank = the server\'s)', cat.openCategoryId, [ChannelType.GuildCategory]));
+  if (!threads && renames) comps.push(chanPick(`setup:tickets:cccat:${key}`, 'Category closed tickets move to (blank = the server\'s)', cat.closedCategoryId, [ChannelType.GuildCategory]));
+  comps.push(chanPick(`setup:tickets:clog:${key}`, 'Log channel (blank = the server\'s)', cat.logChannelId));
+  comps.push(chanPick(`setup:tickets:ctr:${key}`, 'Transcript channel (blank = the server\'s)', cat.transcriptChannelId));
+  const lack = catChannelItems(guild, st, cat);
+  comps.push(bar({ extra: [button(`setup:tickets:cmk:${key}`, lack.length ? `Make channels for this category (${lack.length})` : 'Nothing to make', ButtonStyle.Success, !lack.length),
+    button(`setup:tickets:cclr:${key}`, 'Use the server\'s', ButtonStyle.Secondary, !Object.values(CAT_CHANNEL_FIELDS).some(f => cat[f]))], back: [`tickets:cats:${key}`, 'Back'] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+const slugOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'tickets';
+/** What "make channels for this category" would create: only what the category does not have yet. */
+function catChannelItems(guild, st, cat) {
+  const have = (id) => !!(id && guild.channels.cache.get(id)), slug = slugOf(cat.label), out = [];
+  if (st.mode === 'channels' && !have(cat.openCategoryId)) out.push({ key: 'open', name: `${cat.label} tickets`, kind: 'category', topic: `Where ${cat.label} tickets are made` });
+  if (st.mode === 'channels' && st.closeStyle === 'rename' && !have(cat.closedCategoryId)) out.push({ key: 'closed', name: `Closed ${cat.label}`, kind: 'category', topic: `Where closed ${cat.label} tickets are kept` });
+  if (!have(cat.logChannelId)) out.push({ key: 'log', name: `${slug}-log`, kind: 'text', topic: `${cat.label} ticket events` });
+  if (!have(cat.transcriptChannelId) && st.transcript.format !== 'off') out.push({ key: 'transcripts', name: `${slug}-transcripts`, kind: 'text', topic: `Saved copies of closed ${cat.label} tickets` });
+  return out;
 }
 
 // ---------- the guided setup ----------
@@ -362,7 +436,7 @@ function viewWiz(guild, stepIn, note) {
   if (step === 2) {
     const v = viewChannels(guild, note, 'w2');
     return { embeds: [screen({ section: SECTION, title: 'Guided setup · Channels', state: null, note, intro: `**Step 2 of ${WIZ_STEPS}.** ${st.mode === 'threads' ? 'Tickets are private threads.' : 'Pick the channels, or let me make what is missing.'}`, fields: v.embeds[0].data.fields.map(f => [f.name, f.value]).slice(0, 4) })],
-      components: [menu('setup:tickets:mode:w2', 'Private channels or private threads?', [{ label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category', default: st.mode !== 'threads' }, { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel', default: st.mode === 'threads' }]), ...v.components.slice(0, 4)].slice(0, 5) };
+      components: [menu('setup:tickets:mode:w2', 'Private channels or private threads?', [{ label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category', default: st.mode !== 'threads' }, { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel', default: st.mode === 'threads' }]), ...v.components.slice(0, -1)].slice(0, 4).concat(v.components.slice(-1)) };
   }
   if (step === 3) return mk('Categories', 'Pick the kinds of ticket people can open. You can change the wording, questions and staff for each one later, and add automatic replies.',
     [['Now', st.categories.length ? st.categories.map(catLine).join(', ') : '*none yet*']],
@@ -374,9 +448,10 @@ function viewWiz(guild, stepIn, note) {
       [chanPick('setup:tickets:wpchn', 'Which channel does the panel go in?', panel?.channelId),
         menu('setup:tickets:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
   }
-  if (step === 5) return mk('Closing and transcripts', 'What happens when a ticket is closed, and whether a copy of the chat is saved.',
-    [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
+  if (step === 5) return mk('Closing and transcripts', 'What happens when a ticket is closed, how long closed tickets are kept, and whether a copy of the chat is saved.',
+    [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Closed tickets are deleted', deleteText(st)], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
     [menu('setup:tickets:cstyle:w5', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
+      deleteMenu('setup:tickets:cdel:w5', st),
       menu('setup:tickets:tfmt:w5', 'Transcript format', [{ label: 'HTML page', value: 'html', default: st.transcript.format === 'html' }, { label: 'Plain text', value: 'text', default: st.transcript.format === 'text' }, { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
       nav()]);
   const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
@@ -641,6 +716,70 @@ async function handle(interaction, { guild, by, action, arg }) {
     patch({ [key]: channel?.id || null }); done(key, channel?.name || 'cleared');
     return chBack(arg || 'x', noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared.'));
   }
+  // log channels by event
+  if (action === 'evch') return respond(interaction, viewEventChannels(guild, null, arg || 'c'));
+  if (action === 'evsel') { await upd(); return respond(interaction, viewEventChannels(guild, interaction.values[0], arg || 'c')); }
+  if (['evset', 'evclr', 'evmk'].includes(action)) {
+    const [back, ev] = String(arg || 'c.').split('.');
+    if (action === 'evset') {
+      await upd(); const channel = interaction.channels.first(), next = { ...st().eventChannels };
+      if (!T.EVENTS[ev]) return respond(interaction, viewEventChannels(guild, null, back, noteBad('That event no longer exists.')));
+      if (!channel) { delete next[ev]; patch({ eventChannels: next }); done('event log channel cleared', ev); return respond(interaction, viewEventChannels(guild, ev, back, noteGood(`**${T.EVENTS[ev]}** goes to the main log.`))); }
+      const missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
+      if (missing.length) return respond(interaction, viewEventChannels(guild, ev, back, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+      next[ev] = channel.id; patch({ eventChannels: next }); done('event log channel', `${ev}: #${channel.name}`);
+      return respond(interaction, viewEventChannels(guild, ev, back, noteGood(`**${T.EVENTS[ev]}** goes to ${channel}.`)));
+    }
+    if (action === 'evclr') { await upd(); patch({ eventChannels: {} }); done('event log channels cleared'); return respond(interaction, viewEventChannels(guild, ev, back, noteGood('Every event goes to the main log again.'))); }
+    const items = missingEventChannels(guild, st());
+    if (!items.length) return respond(interaction, viewEventChannels(guild, ev, back, noteGood('Nothing is missing.')));
+    return require('./channelStep').open(interaction, {
+      feature: 'tickets', title: 'Ticket log channels', intro: 'One channel for each kind of event. Untick any you do not want and rename the rest. Only staff can see them.',
+      items, categoryName: 'Ticket logs', overwrites: (g, item) => (item.kind === 'category' ? undefined : logOverwrites(g, T.settings(g.id).staffRoleIds)),
+      cancelled: async () => viewEventChannels(guild, ev, back),
+      onDone: async (i, created) => {
+        const next = { ...st().eventChannels };
+        for (const c of created) { const group = EVENT_GROUPS[String(c.key).replace(/^ev-/, '')]; if (group) for (const e of group.events) next[e] = c.id; }
+        patch({ eventChannels: next }); done('event log channels made', created.map(c => `#${c.name}`).join(', '));
+        return viewEventChannels(guild, ev, back, noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')}. Only staff can see them.`));
+      },
+    });
+  }
+
+  // the channels of one category
+  if (action === 'cch') return respond(interaction, viewCatChannels(guild, arg));
+  if (CAT_CHANNEL_FIELDS[action] || action === 'cclr' || action === 'cmk') {
+    const cat = T.categoryOf(st(), arg);
+    if (!cat) return respond(interaction, viewCats(guild, null, noteBad('That category no longer exists.')));
+    if (CAT_CHANNEL_FIELDS[action]) {
+      await upd(); const channel = interaction.channels.first(), field = CAT_CHANNEL_FIELDS[action];
+      if (channel && action !== 'cocat' && action !== 'cccat') {
+        const missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
+        if (missing.length) return respond(interaction, viewCatChannels(guild, arg, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+      }
+      setCat(arg, { [field]: channel?.id || null }); done(`category ${field}`, `${cat.label}: ${channel?.name || 'cleared'}`);
+      return respond(interaction, viewCatChannels(guild, arg, noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared. It uses the server\'s again.')));
+    }
+    if (action === 'cclr') { await upd(); setCat(arg, Object.fromEntries(Object.values(CAT_CHANNEL_FIELDS).map(f => [f, null]))); done('category channels cleared', cat.label); return respond(interaction, viewCatChannels(guild, arg, noteGood('This category uses the server\'s channels again.'))); }
+    const items = catChannelItems(guild, st(), cat);
+    if (!items.length) return respond(interaction, viewCatChannels(guild, arg, noteGood('Nothing to make.')));
+    return require('./channelStep').open(interaction, {
+      feature: 'tickets', title: `Channels for ${cat.label}`, intro: 'Untick what you do not want and rename the rest. The log and transcript channels are only visible to staff.',
+      items, overwrites: (g, item) => (item.kind === 'category' ? undefined : logOverwrites(g, (cat.staffRoleIds?.length ? cat.staffRoleIds : T.settings(g.id).staffRoleIds))),
+      cancelled: async () => viewCatChannels(guild, arg),
+      onDone: async (i, created) => {
+        const by = Object.fromEntries(created.map(c => [c.key, c.id])), next = {};
+        if (by.open) next.openCategoryId = by.open;
+        if (by.closed) next.closedCategoryId = by.closed;
+        if (by.log) next.logChannelId = by.log;
+        if (by.transcripts) next.transcriptChannelId = by.transcripts;
+        setCat(arg, next); done('category channels made', `${cat.label}: ${created.map(c => `#${c.name}`).join(', ')}`);
+        return viewCatChannels(guild, arg, noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')} for **${cat.label}**.`));
+      },
+    });
+  }
+  if (action === 'cdel') { await upd(); const n = Number(interaction.values[0]); if (DELETE_DAYS.includes(n)) { patch({ deleteClosedDays: n }); done('delete closed tickets', n ? `${n} days` : 'never'); } return arg ? chBack(arg, noteGood('Saved.')) : respond(interaction, viewClosing(guild, noteGood(st().closeStyle === 'delete' ? 'Saved. Your tickets are deleted as they close, so this only applies if you change that.' : 'Saved.'))); }
+
   if (action === 'cnf') { await upd(); patch({ closeConfirm: !st().closeConfirm }); return respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
   if (action === 'ccl') { await upd(); patch({ creatorClose: !st().creatorClose }); return respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
   if (action === 'npm') return interaction.showModal(new ModalBuilder().setCustomId('setup:tickets:npmm').setTitle('Ticket name pattern').addComponents(input('p', 'Pattern', TextInputStyle.Short, st().namePattern, 60, '{category}-{number}', true)));

@@ -72,7 +72,7 @@ const ENTRIES = [
   { key: 'tickets', group: 'Tickets and applications', label: 'Tickets', page: 'tickets', area: 'tickets',
     on: g => require('./tickets').settings(g.id).on, ready: g => { const s = require('./tickets').settings(g.id); return !!(s.staffRoleIds.length && s.categories.length && s.panels.some(p => p.messageId)); }, set: nested('tickets'), soft: true },
   { key: 'applications', group: 'Tickets and applications', label: 'Applications', page: 'applications', area: 'applications',
-    on: g => require('./applications').settings(g.id).on, ready: g => { const s = require('./applications').settings(g.id); return !!(s.staffRoleIds.length && s.positions.length && g.channels.cache.has(s.reviewChannelId) && s.panels.some(p => p.messageId)); }, set: nested('applications'), soft: true },
+    on: g => require('./applications').settings(g.id).on, ready: g => require('./applications').isReady(g, require('./applications').settings(g.id)), set: nested('applications'), soft: true },
 ];
 const BY_KEY = new Map(ENTRIES.map(e => [e.key, e]));
 

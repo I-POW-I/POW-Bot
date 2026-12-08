@@ -81,7 +81,7 @@ const DEFAULTS = {
   limitPerUser: 3, limitPerStaff: 0, pingAfterMin: 0, pingRoleIds: [],
   transcript: { format: 'html', to: 'log', days: 90, auto: true }, rating: false,
   buttons: {}, closedButtons: {}, events: {}, categories: [], panels: [],
-  transcriptChannelId: null, replies: [],
+  transcriptChannelId: null, replies: [], eventChannels: {}, deleteClosedDays: 0,
 };
 
 function settings(guildId) {
@@ -94,6 +94,8 @@ function settings(guildId) {
   out.panels = Array.isArray(t.panels) ? t.panels : [];
   out.replies = Array.isArray(t.replies) ? t.replies.filter(r => r?.name && r?.text).slice(0, 25) : [];
   out.buttons = t.buttons || {}; out.closedButtons = t.closedButtons || {}; out.events = t.events || {};
+  out.eventChannels = Object.fromEntries(Object.entries(t.eventChannels && typeof t.eventChannels === 'object' ? t.eventChannels : {}).filter(([k, v]) => EVENTS[k] && v));
+  out.deleteClosedDays = Math.min(365, Math.max(0, Math.floor(Number(t.deleteClosedDays) || 0)));
   if (!CLOSE_STYLES[out.closeStyle]) out.closeStyle = 'archive';
   out.transcript.days = Math.min(365, Math.max(1, Number(out.transcript.days) || 90));
   return out;
@@ -448,10 +450,25 @@ async function loadOpen() {
   for (const r of await database.selectAll("SELECT channel_id FROM tickets WHERE status = 'open'")) if (r.channel_id) openIds.add(r.channel_id);
 }
 
+/**
+ * Where an event is written: the channel chosen for that kind of event, else the log channel of the ticket's category, else the main log channel.
+ * A channel that no longer exists is skipped, so the next one in that order is used.
+ */
+function logChannelFor(guild, st, event, ticket = null) {
+  const ids = [st.eventChannels?.[event], ticket ? categoryOf(st, ticket.category)?.logChannelId : null, st.logChannelId];
+  for (const id of ids) { const ch = id && guild.channels.cache.get(id); if (ch?.isTextBased()) return ch; }
+  return null;
+}
+/** Where the transcript of a closed ticket is kept: its category's channel, else the transcript channel, else none (the log channel is used then). */
+function transcriptChannelFor(guild, st, cat = null) {
+  for (const id of [cat?.transcriptChannelId, st.transcriptChannelId]) { const ch = id && guild.channels.cache.get(id); if (ch?.isTextBased()) return ch; }
+  return null;
+}
+
 async function logEvent(guild, st, event, { ticket, text, colour = 0x5865F2, files = [], by = null }) {
-  if (!eventOn(st, event) || !st.logChannelId) return;
-  const ch = guild.channels.cache.get(st.logChannelId);
-  if (!ch?.isTextBased()) return;
+  if (!eventOn(st, event)) return;
+  const ch = logChannelFor(guild, st, event, ticket);
+  if (!ch) return;
   const e = new EmbedBuilder().setColor(colour).setAuthor({ name: `Tickets · ${EVENTS[event] || event}` }).setDescription(clip(text, 3000)).setTimestamp();
   if (ticket) e.setFooter({ text: `Ticket ${String(ticket.number).padStart(4, '0')}${ticket.category ? ` · ${ticket.category}` : ''}` });
   if (by) e.addFields({ name: 'By', value: `${by}`, inline: true });
@@ -539,8 +556,8 @@ async function closeTicket(interaction, g, reason = null) {
   const files = transcript ? [new AttachmentBuilder(Buffer.from(transcript.body, 'utf8'), { name: transcript.name })] : [];
   const opener = await guild.members.fetch(t.user_id).catch(() => null);
   const summary = `${interaction.member} closed <#${t.channel_id}>${reason ? `\n**Reason:** ${clip(reason, 500)}` : ''}\n**Opened by:** <@${t.user_id}>${t.claimed_by ? ` · **Claimed by:** <@${t.claimed_by}>` : ''}`;
-  const transcriptChannel = st.transcriptChannelId && guild.channels.cache.get(st.transcriptChannelId);
-  if (transcript && ['log', 'both'].includes(st.transcript.to) && transcriptChannel?.isTextBased()) {
+  const transcriptChannel = transcriptChannelFor(guild, st, g.cat);
+  if (transcript && ['log', 'both'].includes(st.transcript.to) && transcriptChannel) {
     // a transcript channel of its own: the log gets the summary, the channel gets the file
     await logEvent(guild, st, 'closed', { ticket: t, text: `${summary}\nThe transcript is in ${transcriptChannel}.`, colour: 0xED4245 });
     await transcriptChannel.send({ embeds: [new EmbedBuilder().setColor(0xED4245).setAuthor({ name: `Tickets · Transcript ${String(t.number).padStart(4, '0')}` }).setDescription(clip(summary, 3000)).setTimestamp()], files, allowedMentions: { parse: [] } }).catch(err => log('WARN', 'Ticket transcript not sent', { guild: guild.name, err }));
@@ -765,6 +782,22 @@ async function pingSweep(client) {
       if (!ch) { await database.run("UPDATE tickets SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'open'", [Date.now(), t.id]); openIds.delete(t.channel_id); continue; }
       const roles = st.pingRoleIds.length ? st.pingRoleIds : staffRolesFor(st, categoryOf(st, t.category));
       await ch.send({ content: `${roles.map(id => `<@&${id}>`).join(' ')} nobody has answered this ticket yet.`.trim(), allowedMentions: { roles } }).catch(() => {});
+    }
+  }
+}
+
+/** Every minute: remove the channels of closed tickets once they are older than the server chose (the transcript was saved when they closed). */
+async function cleanSweep(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const st = settings(guild.id);
+    if (!st.deleteClosedDays || !require('./features').on('tickets', guild.id)) continue;
+    const due = await database.selectAll("SELECT * FROM tickets WHERE guild_id = ? AND status = 'closed' AND deleted_at IS NULL AND closed_at IS NOT NULL AND closed_at < ? ORDER BY closed_at LIMIT 10", [guild.id, Date.now() - st.deleteClosedDays * 86_400_000]);
+    for (const t of due) {
+      const ch = t.channel_id ? (guild.channels.cache.get(t.channel_id) || await guild.channels.fetch(t.channel_id).catch(() => null)) : null;
+      await database.run('UPDATE tickets SET deleted_at = ? WHERE id = ?', [Date.now(), t.id]);
+      if (!ch) continue;
+      const ok = await ch.delete(`Ticket ${String(t.number).padStart(4, '0')} was closed more than ${st.deleteClosedDays} day${st.deleteClosedDays === 1 ? '' : 's'} ago`).then(() => true).catch(err => { log('WARN', 'Closed ticket not deleted', { guild: guild.name, err }); return false; });
+      if (ok) await logEvent(guild, st, 'deleted', { ticket: t, text: `Ticket ${String(t.number).padStart(4, '0')} was deleted ${st.deleteClosedDays} day${st.deleteClosedDays === 1 ? '' : 's'} after it was closed.`, colour: 0x95A5A6 });
     }
   }
 }
@@ -1037,14 +1070,14 @@ async function handle(interaction) {
 
 function startTicker(client) {
   loadOpen().catch(err => log('WARN', 'Could not load open tickets', { err }));
-  const t = setInterval(() => pingSweep(client).catch(err => log('WARN', 'Ticket ping sweep failed', { err })), 60_000);
+  const t = setInterval(() => { pingSweep(client).catch(err => log('WARN', 'Ticket ping sweep failed', { err })); cleanSweep(client).catch(err => log('WARN', 'Ticket clean-up failed', { err })); }, 60_000);
   t.unref?.();
 }
 
 module.exports = {
   BUTTONS, CLOSED_BUTTONS, EVENTS, CLOSE_STYLES, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_CATEGORIES, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_PARTS, MAX_Q,
   settings, save, buttonLook, categoryOf, panelOf, newKey, formsOf, fill, isStaff, staffRolesFor,
-  panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep,
+  panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep, cleanSweep, logChannelFor, transcriptChannelFor,
   PRIORITIES, autoReplyView, may, guard, claim, unclaim, reopen, deleteTicket, askOpener, transcriptNow, renameTo, setPriority, addNote, showNotes, showInfo, moveCategory, sayReply, peopleRole, postPanelFor, autoReply, hits, notesOf, refreshWelcome,
   userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
 };

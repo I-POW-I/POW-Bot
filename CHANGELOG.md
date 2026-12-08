@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.22.0
+
+A fuller setup for tickets and applications: the bot can make the channels for every kind of log and for each category or position, closed tickets can clean up after themselves, and decisions on applications give you more control. Nothing here needs a change in the Developer Portal.
+
+**Tickets**
+
+- **A log channel for each event.** Ticket opened, closed (which also covers reopened, deleted and transcript saved), activity (claimed, reassigned, people added) and ratings can each go to their own channel. Anything you leave blank uses the main log channel. A new **Log channels by event** page lets you pick them or have the bot make them, staff only, under a "Ticket logs" category.
+- **Channels for each category.** A category can have its own open ticket category, closed ticket category, log channel and transcript channel. The bot can make a log and a transcript channel named after the category. What is left blank uses the server's.
+- **Delete closed tickets later.** Choose to keep closed tickets for 1, 3, 7, 14, 30 or 90 days and the bot deletes the channel afterwards and logs it. The default is never. The transcript is still saved when the ticket closes.
+- **Closing page and wizard.** The Closing page and wizard step 5 have the new delete choice. The Channels and Events pages list who has their own channels.
+
+**Applications**
+
+- **Roles on a decision.** Each position can give a role when accepted (as before), take roles away when accepted, such as an Applicant role, and give a role when denied. The bot checks it can manage every role before it decides, and says so when the applicant has left.
+- **Channels for each position.** A position can have its own waiting, accepted and denied channels, or have the bot make them, staff only. Blank means the server's channels.
+- **Saved reasons.** Keep up to 25 ready-made accept and deny reasons. Accept with reason and Deny with reason offer them in a menu, and the reviewer can still change the wording before it is sent.
+- **Reminders and expiry.** Remind the team once when an application has waited 6 hours to 7 days, and optionally close applications nobody decided after 3 to 90 days. An expired application says so on its post, the applicant is told, it is logged, and it does not count towards the cooldown.
+- **Stats and logs.** Expired applications are counted in the stats, and "An application expires" is a new log event.
+- **Ready checks.** The home page, the switches page and the guided setup treat applications as ready when every position has a waiting channel, its own or the server's. `/application export` can filter by Expired.
+
+**Fixes**
+
+- Moving the database to PostgreSQL now copies a ticket's priority and notes.
+- Wizard step 2 no longer loses its Back and Next buttons when closed tickets are renamed.
+
 ## 5.21.1
 
 Bot manager roles now reach the rest of the bot. A role with no Discord permissions at all can run exactly what you allow it, and nothing else. Nothing here needs a change in the Developer Portal.

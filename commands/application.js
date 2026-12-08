@@ -24,7 +24,7 @@ module.exports = {
         .addUserOption(o => o.setName('person').setDescription('Who to unblock').setRequired(true)))
       .addSubcommand(s => s.setName('list').setDescription('Who is blocked.')))
     .addSubcommand(s => s.setName('export').setDescription('A spreadsheet file (CSV) of applications.').addStringOption(position)
-      .addStringOption(o => o.setName('status').setDescription('Only these').addChoices({ name: 'Waiting', value: 'pending' }, { name: 'Accepted', value: 'accepted' }, { name: 'Denied', value: 'denied' }, { name: 'Withdrawn', value: 'withdrawn' }))),
+      .addStringOption(o => o.setName('status').setDescription('Only these').addChoices({ name: 'Waiting', value: 'pending' }, { name: 'Accepted', value: 'accepted' }, { name: 'Denied', value: 'denied' }, { name: 'Withdrawn', value: 'withdrawn' }, { name: 'Expired', value: 'expired' }))),
 
   async autocomplete(interaction) {
     const st = apps.settings(interaction.guild.id), typed = String(interaction.options.getFocused() || '').toLowerCase();

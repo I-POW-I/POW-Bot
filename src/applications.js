@@ -28,6 +28,7 @@ const { stamp } = require('./timezone');
 const eph = [MessageFlags.Ephemeral];
 const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
 const COLOURS = { blue: 'Blue', grey: 'Grey', green: 'Green', red: 'Red' };
+const REASON_KINDS = { accept: 'Accept', deny: 'Deny' }, MAX_REASONS = 25;
 const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_DM_QUESTIONS = 50, MAX_BLOCKED = 200;
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
@@ -43,7 +44,7 @@ const REVIEW = {
   interview:    { label: 'Interview',          style: 'blue',  on: false, help: 'Open a private ticket with the applicant' },
   discuss:      { label: 'Discuss',            style: 'grey',  on: false, help: 'Start a thread under the post for staff to talk it over' },
 };
-const EVENTS = { submitted: 'An application comes in', accepted: 'An application is accepted', denied: 'An application is denied', withdrawn: 'An application is withdrawn', interview: 'An interview is opened' };
+const EVENTS = { submitted: 'An application comes in', accepted: 'An application is accepted', denied: 'An application is denied', withdrawn: 'An application is withdrawn', expired: 'An application expires', interview: 'An interview is opened' };
 const DECIDED = {
   edit:   { label: 'Edit the post', desc: 'The same post turns green or red and says who decided and when' },
   move:   { label: 'Move the post', desc: 'The post moves to your Accepted or Denied channel' },
@@ -60,11 +61,16 @@ const DEFAULTS = {
   decided: 'move', deleteAfterMin: 60, format: 'container', stats: true, blocked: [],
   dm: { submitted: true, accepted: true, declined: true }, interview: { on: false, category: null },
   buttons: {}, events: {}, positions: [], panels: [],
+  remind: { afterHours: 0, expireDays: 0, roleIds: [] }, reasons: [],
 };
 
 function settings(guildId) {
   const a = getGuildConfig(guildId).applications || {};
-  const out = { ...DEFAULTS, ...a, dm: { ...DEFAULTS.dm, ...(a.dm || {}) }, interview: { ...DEFAULTS.interview, ...(a.interview || {}) } };
+  const out = { ...DEFAULTS, ...a, dm: { ...DEFAULTS.dm, ...(a.dm || {}) }, interview: { ...DEFAULTS.interview, ...(a.interview || {}) }, remind: { ...DEFAULTS.remind, ...(a.remind && typeof a.remind === 'object' ? a.remind : {}) } };
+  out.remind.afterHours = Math.min(720, Math.max(0, Math.floor(Number(out.remind.afterHours) || 0)));
+  out.remind.expireDays = Math.min(365, Math.max(0, Math.floor(Number(out.remind.expireDays) || 0)));
+  out.remind.roleIds = Array.isArray(out.remind.roleIds) ? out.remind.roleIds.slice(0, 5) : [];
+  out.reasons = (Array.isArray(a.reasons) ? a.reasons : []).filter(r => r?.id && r?.name && r?.text && REASON_KINDS[r.kind]).slice(0, MAX_REASONS);
   out.staffRoleIds = Array.isArray(a.staffRoleIds) ? a.staffRoleIds.slice(0, 10) : [];
   out.positions = Array.isArray(a.positions) ? a.positions : [];
   out.panels = Array.isArray(a.panels) ? a.panels : [];
@@ -76,6 +82,15 @@ function settings(guildId) {
 }
 const save = (guildId, patch) => setGuildConfig(guildId, { applications: { ...(getGuildConfig(guildId).applications || {}), ...patch } });
 const eventOn = (st, key) => st.events[key] !== false;
+/** Ready to take applications: staff roles, positions, a waiting channel for every position (its own or the server's), and a posted panel. */
+function isReady(guild, st) {
+  return !!(st.staffRoleIds.length && st.positions.length && st.positions.every(p => channelFor(guild, st, p, 'review')) && st.panels.some(p => p.messageId));
+}
+/** The channel for a kind of post: the position's own, else the server's. A channel that no longer exists is skipped. kind: review | accepted | denied */
+function channelFor(guild, st, pos, kind) {
+  for (const id of [pos?.[`${kind}ChannelId`], st[`${kind}ChannelId`]]) { const ch = id && guild.channels.cache.get(id); if (ch?.isTextBased()) return ch; }
+  return null;
+}
 const positionOf = (st, id) => st.positions.find(p => p.id === id) || null;
 const panelOf = (st, id) => st.panels.find(p => p.id === id) || null;
 const newKey = (list, base) => { const k = String(base).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'position'; let n = 1, key = k; while (list.some(x => x.id === key)) key = `${k}-${++n}`; return key; };
@@ -177,8 +192,7 @@ async function canApply(guild, member, st, pos) {
   if (!require('./features').on('applications', guild.id)) return { ok: false, text: 'Applications are switched off here right now.' };
   if (!st.on) return { ok: false, text: 'Applications are switched off in this server right now.' };
   if (pos.open === false) return { ok: false, text: `**${pos.label}** is not taking applications right now.` };
-  const review = guild.channels.cache.get(st.reviewChannelId);
-  if (!review?.isTextBased()) return { ok: false, text: 'Applications are not fully set up yet. Tell a server admin.' };
+  if (!channelFor(guild, st, pos, 'review')) return { ok: false, text: 'Applications are not fully set up yet. Tell a server admin.' };
   if (st.blocked.some(b => b.id === member.id)) return { ok: false, text: 'You can\'t apply in this server right now.' };
   if (pos.minDays && member.joinedTimestamp && Date.now() - member.joinedTimestamp < pos.minDays * 86_400_000) {
     const left = Math.ceil((pos.minDays * 86_400_000 - (Date.now() - member.joinedTimestamp)) / 86_400_000);
@@ -187,7 +201,7 @@ async function canApply(guild, member, st, pos) {
   if (pos.roleId && member.roles.cache.has(pos.roleId)) return { ok: false, text: `You already have the role for **${pos.label}**.` };
   if (pos.oneOpen !== false && (await pendingFor(guild.id, member.id, pos.id)).length) return { ok: false, text: `You already have a **${pos.label}** application waiting for a decision.` };
   if (pos.cooldownHours) {
-    const last = await database.selectOne("SELECT MAX(submitted_at) AS t FROM applications WHERE guild_id = ? AND user_id = ? AND position = ? AND status != 'withdrawn'", [guild.id, member.id, pos.id]);
+    const last = await database.selectOne("SELECT MAX(submitted_at) AS t FROM applications WHERE guild_id = ? AND user_id = ? AND position = ? AND status NOT IN ('withdrawn', 'expired')", [guild.id, member.id, pos.id]);
     const wait = Number(last?.t || 0) + pos.cooldownHours * 3_600_000 - Date.now();
     if (wait > 0) return { ok: false, text: `You can apply for **${pos.label}** again <t:${Math.ceil((Date.now() + wait) / 1000)}:R>.` };
   }
@@ -322,7 +336,7 @@ async function doSubmit(guild, member, pos, answers, started, mode, { skipDm = f
   const saved = await database.run('INSERT INTO applications (guild_id, position, user_id, status, answers, submitted_at, mode, took) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [guild.id, pos.id, member.id, 'pending', JSON.stringify(answers), now, mode, took]);
   if (!saved) return { ok: false, text: 'I could not save your application. Try again in a moment.' };
   const app = await database.selectOne('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? AND submitted_at = ? ORDER BY id DESC LIMIT 1', [guild.id, member.id, now]);
-  const review = guild.channels.cache.get(st.reviewChannelId);
+  const review = channelFor(guild, st, pos, 'review');
   const out = await reviewMessage(guild, st, app, pos, member);
   const pings = (pos.pingRoleIds || []).filter(id => guild.roles.cache.has(id));
   const payload = { ...out.send, ...(!out.container && pings.length ? { content: pings.map(id => `<@&${id}>`).join(' ') } : {}), allowedMentions: { roles: pings, users: [] } };
@@ -380,10 +394,10 @@ async function reviewMessage(guild, st, app, pos, member) {
   }
   const blocks = [{ type: 'text', value: lines.join('\n') }, ...answerBlocks(answers)];
   if (decided) {
-    const word = { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn' }[app.status] || app.status;
-    blocks.push({ type: 'text', value: `**${word}** ${app.status === 'withdrawn' ? 'by the applicant' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**Reason:** ${clip(app.reason, 600)}` : ''}` });
+    const word = { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn', expired: 'Expired' }[app.status] || app.status;
+    blocks.push({ type: 'text', value: `**${word}** ${app.status === 'withdrawn' ? 'by the applicant' : app.status === 'expired' ? 'with no decision' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**Reason:** ${clip(app.reason, 600)}` : ''}` });
   }
-  const colour = { accepted: 0x57F287, denied: 0xED4245, withdrawn: 0x95A5A6 }[app.status] ?? 0x5865F2;
+  const colour = { accepted: 0x57F287, denied: 0xED4245, withdrawn: 0x95A5A6, expired: 0x95A5A6 }[app.status] ?? 0x5865F2;
   return looks.render({ title: `${pos?.label || app.position} application`, hint: decided ? null : `Application ${app.id}`, blocks, rows: reviewBar(st, app), label: guild.name }, { style: st.format || 'container', banner: false, colour }, guild);
 }
 
@@ -396,9 +410,10 @@ async function loadFor(interaction, id, key = 'apps.review') {
   return { app, st, pos: positionOf(st, app.position) || { id: app.position, label: app.position } };
 }
 
-function reasonModal(kind, id) {
-  return new ModalBuilder().setCustomId(`ap:${kind}m:${id}`).setTitle(kind === 'ar' ? 'Accept with a reason' : 'Deny with a reason')
-    .addComponents(row(new TextInputBuilder().setCustomId('reason').setLabel('Reason (the applicant sees this)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(800)));
+function reasonModal(kind, id, prefill = '') {
+  const input = new TextInputBuilder().setCustomId('reason').setLabel('Reason (the applicant sees this)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(800);
+  if (prefill) input.setValue(clip(prefill, 800));
+  return new ModalBuilder().setCustomId(`ap:${kind}m:${id}`).setTitle(kind === 'ar' ? 'Accept with a reason' : 'Deny with a reason').addComponents(row(input));
 }
 
 /** Accept or deny. `reply` is how to answer the staff member; the status change is atomic, so two people pressing at once decide once. */
@@ -407,19 +422,26 @@ async function decide(interaction, id, status, reason = null) {
   const { app, st, pos } = g, guild = interaction.guild;
   if (app.status !== 'pending') return interaction.reply({ content: `This application was already ${app.status}.`, flags: eph });
   const member = await guild.members.fetch(app.user_id).catch(() => null);
-  if (status === 'accepted' && pos.roleId) {
-    const role = guild.roles.cache.get(pos.roleId);
+  const give = status === 'accepted' ? pos.roleId : pos.denyRoleId;
+  const take = status === 'accepted' ? (pos.removeRoleIds || []).filter(id => guild.roles.cache.has(id)) : [];
+  if (give) {
+    const role = guild.roles.cache.get(give);
     const refused = role ? require('./roleGuard').refusal(guild, role) : 'The role for this position was deleted. Pick another in /setup > Applications.';
     if (refused) return interaction.reply({ content: `⚠️ ${refused}`, flags: eph });
+  }
+  for (const id of take) {
+    const role = guild.roles.cache.get(id);
+    if (role.managed || role.editable === false) return interaction.reply({ content: `⚠️ I can't take away ${role}: it is above my own role, or I am missing Manage Roles. Move my role higher in Server Settings > Roles.`, flags: eph });
   }
   const changed = await database.run("UPDATE applications SET status = ?, decided_by = ?, decided_at = ?, reason = ? WHERE id = ? AND status = 'pending'", [status, interaction.user.id, Date.now(), reason ? clip(reason, 800) : null, app.id]);
   if (!changed) return interaction.reply({ content: 'Someone else just decided this application.', flags: eph });
   const done = await appOf(app.id);
   let note = '';
-  if (status === 'accepted' && pos.roleId && member) {
-    const ok = await member.roles.add(pos.roleId, `Application ${app.id} accepted by ${interaction.user.tag}`).then(() => true).catch(() => false);
-    if (!ok) note = '\n⚠️ I could not give the role. Check that my role is above it and that I have Manage Roles.';
-  } else if (status === 'accepted' && pos.roleId && !member) note = '\nThe applicant has left the server, so no role was given.';
+  if (member) {
+    const why = `Application ${app.id} ${status} by ${interaction.user.tag}`;
+    if (give && !await member.roles.add(give, why).then(() => true).catch(() => false)) note += '\n⚠️ I could not give the role. Check that my role is above it and that I have Manage Roles.';
+    if (take.length && !await member.roles.remove(take, why).then(() => true).catch(() => false)) note += '\n⚠️ I could not take away a role. Check that my role is above it and that I have Manage Roles.';
+  } else if (give || take.length) note = '\nThe applicant has left the server, so no roles were changed.';
   await interaction.deferUpdate().catch(() => {});
   await placeDecided(guild, st, done, pos, member);
   const wants = status === 'accepted' ? st.dm.accepted : st.dm.declined;
@@ -442,8 +464,8 @@ async function placeDecided(guild, st, app, pos, member) {
   const old = await channel.messages.fetch(app.review_message_id).catch(() => null);
   const out = await reviewMessage(guild, st, app, pos, member);
   if (style === 'move') {
-    const targetId = app.status === 'accepted' ? st.acceptedChannelId : app.status === 'denied' ? st.deniedChannelId : null, target = guild.channels.cache.get(targetId);
-    if (target?.isTextBased() && target.id !== channel.id) {
+    const target = app.status === 'accepted' ? channelFor(guild, st, pos, 'accepted') : app.status === 'denied' ? channelFor(guild, st, pos, 'denied') : null;
+    if (target && target.id !== channel.id) {
       const moved = await target.send({ ...out.send, allowedMentions: { parse: [] } }).catch(() => null);
       if (moved) { await database.run('UPDATE applications SET review_channel_id = ?, review_message_id = ? WHERE id = ?', [target.id, moved.id, app.id]); await old?.delete().catch(() => {}); return; }
     }
@@ -552,13 +574,13 @@ async function statsOf(guild, position = null) {
   const by = await database.selectAll(`SELECT position, status, COUNT(*) AS n FROM applications WHERE ${where} GROUP BY position, status`, arg);
   if (!by.length) return { embeds: [embedOf('Application numbers', 'No applications yet.')], flags: eph };
   const per = new Map();
-  for (const r of by) { const cur = per.get(r.position) || { pending: 0, accepted: 0, denied: 0, withdrawn: 0 }; cur[r.status] = Number(r.n); per.set(r.position, cur); }
+  for (const r of by) { const cur = per.get(r.position) || { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 }; cur[r.status] = Number(r.n); per.set(r.position, cur); }
   const decided = await database.selectOne(`SELECT AVG(decided_at - submitted_at) AS t FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL`, arg);
   const took = await database.selectOne(`SELECT AVG(took) AS t FROM applications WHERE ${where} AND took IS NOT NULL`, arg);
-  const all = { pending: 0, accepted: 0, denied: 0, withdrawn: 0 };
-  const lines = [...per.entries()].map(([id, c]) => { for (const k of Object.keys(all)) all[k] += c[k]; const done = c.accepted + c.denied; return `**${posName(st, id)}** · ${c.pending} waiting · ${c.accepted} accepted · ${c.denied} denied · ${c.withdrawn} withdrawn${done ? ` · ${Math.round(c.accepted / done * 100)}% accepted` : ''}`; });
+  const all = { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 };
+  const lines = [...per.entries()].map(([id, c]) => { for (const k of Object.keys(all)) all[k] += c[k]; const done = c.accepted + c.denied; return `**${posName(st, id)}** · ${c.pending} waiting · ${c.accepted} accepted · ${c.denied} denied · ${c.withdrawn} withdrawn${c.expired ? ` · ${c.expired} expired` : ''}${done ? ` · ${Math.round(c.accepted / done * 100)}% accepted` : ''}`; });
   const done = all.accepted + all.denied;
-  const head = `**${all.pending + done + all.withdrawn}** in total · **${all.pending}** waiting · ${done ? `**${Math.round(all.accepted / done * 100)}%** of decided ones accepted` : 'none decided yet'}\nAverage time to a decision: **${span(Number(decided?.t))}** · Average time to fill in: **${span(Number(took?.t))}**`;
+  const head = `**${all.pending + done + all.withdrawn + all.expired}** in total · **${all.pending}** waiting · ${done ? `**${Math.round(all.accepted / done * 100)}%** of decided ones accepted` : 'none decided yet'}\nAverage time to a decision: **${span(Number(decided?.t))}** · Average time to fill in: **${span(Number(took?.t))}**`;
   return { embeds: [embedOf(position ? `Numbers: ${posName(st, position)}` : 'Application numbers', `${head}\n\n${lines.join('\n')}`)], flags: eph };
 }
 
@@ -646,7 +668,19 @@ async function handle(interaction) {
     if (action === 'fc') { await formContinue(interaction, a, Number(b) || 0); return true; }
     if (action === 'a') { await decide(interaction, a, 'accepted'); return true; }
     if (action === 'd') { await decide(interaction, a, 'denied'); return true; }
-    if (action === 'ar' || action === 'dr') { const g = await loadFor(interaction, a); if (g) await interaction.showModal(reasonModal(action, a)); return true; }
+    if (action === 'ar' || action === 'dr') {
+      const g = await loadFor(interaction, a); if (!g) return true;
+      const saved = g.st.reasons.filter(r => r.kind === (action === 'ar' ? 'accept' : 'deny'));
+      if (!saved.length) { await interaction.showModal(reasonModal(action, a)); return true; }
+      await interaction.reply({ content: 'Pick a saved reason to start from, or write your own. You can change it before it is sent.', flags: eph, components: [row(new StringSelectMenuBuilder().setCustomId(`ap:rsel:${action}:${a}`).setPlaceholder('A saved reason…')
+        .addOptions([...saved.slice(0, 24).map(r => ({ label: clip(r.name, 100), value: r.id, description: clip(r.text, 100) })), { label: 'Write my own', value: '-' }]))] });
+      return true;
+    }
+    if (action === 'rsel' && interaction.isStringSelectMenu() && (a === 'ar' || a === 'dr')) {
+      const g = await loadFor(interaction, b); if (!g) return true;
+      const r = g.st.reasons.find(x => x.id === interaction.values[0] && x.kind === (a === 'ar' ? 'accept' : 'deny'));
+      await interaction.showModal(reasonModal(a, b, r?.text || '')); return true;
+    }
     if (action === 'arm' || action === 'drm') { await decide(interaction, a, action === 'arm' ? 'accepted' : 'denied', interaction.fields.getTextInputValue('reason').trim() || null); return true; }
     if (action === 'h') { await history(interaction, a); return true; }
     if (action === 'full') { await fullAnswers(interaction, a); return true; }
@@ -661,14 +695,51 @@ async function handle(interaction) {
   return false;
 }
 
+/** An application nobody decided in time: it is closed as expired, the post says so, and the applicant is told. */
+async function expire(guild, st, app) {
+  const pos = positionOf(st, app.position) || { id: app.position, label: app.position };
+  if (!await database.run("UPDATE applications SET status = 'expired', decided_at = ? WHERE id = ? AND status = 'pending'", [Date.now(), app.id])) return;
+  const member = await guild.members.fetch(app.user_id).catch(() => null);
+  await placeDecided(guild, st, await appOf(app.id), pos, member);
+  if (st.dm.declined) {
+    const user = member?.user || await guild.client.users.fetch(app.user_id).catch(() => null);
+    await user?.send({ embeds: [new EmbedBuilder().setColor(0x95A5A6).setTitle(`Your ${pos.label} application expired`).setDescription(`The team of **${guild.name}** did not get to it within ${st.remind.expireDays} day${st.remind.expireDays === 1 ? '' : 's'}, so it was closed. You are welcome to apply again.`)], components: sentFrom(guild) }).catch(() => {});
+  }
+  await logEvent(guild, st, 'expired', { text: `Application ${app.id} from <@${app.user_id}> for **${pos.label}** expired after ${st.remind.expireDays} day${st.remind.expireDays === 1 ? '' : 's'} with no decision.`, colour: 0x95A5A6 });
+}
+
+/** The team is told once that an application has waited. */
+async function remind(guild, st, app) {
+  const pos = positionOf(st, app.position) || { id: app.position, label: app.position };
+  await database.run('UPDATE applications SET reminded_at = ? WHERE id = ?', [Date.now(), app.id]);
+  const ch = guild.channels.cache.get(app.review_channel_id);
+  if (!ch?.isTextBased()) return;
+  const ping = (st.remind.roleIds.length ? st.remind.roleIds : pos.pingRoleIds?.length ? pos.pingRoleIds : st.staffRoleIds).filter(id => guild.roles.cache.has(id));
+  await ch.send({ content: `${ping.map(id => `<@&${id}>`).join(' ')} Application ${app.id} from <@${app.user_id}> for **${pos.label}** has been waiting ${span(Date.now() - app.submitted_at)} for a decision.`.trim(),
+    ...(app.review_message_id ? { reply: { messageReference: app.review_message_id, failIfNotExists: false } } : {}), allowedMentions: { roles: ping, users: [] } }).catch(err => log('WARN', 'Application reminder not sent', { guild: guild.name, err }));
+}
+
+/** Every ten minutes: expire applications nobody decided, then remind the team about the ones that have waited too long. */
+async function remindSweep(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const st = settings(guild.id);
+    if (!st.on || !st.positions.length || !(st.remind.afterHours || st.remind.expireDays) || !require('./features').on('applications', guild.id)) continue;
+    const now = Date.now();
+    if (st.remind.expireDays) for (const app of await database.selectAll("SELECT * FROM applications WHERE guild_id = ? AND status = 'pending' AND submitted_at < ? ORDER BY submitted_at LIMIT 10", [guild.id, now - st.remind.expireDays * 86_400_000])) await expire(guild, st, app);
+    if (st.remind.afterHours) for (const app of await database.selectAll("SELECT * FROM applications WHERE guild_id = ? AND status = 'pending' AND reminded_at IS NULL AND submitted_at < ? ORDER BY submitted_at LIMIT 5", [guild.id, now - st.remind.afterHours * 3_600_000])) await remind(guild, st, app);
+  }
+}
+
 function startTicker(client) {
   const t = setInterval(() => sweep(client).catch(err => log('WARN', 'Application sweep failed', { err })), 60_000);
   t.unref?.();
+  const r = setInterval(() => remindSweep(client).catch(err => log('WARN', 'Application reminders failed', { err })), 10 * 60_000);
+  r.unref?.();
 }
 
 module.exports = {
   REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_DM_QUESTIONS,
   settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, isStaff, may, answerBlocks, MAX_BLOCKED,
   pendingList, reviewOne, historyOf, statsOf, block, unblock, blockedList, exportOf,
-  panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, mine, chooser, start, sessions, drafts, canApply,
+  panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, remindSweep, channelFor, isReady, REASON_KINDS, MAX_REASONS, mine, chooser, start, sessions, drafts, canApply,
 };
