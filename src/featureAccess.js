@@ -47,6 +47,17 @@ const FIXED = {
   'apps.history':   act('apps', 'History and numbers',  '/application history and stats',                P.ManageGuild, 'Manage Server'),
   'apps.blacklist': act('apps', 'Blacklist',            'Stop someone from applying',                    P.ManageGuild, 'Manage Server'),
   'apps.export':    act('apps', 'Export',               '/application export',                           P.ManageGuild, 'Manage Server'),
+  'tools.raid':     act('tools', 'Raid mode',             '/raidmode',                                       P.ManageGuild,      'Manage Server'),
+  'tools.lockdown': act('tools', 'Lockdown',              '/lockdown',                                       P.ManageGuild,      'Manage Server'),
+  'tools.members':  act('tools', 'Member overview',       '/members: joins, leaves, unverified, look up',    P.ManageGuild,      'Manage Server'),
+  'tools.health':   act('tools', 'Server check-up',       '/serverhealth',                                   P.ManageGuild,      'Manage Server'),
+  'tools.snapshot': { ...act('tools', 'Snapshots', '/snapshot: save and restore roles and channels', P.Administrator, 'Administrator'), risky: true },
+  'people.verify':  act('people', 'Approve verification', 'Approve a member waiting to verify',             P.ManageRoles,      'Manage Roles'),
+  'people.reject':  act('people', 'Reject verification',  'Kick a member who is waiting to verify',         P.KickMembers,      'Kick Members'),
+  'people.invites': act('people', 'Invite tracking tools', '/invites who, adjust and reset',                P.ManageGuild,      'Manage Server'),
+  'people.birthdays': act('people', 'Birthdays for others', 'Set, change or remove anyone\'s birthday',   P.ManageGuild,      'Manage Server'),
+  'people.alerts':  act('people', 'Alert shortcuts',      'The Manage buttons on /streamers, /free-games and /game-updates', P.ManageGuild, 'Manage Server'),
+  'people.rooms':   act('people', 'Temporary voice rooms', 'Control anyone\'s join-to-create room',        P.ManageChannels,   'Manage Channels'),
 };
 
 /** The /setup pages that can hand over more than most: each is still its own Allowed / Not allowed option. */
@@ -79,6 +90,8 @@ function areas() {
     { id: 'mod',      label: 'Moderation commands',  emoji: '🔨' },
     { id: 'tickets',  label: 'Tickets',              emoji: '🎫' },
     { id: 'apps',     label: 'Applications',         emoji: '📝' },
+    { id: 'tools',    label: 'Server tools',         emoji: '🧰' },
+    { id: 'people',   label: 'Members and community', emoji: '👥' },
     ...GROUPS.map(g => ({ id: `setup-${g.id}`, label: `Setup: ${g.label}`, emoji: g.emoji })),
   ];
 }
@@ -147,6 +160,13 @@ function why(guildId, key) {
   return `You need the **${a?.needText || 'right'}** permission${roles.length ? `, or one of the roles ${roles.slice(0, 6).map(r => `<@&${r}>`).join(' / ')}` : ''}, to use this. A server admin may also have switched it off for one of your roles.`;
 }
 
+/** Is this member in a bot manager role that allows anything? Those people count as staff for AutoMod, the checkpoint and the logs. */
+function isManager(member) {
+  const roles = member?.roles?.cache, guildId = member?.guild?.id;
+  if (!roles || !guildId) return false;
+  return groupsOf(guildId).some(g => g.roles.some(r => roles.has(r)) && (g.all || g.allow.length));
+}
+
 // ---------- /setup ----------
 /** The option a /setup page needs, or 'any' for the home screen and shared screens, or null for a page nobody can be given. */
 function setupKey(page) {
@@ -185,6 +205,7 @@ const COMMAND_ABILITY = {
   kick: 'mod.kick', ban: 'mod.ban', unban: 'mod.ban', softban: 'mod.ban',
   purge: 'mod.purge', slowmode: 'mod.channel', lock: 'mod.channel', unlock: 'mod.channel',
   giveaway: 'giveaway', event: 'event', poll: 'poll', suggestion: 'suggestion', voice: 'voice',
+  raidmode: 'tools.raid', lockdown: 'tools.lockdown', members: 'tools.members', serverhealth: 'tools.health', snapshot: 'tools.snapshot',
 };
 /** null when the command may run, else the text to send back. */
 function commandDenied(interaction) {
@@ -197,14 +218,14 @@ function commandDenied(interaction) {
 // ---------- editing ----------
 const presetKeys = {
   head: () => Object.keys(ABILITIES()).filter(k => !isRisky(k)),
-  moderators: () => ['mod.warn', 'mod.timeout', 'mod.kick', 'mod.ban', 'mod.purge', 'mod.channel', 'tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'setup:moderation', 'setup:automod', 'setup:logs'],
+  moderators: () => ['mod.warn', 'mod.timeout', 'mod.kick', 'mod.ban', 'mod.purge', 'mod.channel', 'tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tools.raid', 'tools.members', 'people.verify', 'people.reject', 'setup:moderation', 'setup:automod', 'setup:logs'],
   support: () => ['tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tickets.stats', 'apps.review', 'apps.history'],
   events: () => ['event', 'giveaway', 'poll', 'suggestion', 'setup:events'],
 };
 const PRESETS = [
   { id: 'head',       name: 'Head staff',      detail: 'Everything except the four risky setup pages' },
   { id: 'full',       name: 'Full access',     detail: 'Everything, including the risky pages' },
-  { id: 'moderators', name: 'Moderators',      detail: 'Moderation commands, tickets, three setup pages' },
+  { id: 'moderators', name: 'Moderators',      detail: 'Moderation commands, tickets, raid mode, member tools, three setup pages' },
   { id: 'support',    name: 'Support team',    detail: 'Tickets and reviewing applications' },
   { id: 'events',     name: 'Event team',      detail: 'Events, giveaways, polls, suggestions' },
   { id: 'blank',      name: 'Blank',           detail: 'Nothing set: every option follows Discord' },
@@ -271,6 +292,6 @@ function disagreements(guild) {
 module.exports = {
   FEATURES, ABILITIES, MAX_GROUPS, MAX_ROLES, NAME_MAX, PRESETS, COMMAND_ABILITY, RISKY_PAGES,
   can, canInteraction, why, ability, isRisky, areas, keysIn, stateIn, decision,
-  setupKey, canSetupAny, setupAllowed, setupPagesFor, commandDenied,
+  isManager, setupKey, canSetupAny, setupAllowed, setupPagesFor, commandDenied,
   groupsOf, groupOf, ensure, create, rename, setRoles, setArea, toggleAll, copy, remove, clearAll, adoptManagerRole, conflictMode, setConflictMode, disagreements,
 };

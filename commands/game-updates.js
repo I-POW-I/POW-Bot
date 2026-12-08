@@ -6,7 +6,7 @@
 
 const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
-  PermissionFlagsBits, InteractionContextType,
+  InteractionContextType,
 } = require('discord.js');
 const { subsOf } = require('../src/setupAlerts');
 const { SOURCES, parseKey } = require('../src/updates/sources');
@@ -18,7 +18,7 @@ const data = new SlashCommandBuilder()
 
 async function execute(interaction) {
   const subs = await subsOf(interaction.guildId);
-  const staff = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+  const staff = require('../src/featureAccess').canInteraction(interaction, 'people.alerts');
   const components = staff ? [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('setup:updates').setLabel('Manage game alerts').setStyle(ButtonStyle.Primary))] : [];
 

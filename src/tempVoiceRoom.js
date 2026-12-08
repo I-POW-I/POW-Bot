@@ -7,7 +7,7 @@
  * in it, one of them can take it over with Claim.
  */
 
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
@@ -34,7 +34,7 @@ const reply = (interaction, content) => interaction.reply({ content, flags: ephe
 
 /** May this member change the room? Its creator can, and so can staff who can manage channels. */
 function canRun(member, userId, ownerId) {
-  return userId === ownerId || !!member?.permissions?.has?.(P.ManageChannels);
+  return userId === ownerId || require('./featureAccess').can(member, 'people.rooms');
 }
 
 const modal = (action, channelId, title, input) => new ModalBuilder().setCustomId(`tv:${action}_m:${channelId}`).setTitle(title).addComponents(new ActionRowBuilder().addComponents(input));

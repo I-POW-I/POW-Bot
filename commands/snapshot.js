@@ -4,8 +4,7 @@ const messages = require('../src/messages');
 
 const when = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 module.exports = {
-  data: new SlashCommandBuilder().setName('snapshot').setDescription('Save or restore a copy of the server\'s roles and channels.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('snapshot').setDescription('Save or restore a copy of the server\'s roles and channels.').setContexts(InteractionContextType.Guild)
     .addSubcommand(s => s.setName('take').setDescription('Save a snapshot now.'))
     .addSubcommand(s => s.setName('list').setDescription('See the saved snapshots.'))
     .addSubcommand(s => s.setName('restore').setDescription('Add back roles and channels that are missing (nothing is deleted or changed).')

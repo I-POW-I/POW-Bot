@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, MessageFlags, InteractionContextType, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const tracker = require('../src/inviteTracker');
 const features = require('../src/features');
 const { audit } = require('../src/diagnostics');
@@ -26,8 +26,8 @@ module.exports = {
     const guild = interaction.guild, sub = interaction.options.getSubcommand();
     if (!features.on('invites', guild.id)) return interaction.reply({ ...features.offReply('invites', guild.id, guild.name), flags: eph });
     if (!tracker.settings(guild.id).on) return interaction.reply({ content: 'Invite tracking is not switched on in this server. An admin can turn it on in /setup > Invites.', flags: eph });
-    const staff = interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
-    if (['who', 'adjust', 'reset'].includes(sub) && !staff) return interaction.reply({ content: 'You need the **Manage Server** permission to do that.', flags: eph });
+    const access = require('../src/featureAccess'), staff = access.canInteraction(interaction, 'people.invites');
+    if (['who', 'adjust', 'reset'].includes(sub) && !staff) return interaction.reply({ content: access.why(guild.id, 'people.invites'), flags: eph });
 
     if (sub === 'show') {
       const person = interaction.options.getMember('person') || interaction.member || interaction.user;

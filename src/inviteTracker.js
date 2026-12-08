@@ -335,7 +335,7 @@ async function handle(interaction) {
   const [, action, invoker, target] = id.split(':');
   if (interaction.user.id !== invoker) { await interaction.reply({ content: 'Only the person who asked can answer this.', flags: eph }); return true; }
   if (action === 'rsn') { await interaction.update({ content: 'Nothing was changed.', components: [] }); return true; }
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) { await interaction.update({ content: 'You need the **Manage Server** permission to do this.', components: [] }); return true; }
+  if (!require('./featureAccess').canInteraction(interaction, 'people.invites')) { await interaction.update({ content: require('./featureAccess').why(interaction.guild.id, 'people.invites'), components: [] }); return true; }
   const n = await reset(interaction.guild, target);
   await interaction.update({ content: `Reset <@${target}>: ${plural(n, 'record')} cleared and the bonus set to 0.`, components: [], allowedMentions: quiet });
   require('./diagnostics').audit({ action: 'Invites: reset a member', actor: interaction.user, guild: interaction.guild, details: target });

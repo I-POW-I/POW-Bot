@@ -48,7 +48,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/changelog` | What changed in the bot recently | Everyone |
 | `/privacy` | See what the bot has stored about you, and delete it | Everyone |
 | `/serverinfo` | Details about the server | Everyone |
-| `/members` | Overview, recent joins and leaves, unverified members, lookup | Manage Server |
+| `/members` | Overview, recent joins and leaves, unverified members, lookup | Manage Server, or a role set in Who can do what |
 | `/botinfo` | Version, uptime, ping, server count and time in voice here, with support and invite links (the bot owner also gets the system details privately) | Everyone |
 | `/streamers`, `/game-updates`, `/free-games` | What the server follows. Staff get a Manage button | Everyone |
 | `/warn` `/timeout` `/untimeout` `/kick` `/softban` `/ban` `/unban` | Moderation actions. Each one is a numbered case, recorded in the mod log, and the member is sent the reason | Matching Discord permission |
@@ -56,7 +56,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/lock` `/unlock` `/slowmode` | Control a channel | Manage Channels |
 | `/poll` | Opens a panel to post a poll (Discord's own, with live votes) | Manage Messages |
 | `/purge` | Delete up to 100 messages | Manage Messages |
-| `/raidmode` | Turn raid mode on or off, or see its state | Manage Server |
+| `/raidmode` | Turn raid mode on or off, or see its state | Manage Server, or a role set in Who can do what |
 | `/birthday` | Opens a panel to save, show and manage birthdays | Everyone |
 | `/suggest new` | Post a suggestion for everyone to vote on (a form with a title and details) | Everyone |
 | `/suggest top` | The open suggestions with the most votes | Everyone |
@@ -69,10 +69,10 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/panel` | Post or refresh one of the server's ticket panels in its channel | Staff, or a role set in Who can do what |
 | `/apply` | `new` starts an application for an open position, `mine` shows yours and what happened | Everyone |
 | `/application` | For reviewers: `pending`, `review`, `history`, `stats`, `blacklist` (add, remove, list) and `export` | Staff, or a role set in Who can do what |
-| `/invites` | `show`, `leaderboard` and `link` for everyone. `who`, `adjust` and `reset` for staff | Everyone (Manage Server for the staff ones) |
-| `/serverhealth` | A check-up of the server | Manage Server |
-| `/snapshot` | Save or restore a copy of the roles and channels | Administrator |
-| `/lockdown` | Stop everyone sending messages in every channel | Manage Server |
+| `/invites` | `show`, `leaderboard` and `link` for everyone. `who`, `adjust` and `reset` for staff | Everyone (Manage Server, or a role set in Who can do what, for the staff ones) |
+| `/serverhealth` | A check-up of the server | Manage Server, or a role set in Who can do what |
+| `/snapshot` | Save or restore a copy of the roles and channels | Administrator, or a role set in Who can do what |
+| `/lockdown` | Stop everyone sending messages in every channel | Manage Server, or a role set in Who can do what |
 | `/owner` | The owner control hub | `OWNER_IDS` / `ADMIN_IDS` only |
 
 ---

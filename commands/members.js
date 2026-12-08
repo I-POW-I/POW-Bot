@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, EmbedBuilder, PermissionFlagsBits, MessageFlags, InteractionContextType,
+  SlashCommandBuilder, EmbedBuilder, MessageFlags, InteractionContextType,
 } = require('discord.js');
 const memberLog    = require('../src/memberLog');
 const verification = require('../src/verification');
@@ -122,7 +122,6 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('members')
     .setDescription('See who is in the server and what is happening')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addSubcommand(sub => sub.setName('overview').setDescription('Counts, joins, leaves, verification funnel and watch list'))
     .addSubcommand(sub => sub.setName('recent').setDescription('Latest joins, leaves and verification results')
@@ -132,9 +131,6 @@ module.exports = {
       .addUserOption(o => o.setName('user').setDescription('The member').setRequired(true))),
 
   async execute(interaction) {
-    if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-      return interaction.reply({ content: 'You need **Manage Server** to use this.', flags: [MessageFlags.Ephemeral] });
-    }
     const sub = interaction.options.getSubcommand();
     if (sub === 'overview') return overview(interaction);
     if (sub === 'recent')   return recent(interaction);

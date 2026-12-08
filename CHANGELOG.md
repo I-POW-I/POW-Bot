@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.21.1
+
+Bot manager roles now reach the rest of the bot. A role with no Discord permissions at all can run exactly what you allow it, and nothing else. Nothing here needs a change in the Developer Portal.
+
+- **More options in Who can do what.** New yes or no choices for raid mode, lockdown, the member overview, the server check-up and snapshots (a risky one, kept apart), for approving and rejecting verification, for the invite tools, the stream, game and free game alerts, birthdays and voice rooms.
+- **Those commands follow your choices.** `/raidmode`, `/lockdown`, `/serverhealth`, `/snapshot` and `/members` no longer need a Discord permission to appear or run. They are visible to everyone and checked when used, like the other staff commands.
+- **Allowed roles count as staff.** Someone in a setup that has anything allowed is treated as staff by AutoMod, the checkpoint, logs and cooldowns.
+- **Clearer help.** The Who can do what help now says the Discord role needs no permissions, that Discord still decides which channels a role can see, and that the bot will not act on someone whose top role is the same as or higher than the person acting.
+- **Application posts.** The application number is no longer shown twice on a post that is still waiting.
+- **Wording.** Small fixes to the Applications setup text and the birthdays staff option.
+
 ## 5.21.0
 
 Bot manager roles, a bigger Tickets page and a better Applications flow. Nothing here needs a change in the Developer Portal.

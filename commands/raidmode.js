@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const raid = require('../src/raid');
 const { duration } = require('../src/duration');
 const messages = require('../src/messages');
@@ -7,7 +7,6 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('raidmode')
     .setDescription('Turn raid mode on or off, or see its state')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .setContexts(InteractionContextType.Guild)
     .addSubcommand(s => s.setName('on').setDescription('Start raid mode now'))
     .addSubcommand(s => s.setName('off').setDescription('End raid mode'))

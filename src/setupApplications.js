@@ -72,7 +72,7 @@ function viewMain(guild, user, note) {
   const embed = screen({
     section: SECTION, title: 'Applications', state: stateOf(st, guild),
     note: [note, lack.length ? noteBad(`I am missing **${lack.join(', ')}** in the review channel.`) : null].filter(Boolean).join('\n') || null,
-    intro: 'Members apply for positions you set up. Their answers land in a review channel and your team accepts or denies by hand.',
+    intro: 'Members apply for the positions you set up. New applications wait in a review channel, your team accepts or denies each one, and the post then moves to the accepted or denied channel.',
     fields: [
       ['Staff roles', roles(st.staffRoleIds)], ['Review channel (waiting)', chan(st.reviewChannelId)],
       ...(st.decided === 'move' ? [['Accepted and denied', `${chan(st.acceptedChannelId)} · ${chan(st.deniedChannelId)}`]] : []),
@@ -221,9 +221,9 @@ function viewDecisions(guild, note) {
     fields: [['The post', A.DECIDED[st.decided].label], ['Accepted channel', st.decided === 'move' ? name(st.acceptedChannelId) : '*only when moving*'], ['Denied channel', st.decided === 'move' ? name(st.deniedChannelId) : '*only when moving*'], ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*']] });
   return { embeds: [embed], components: [
     menu('setup:applications:dstyle', 'What happens to the post?', Object.entries(A.DECIDED).map(([value, d]) => ({ label: d.label, value, description: d.desc.slice(0, 100), default: st.decided === value }))),
-    chanPick('setup:applications:dacc', 'Channel for accepted applications (Move the post)', st.acceptedChannelId),
-    chanPick('setup:applications:dden', 'Channel for denied applications (Move the post)', st.deniedChannelId),
-    menu('setup:applications:ddel', 'Delete the post after (Delete the post)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
+    chanPick('setup:applications:dacc', 'Channel for accepted applications (when posts move)', st.acceptedChannelId),
+    chanPick('setup:applications:dden', 'Channel for denied applications (when posts move)', st.deniedChannelId),
+    menu('setup:applications:ddel', 'How long before the post is deleted (when deleting)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
     bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mkrev:d', 'Make the channels for me', ButtonStyle.Primary, !missingChannels(guild, st).length)] }),
   ] };
 }

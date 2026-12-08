@@ -491,8 +491,8 @@ function handleWhy(interaction, guildId) {
 
 async function handleStaff(interaction, client, action, guildId, userId) {
   if (!interaction.guild || interaction.guildId !== guildId) return say(interaction, 'Use this button inside the server.');
-  const needed = action === 'approve' ? PermissionFlagsBits.ManageRoles : PermissionFlagsBits.KickMembers;
-  if (!interaction.memberPermissions?.has(needed)) return say(interaction, `You need the **${action === 'approve' ? 'Manage Roles' : 'Kick Members'}** permission.`);
+  const access = require('./featureAccess'), key = action === 'approve' ? 'people.verify' : 'people.reject';
+  if (!access.canInteraction(interaction, key)) return say(interaction, access.why(guildId, key));
 
   const lock = sKey(guildId, userId);
   if (busy.has(lock)) return say(interaction, 'Another action is already in progress for this member.');

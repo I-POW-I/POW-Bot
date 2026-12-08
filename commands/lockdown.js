@@ -3,8 +3,7 @@ const nuke = require('../src/antinuke');
 const messages = require('../src/messages');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('lockdown').setDescription('Panic button: stop everyone from sending messages in every channel.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('lockdown').setDescription('Panic button: stop everyone from sending messages in every channel.').setContexts(InteractionContextType.Guild)
     .addSubcommand(s => s.setName('on').setDescription('Lock every channel now.'))
     .addSubcommand(s => s.setName('off').setDescription('Put every channel back the way it was.')),
   async execute(interaction) {

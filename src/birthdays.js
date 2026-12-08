@@ -19,7 +19,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const ROLE_MS = 24 * 3_600_000;
 const DEFAULT_TZ = 'Europe/London';
-const WHO = { anyone: 'Anyone can add one for a friend', staff: 'Only staff (Manage Server) can add for others', self: 'Members only add their own' };
+const WHO = { anyone: 'Anyone can add one for a friend', staff: 'Only staff can add for others', self: 'Members only add their own' };
 const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : fallback);
 
 function settings(guildId) {
@@ -77,7 +77,7 @@ async function upcoming(guildId, limit = 10, now = Date.now()) {
   return rows.map(r => { const idx = todayIndex(r.month, r.day); return { ...r, in: idx < 0 ? idx + 365 : idx }; }).sort((a, b) => a.in - b.in || a.user_id.localeCompare(b.user_id)).slice(0, limit);
 }
 
-const isStaff = (member) => !!member?.permissions?.has(PermissionFlagsBits.ManageGuild);
+const isStaff = (member) => require('./featureAccess').can(member, 'people.birthdays');
 const adds = new Map();   // adder → timestamps, to stop a flood of adds
 expiry.track('birthdays.adds', adds, { stale: expiry.olderThan(2 * 3_600_000) });
 

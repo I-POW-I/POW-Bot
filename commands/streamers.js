@@ -5,7 +5,7 @@
 
 const {
   SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
-  PermissionFlagsBits, InteractionContextType,
+  InteractionContextType,
 } = require('discord.js');
 const { selectAll } = require('../src/database');
 
@@ -40,7 +40,7 @@ module.exports = {
   async execute(interaction) {
     const { guild } = interaction;
     const subs = await selectAll('SELECT * FROM streamer_subscriptions WHERE guild_id = ? ORDER BY platform, display_name, username', [guild.id]);
-    const staff = !!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild);
+    const staff = require('../src/featureAccess').canInteraction(interaction, 'people.alerts');
     const components = staff ? [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('setup:streamers').setLabel('Manage streamers').setStyle(ButtonStyle.Primary))] : [];
 

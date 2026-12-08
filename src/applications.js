@@ -375,7 +375,7 @@ async function reviewMessage(guild, st, app, pos, member) {
       member?.user?.createdTimestamp ? `Account made ${stamp(guild.id, member.user.createdTimestamp).split(',')[0]}` : null,
       `${past} earlier application${past === 1 ? '' : 's'}`,
       took ? `Took ${took >= 3_600_000 ? `${Math.round(took / 360_000) / 10} hours` : `${Math.max(1, Math.round(took / 60_000))} minutes`}` : null,
-      `Application ${app.id}`,
+      decided ? `Application ${app.id}` : null,
     ].filter(Boolean).join(' · '));
   }
   const blocks = [{ type: 'text', value: lines.join('\n') }, ...answerBlocks(answers)];
