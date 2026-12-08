@@ -5,6 +5,7 @@
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const globalConfig = require('./globalConfig');
+const ui = require('./ownerUi');
 const features = require('./features');
 const messages = require('./messages');
 const { audit } = require('./diagnostics');
@@ -19,13 +20,13 @@ const ts = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 const askedAt = new Map();                       // server id → when its owner was last messaged
 const COOLDOWN = 3600_000;
 
+ui.helpFor('support', 'Look at one server the way you would when its admin says it is not working: what is switched on, what is missing, what changed lately and what the bot warned about there. You can also send its owner a message from the bot.\n\nThe list shows the 25 biggest servers. Find by ID opens any other.');
 function viewList(client, note) {
   const list = [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount).slice(0, 25);
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Support').setDescription([note,
-    'Open a server to see what is switched on, what is missing and what changed lately, and to message its owner. The list shows the 25 biggest servers; use **Find by ID** for any other.'].filter(Boolean).join('\n\n'));
+  const embed = ui.screen({ section: 'Support', title: 'Support', note, intro: 'Open a server to see what is switched on, what is missing and what changed lately, and to message its owner. The list shows the 25 biggest servers; use Find by ID for any other.' });
   const rows = [];
   if (list.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('owner:sp_pick').setPlaceholder('Pick a server…').addOptions(list.map(g => ({ label: clip(g.name, 100), value: g.id, description: `${g.memberCount} members` })))));
-  rows.push(row(btn('owner:sp_find', 'Find by ID…', ButtonStyle.Primary), btn('owner:to:grp_servers', 'Back')));
+  rows.push(row(btn('owner:sp_find', 'Find by ID…', ButtonStyle.Primary), ui.helpButton('support'), btn('owner:to:grp_servers', 'Back')));
   return { embeds: [embed], components: rows };
 }
 

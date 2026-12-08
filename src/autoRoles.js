@@ -19,7 +19,7 @@ const welcome = () => require('./welcome');
 
 function settings(guildId) {
   const c = getGuildConfig(guildId), ids = (v) => (Array.isArray(v) ? v.filter(Boolean).slice(0, MAX_ROLES) : []);
-  return { humans: ids(c.welcomeRoleIds), bots: ids(c.autoBotRoleIds), when: welcome().whenOf(c), delayMin: num(c.autoDelayMin, MAX_DELAY), minAgeDays: num(c.autoMinAgeDays, MAX_AGE),
+  return { on: c.autoRolesOff !== true, humans: ids(c.welcomeRoleIds), bots: ids(c.autoBotRoleIds), when: welcome().whenOf(c), delayMin: num(c.autoDelayMin, MAX_DELAY), minAgeDays: num(c.autoMinAgeDays, MAX_AGE),
     ageMode: c.autoAgeMode === 'skip' ? 'skip' : 'wait', rejoin: c.autoRejoin === 'skip' ? 'skip' : 'again', logChannelId: c.autoLogChannelId || null, verifying: !!c.verifyRoleId };
 }
 
@@ -52,6 +52,7 @@ async function apply(member, trigger = 'join') {
   const { guild } = member;
   if (!guild || guild.members.me == null) return;
   const s = settings(guild.id);
+  if (!s.on) return;
   if (member.user?.bot) { if (trigger === 'join' && s.bots.length) await giveNow(member, s.bots, s, 'bot'); return; }
   if (!s.humans.length) return;
   // Verification decides who gets which role, unless the server chose to give these roles once someone passes it.
@@ -86,7 +87,7 @@ async function due(member, role) {
   const { guild } = member;
   if (!require('./features').on('welcome', guild.id)) return;
   const s = settings(guild.id), list = member.user?.bot ? s.bots : s.humans;
-  if (!list.includes(role.id)) return;
+  if (!s.on || !list.includes(role.id)) return;
   if (!member.user?.bot && s.verifying && s.when !== 'verified') return;
   await giveNow(member, list, s, s.minAgeDays || s.delayMin ? 'after the wait' : '');
   for (const id of list) await timers.cancel(guild.id, member.id, id, 'give');

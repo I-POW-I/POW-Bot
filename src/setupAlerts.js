@@ -23,7 +23,11 @@ const { log }   = require('./logger');
 const { parseStreamerUrl } = require('./platforms/parseUrl');
 const { SOURCES, parseKey, makeKey, isUpdateKey, fetchLatest, fetchLatestFor } = require('./updates/sources');
 
-const { BLUE, chan, role, noteBad, noteGood, backButton, channelSelect, roleSelect, missingIn, respond } = kit;
+const { BLUE, chan, role, noteBad, noteGood, backButton, channelSelect, roleSelect, missingIn, respond, screen, bar } = kit;
+
+kit.helpFor('streamers', 'Pick the channel live alerts go to and an optional role to ping, then press Add streamer and paste a Twitch, Kick or YouTube channel link. Remove streamer stops following one.\n\nA streamer is shown as live while they are streaming, and the post stays one message per stream.');
+kit.helpFor('updates', 'Follow a game and get its patch notes in a channel. Pick a source (Steam, Minecraft, Riot, RSS and more), then the game or feed, the channel and an optional role to ping.\n\nOnly updates released from now on are posted. Manage alerts lists what you follow and lets you remove an alert. Game updates are always sent as embeds.');
+kit.helpFor('free', 'Posts each new free game as its own message in the channel you pick. Epic, Steam and GOG are all followed to start with, and you can switch any store off.\n\nTurn all off stops every free game alert. Your channel choice is not remembered after that.');
 const ALERT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
 const PAGES = ['streamers', 'updates', 'free'];
@@ -55,22 +59,22 @@ async function viewStreamers(guild, user, note) {
   const total = (await selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id]))?.n || 0;
   const lines = rows.map(s => `**${s.display_name || s.username}** (${PLATFORM[s.platform] || s.platform}) · ${s.is_live === 1 ? 'live now' : 'offline'} → ${chan(s.discord_channel_id)}${s.role_id ? ` · ${role(s.role_id)}` : ''}`);
 
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Streamer alerts').setDescription([
-    note,
-    lines.length ? lines.join('\n') + (total > rows.length ? `\n…and ${total - rows.length} more` : '') : 'No streamers are being watched yet.',
-    '',
-    '**Add a streamer**',
-    `1. Alerts channel: ${chan(d.channelId)}`,
-    `2. Role to ping (optional): ${d.roleId ? role(d.roleId) : '*none*'}`,
-    '3. Press **Add streamer** and paste their channel link (Twitch, Kick or YouTube).',
-  ].filter(v => v !== null && v !== undefined).join('\n'));
+  const embed = screen({
+    section: 'Streamer alerts', title: 'Streamer alerts', state: total ? 'on' : 'off', note,
+    intro: 'Posts in a channel when a Twitch, Kick or YouTube streamer you follow goes live. Pick the channel and an optional role, then press Add streamer and paste their channel link.',
+    fields: [
+      ['Watching', lines.length ? lines.join('\n').slice(0, 900) + (total > rows.length ? `\n…and ${total - rows.length} more` : '') : 'No streamers yet'],
+      ['Alerts channel', chan(d.channelId)],
+      ['Role to ping', d.roleId ? role(d.roleId) : 'None'],
+    ],
+  });
 
   return {
     embeds: [embed],
     components: [
       channelSelect('setup:streamers:ch', 'Post live alerts in…', d.channelId, ALERT_CHANNELS),
       roleSelect('setup:streamers:role', 'Role to ping (optional)', d.roleId, true),
-      new ActionRowBuilder().addComponents(...[button('setup:streamers:add', 'Add streamer', ButtonStyle.Primary), button('setup:streamers:rm', 'Remove streamer', ButtonStyle.Secondary, total === 0), kit.announcementButton('setup:streamers:annch', guild), backButton()].filter(Boolean)),
+      bar({ extra: [button('setup:streamers:add', 'Add streamer', ButtonStyle.Primary), button('setup:streamers:rm', 'Remove streamer', ButtonStyle.Secondary, total === 0), kit.announcementButton('setup:streamers:annch', guild)].filter(Boolean), help: 'streamers' }),
     ],
   };
 }
@@ -171,17 +175,17 @@ async function viewUpdates(guild, user, note) {
   const gameText = d.source === 'rss' ? (d.value || '*not entered*') : (d.name || '*not chosen*');
   const ready = !!(d.source && d.value && d.channelId);
 
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Game update alerts').setDescription([
-    note,
-    lines.length ? lines.join('\n') + (subs.length > 8 ? `\n…and ${subs.length - 8} more (press **Manage alerts**)` : '') : 'No game update alerts yet.',
-    '',
-    '**Add an alert**',
-    `1. Source: ${src ? `${src.label}${src.beta ? ' (beta)' : ''}` : '*not chosen*'}`,
-    `2. ${d.source === 'rss' ? 'Feed' : 'Game'}: ${gameText}`,
-    `3. Channel: ${chan(d.channelId)}`,
-    `4. Role to ping (optional): ${d.roleId ? role(d.roleId) : '*none*'}`,
-    'Press **Add alert** when steps 1 to 3 are done. Only updates released from now on are posted.',
-  ].filter(v => v !== null && v !== undefined).join('\n'));
+  const embed = screen({
+    section: 'Game update alerts', title: 'Game update alerts', state: subs.length ? 'on' : 'off', note,
+    intro: 'Posts patch notes in a channel when a game you follow gets an update. Only updates released from now on are posted. Press Add alert when steps 1 to 3 are done.',
+    fields: [
+      ['Following', lines.length ? lines.join('\n').slice(0, 900) + (subs.length > 8 ? `\n…and ${subs.length - 8} more (press Manage alerts)` : '') : 'No game update alerts yet'],
+      ['1. Source', src ? `${src.label}${src.beta ? ' (beta)' : ''}` : 'Not chosen'],
+      [`2. ${d.source === 'rss' ? 'Feed' : 'Game'}`, gameText],
+      ['3. Channel', chan(d.channelId)],
+      ['4. Role to ping (optional)', d.roleId ? role(d.roleId) : 'None'],
+    ],
+  });
 
   const components = [new ActionRowBuilder().addComponents(
     new StringSelectMenuBuilder().setCustomId('setup:updates:src').setPlaceholder('1. Choose a source…')
@@ -204,8 +208,7 @@ async function viewUpdates(guild, user, note) {
   buttons.push(button('setup:updates:add', 'Add alert', ButtonStyle.Primary, !ready));
   buttons.push(button('setup:updates:manage', 'Manage alerts', ButtonStyle.Secondary, subs.length === 0));
   const annBtn = kit.announcementButton('setup:updates:annch', guild); if (annBtn) buttons.push(annBtn);
-  buttons.push(backButton());
-  components.push(new ActionRowBuilder().addComponents(buttons));
+  components.push(bar({ extra: buttons, help: 'updates' }));
   return { embeds: [embed], components };
 }
 
@@ -367,19 +370,16 @@ async function viewFree(guild, note) {
   const rows = await freeRows(guild.id), current = rows[0], on = new Set(rows.map(r => r.app_id));
   const stores = IDS.map(id => `${on.has(id) ? 'On' : 'Off'}: ${STORES[id].label}`);
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Free game alerts').setDescription([note,
-      `Channel: ${current ? chan(current.channel_id) : '*not set*'}`,
-      `Ping: ${current?.role_id ? role(current.role_id) : '*none*'}`,
-      '',
-      '**Stores**',
-      ...stores,
-      '',
-      current ? 'Each new free game is posted as its own message. Use the buttons to follow or stop following a store.' : 'Pick a channel to start. Epic, Steam and GOG are all switched on, and you can turn any of them off.'].filter(v => v !== null && v !== undefined).join('\n'))],
+    embeds: [screen({
+      section: 'Free game alerts', title: 'Free game alerts', state: current ? 'on' : 'off', note,
+      intro: current ? 'Each new free game is posted as its own message. Use the buttons to follow or stop following a store.' : 'Pick a channel to start. Epic, Steam and GOG are all switched on, and you can turn any of them off.',
+      fields: [['Channel', current ? chan(current.channel_id) : 'Not set'], ['Ping', current?.role_id ? role(current.role_id) : 'None'], ['Stores', stores.join('\n')]],
+    })],
     components: [
       channelSelect('setup:free:ch', 'Post free games in…', current?.channel_id, ALERT_CHANNELS),
       roleSelect('setup:free:role', 'Role to ping (optional)', current?.role_id, true),
       new ActionRowBuilder().addComponents(...IDS.map(id => button(`setup:free:store:${id}`, `${STORES[id].short}: ${on.has(id) ? 'on' : 'off'}`, on.has(id) ? ButtonStyle.Success : ButtonStyle.Secondary, !current))),
-      new ActionRowBuilder().addComponents(...[button('setup:free:off', 'Turn all off', ButtonStyle.Danger, !current), kit.announcementButton('setup:free:annch', guild), backButton()].filter(Boolean)),
+      bar({ extra: [button('setup:free:off', 'Turn all off', ButtonStyle.Danger, !current), kit.announcementButton('setup:free:annch', guild)].filter(Boolean), help: 'free' }),
     ],
   };
 }

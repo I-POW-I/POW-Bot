@@ -15,24 +15,20 @@ const clip = (t, n) => (String(t).length > n ? `${String(t).slice(0, n - 1)}…`
 const ago = (ms) => (ms ? `<t:${Math.floor(Number(ms) / 1000)}:R>` : 'never');
 const how = (t) => (t.visibility === 'library' ? 'share code and library' : 'share code only');
 
+const ui = require('./ownerUi');
+ui.helpFor('templates', 'Servers can share a template with a code and list it in the library. Nothing works for anyone else until you approve it here.\n\nReview a waiting template to see what it would add, then approve or refuse it. Shared templates can be opened again later.');
 async function viewList(note) {
   const waiting = await tpl.pending(), shared = await tpl.approved();
-  const embed = new EmbedBuilder().setColor(waiting.length ? AMBER : BLUE).setTitle('Templates').setDescription([
-    note,
-    'Servers can share a template with a code, and list it in the library. Nothing works for anyone else until you approve it here.',
-    '',
-    `**Waiting for review:** ${waiting.length}`,
-    ...waiting.slice(0, 8).map(t => `• **${clip(t.name, 60)}** from ${clip(t.guild_name || t.guild_id, 40)} (${how(t)}) · sent ${ago(t.updated_at)}`),
-    waiting.length > 8 ? `…and ${waiting.length - 8} more` : null,
-    '',
-    `**Shared:** ${shared.length} (${shared.filter(t => t.visibility === 'library').length} in the library)`,
-  ].filter(v => v !== null && v !== undefined).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Templates', title: 'Templates', note, colour: waiting.length ? AMBER : BLUE,
+    intro: 'Servers can share a template with a code, and list it in the library. Nothing works for anyone else until you approve it here.',
+    fields: [[`Waiting for review (${waiting.length})`, waiting.length ? [...waiting.slice(0, 8).map(t => `• **${clip(t.name, 60)}** from ${clip(t.guild_name || t.guild_id, 40)} (${how(t)}) · sent ${ago(t.updated_at)}`), waiting.length > 8 ? `…and ${waiting.length - 8} more` : null].filter(Boolean).join('\n') : 'None'],
+      ['Shared', `${shared.length} (${shared.filter(t => t.visibility === 'library').length} in the library)`]] });
   const comps = [];
   if (waiting.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('owner:tp_open').setPlaceholder('Review a template…')
     .addOptions(waiting.slice(0, 25).map(t => ({ label: clip(t.name, 100), value: String(t.id), description: clip(`${t.guild_name || t.guild_id} · ${how(t)}`, 100) })))));
   if (shared.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('owner:tp_open').setPlaceholder('Look at a shared template…')
     .addOptions(shared.slice(0, 25).map(t => ({ label: clip(t.name, 100), value: String(t.id), description: clip(`${t.guild_name || t.guild_id} · added ${t.uses} time${t.uses === 1 ? '' : 's'}`, 100) })))));
-  comps.push(row(btn('owner:to:grp_bot', 'Back')));
+  comps.push(row(ui.helpButton('templates'), btn('owner:to:grp_bot', 'Back')));
   return { embeds: [embed], components: comps };
 }
 

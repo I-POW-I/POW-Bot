@@ -79,7 +79,7 @@ async function handle(interaction, client) {
       });
 
       // the bot owner's own /owner screens are never written to a server's log
-      if (interaction.commandName !== 'owner') await writeUseLog(client, interaction, 'cmdSlash', 0x5865F2, `/${interaction.commandName}`, cmdArgs ? [{ name: 'Options', value: cmdArgs, inline: false }] : []);
+      if (interaction.commandName !== 'owner') await writeUseLog(client, interaction, 'cmdSlash', 0x5865F2, `/${interaction.commandName}`, cmdArgs ? [{ name: 'Options', value: cmdArgs.length > 1000 ? `${cmdArgs.slice(0, 997)}...` : cmdArgs, inline: false }] : []);
 
       // If a command is slow to get going, tell Discord we are working before its 3 seconds run out; the reply then edits that
       const watchdog = setTimeout(() => { if (!interaction.deferred && !interaction.replied) interaction.deferReply({ flags: 64 }).catch(() => {}); }, Math.max(300, 2300 - (Date.now() - interaction.createdTimestamp)));

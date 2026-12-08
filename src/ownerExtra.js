@@ -74,14 +74,17 @@ async function exportServer(guild) {
 const days = (v) => `${v} ${v === 1 ? 'day' : 'days'}`;
 const dayName = (n) => new Date(n * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
+const ui = require('./ownerUi');
+ui.helpFor('tools', 'Small jobs for the bot owner. Stat check shows how one member\'s voice days and streaks add up, to check a number. Test update sources reads the newest post from every game source. Switch commands off turns slash commands off for everyone.\n\nSave data now writes everything to the database straight away. Erase a member removes what is stored about one person, in every server or one.');
+ui.helpFor('health', 'How responsive the bot is right now: typical and worst delays, the longest freeze, the database, memory and the Discord ping. Delays are measured since this was last opened or the bot restarted.\n\nMeasure again takes a fresh reading. Recent errors lists what went wrong lately.');
 function toolsView(note) {
-  return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Owner tools').setDescription([note,
-    '**Stat check**: look at how one member\'s voice days and streaks add up, to check a number.',
-    '**Health**: how responsive the bot is, memory and the database.',
-    '**Test update sources**: reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.',
-    '**Erase a member**: removes what is stored about one person, in every server or one.',].filter(Boolean).join('\n'))],
+  return { embeds: [ui.screen({ section: 'Owner tools', title: 'Owner tools', note, intro: 'Small jobs for the bot owner.', fields: [
+    ['Stat check', 'Look at how one member\'s voice days and streaks add up, to check a number.'],
+    ['Health', 'How responsive the bot is, memory and the database.'],
+    ['Test update sources', 'Reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.'],
+    ['Erase a member', 'Removes what is stored about one person, in every server or one.']] })],
   components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_src', 'Test update sources'), btn('owner:x_cmds', 'Switch commands off')),
-    row(btn('owner:x_save', 'Save data now'), btn('owner:mb_start', 'Erase a member…'), btn('owner:to:grp_control', 'Back'))] };
+    row(btn('owner:x_save', 'Save data now'), btn('owner:mb_start', 'Erase a member…'), ui.helpButton('tools'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 /** Commands the owner can switch off for everyone (the owner and bot admins can still use them). /owner and /setup can never be switched off. */
@@ -167,7 +170,7 @@ async function healthView(client) {
       { name: 'Today', value: `${today.total.commands} commands · ${today.total.errors} errors${today.avgMs === null ? '' : ` · ${today.avgMs} ms average answer`}`, inline: true },
       { name: 'Since restart', value: `${c.commands} commands · ${c.errors} errors · ${c.warnings} warnings`, inline: true },
     );
-  return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), btn('owner:x_tools', 'Back'))] };
+  return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), ui.helpButton('health'), btn('owner:x_tools', 'Back'))] };
 }
 
 /** Reads the newest post of every game source so a broken one shows up here, not in a server. */

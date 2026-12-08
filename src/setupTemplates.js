@@ -18,7 +18,7 @@ const tpl = require('./templates');
 const { STARTERS, ORDER } = require('./templates/starters');
 const expiry = require('./expiry');
 
-const { BLUE, GREEN, AMBER, noteBad, noteGood, backButton, respond } = kit;
+const { BLUE, GREEN, AMBER, noteBad, noteGood, backButton, respond, screen, bar } = kit;
 
 const PAGES = ['templates'];
 const owns = (page) => PAGES.includes(page);
@@ -79,21 +79,23 @@ function notAdmin(note) {
   return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Templates').setDescription([note, 'Templates add many roles and channels at once, so only members with the **Administrator** permission can use this page.'].filter(Boolean).join('\n\n'))], components: [row(backButton())] };
 }
 
+kit.helpFor('templates', 'A template is a saved layout of roles, categories and channels. Adding one only creates what is missing, matched by name, and never deletes or changes what you already have.\n\nPick a ready-made one or one saved from this server, save this server, use a share code, or browse the library. With bot settings on, some bot settings are saved with the layout too (never anything about people).');
 async function viewHome(guild, user, note) {
   const d = draftOf(guild.id, user.id);
   const mine = await tpl.list(guild.id), cap = require('./limits').of(guild.id, 'templates');
   const starters = ORDER.map(k => `**${STARTERS[k].name}**: ${STARTERS[k].description}`);
   const own = mine.map(t => `${t.review === 'approved' ? '✅' : t.review === 'pending' ? '⏳' : t.review === 'rejected' ? '⚠️' : '🔒'} **${t.name}**${t.has_settings ? ' · with settings' : ''}`);
 
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Templates').setDescription([
-    note,
-    'A template is a saved layout: roles, categories, channels and who can see them. Adding one only creates what is missing, matched by name. It never deletes or changes anything you already have.',
-    '',
-    '**Ready-made**', ...starters,
-    '', `**Saved from this server** (${mine.length} of ${cap})`, own.length ? own.join('\n') : 'None yet. **Save this server** keeps a copy of how it is set up now.',
-    '',
-    `Saving with bot settings: **${d.withSettings ? 'on' : 'off'}**. ${d.withSettings ? 'Welcome, protection, logs, look and wording, Join to create and the digest settings are saved too (never anything about people).' : 'Turn it on to save some of your bot settings with the layout.'}`,
-  ].filter(v => v !== null && v !== undefined).join('\n').slice(0, 4000));
+  const embed = screen({
+    section: 'Templates', title: 'Templates', state: null, note,
+    intro: 'A template is a saved layout: roles, categories, channels and who can see them. Adding one only creates what is missing, matched by name. It never deletes or changes anything you already have.',
+    fields: [
+      ['Ready-made', starters.join('\n')],
+      [`Saved from this server (${mine.length} of ${cap})`, own.length ? own.join('\n') : 'None yet. Save this server keeps a copy of how it is set up now.'],
+      ['Saving with bot settings', d.withSettings ? 'On. Welcome, protection, logs, look and wording, Join to create and the digest settings are saved too (never anything about people).' : 'Off. Turn it on to save some of your bot settings with the layout.'],
+    ],
+  });
+  embed.data.fields.forEach(f => { f.inline = false; });
 
   const options = [
     ...ORDER.map(k => ({ label: STARTERS[k].name, value: `s_${k}`, description: tpl.countLine(tpl.counts(STARTERS[k].data)).slice(0, 100) })),
@@ -109,7 +111,7 @@ async function viewHome(guild, user, note) {
         button('setup:templates:code', 'Use a share code…'),
         button('setup:templates:lib:0', 'Library'),
       ),
-      row(tpl.canUndoSettings(guild.id) ? button('setup:templates:undo', 'Undo last settings import') : null, backButton()),
+      bar({ extra: tpl.canUndoSettings(guild.id) ? [button('setup:templates:undo', 'Undo last settings import')] : [], help: 'templates', back: ['home', 'Back'] }),
     ],
   };
 }

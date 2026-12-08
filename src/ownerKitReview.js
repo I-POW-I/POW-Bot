@@ -5,9 +5,6 @@
  *   Matches    already as the kit has it
  *   You edited differs from the kit and was changed by hand since the kit last set it (or the kit never set it)
  *   Untouched  differs from the kit but is exactly as the kit last left it, so only the kit has changed
- *   Missing    not here yet
- *   Renamed    the role or channel the kit made earlier is here under another name
- * Each one gets Keep mine, Use new or Skip. Nothing is changed until Apply, and Apply takes a snapshot first.
  */
 
 const crypto = require('crypto');
@@ -42,8 +39,6 @@ const CHOICE = { mine: 'keep mine', new: 'use new', skip: 'skip' };
 const CHOICE_MISSING = { new: 'add it', skip: 'do not add' };
 const choiceName = (it, c) => (it.status === 'missing' ? CHOICE_MISSING[c] : CHOICE[c]);
 
-// ── What each choice is for this session ─────────────────────────────────────
-
 const sessions = new Map();
 expiry.track('ownerKit.review', sessions, { stale: expiry.olderThan(30 * 60_000) });
 const session = (guildId) => {
@@ -55,8 +50,6 @@ const session = (guildId) => {
 // A role the kit only ever adds to (Member) is put right by default: that takes nothing away from what the owner set.
 const defaultOf = (it) => (it.kind === 'role' && it.status === 'edited' && kit.ADDITIVE.includes(it.name) ? 'new' : DEFAULT[it.status]);
 const choiceOf = (s, it) => (it.status === 'matches' || it.status === 'locked' ? DEFAULT[it.status] : s.over.get(it.key) ?? defaultOf(it));
-
-// ── Comparing ────────────────────────────────────────────────────────────────
 
 const fp = (o) => crypto.createHash('sha1').update(JSON.stringify(o)).digest('hex').slice(0, 12);
 const words = (bits) => new PermissionsBitField(bits).toArray().map(n => n.replace(/([a-z])([A-Z])/g, '$1 $2')).join(', ');
@@ -138,8 +131,6 @@ function compare(guild) {
 const decisions = (items) => items.filter(i => ['edited', 'untouched', 'renamed', 'missing'].includes(i.status));
 const count = (items) => { const n = {}; for (const i of items) n[i.status] = (n[i.status] || 0) + 1; return n; };
 
-// ── Views ────────────────────────────────────────────────────────────────────
-
 const mark = (opt) => `${opt ? 'On' : 'Off'}`;
 
 function viewReview(guild, note) {
@@ -219,8 +210,6 @@ function viewPlan(guild) {
     components: [row(btn('owner:kit_build', 'Back to the list'), btn('owner:kit_rv_apply', 'Apply', ButtonStyle.Success, !!p.blocked.length))] };
 }
 
-// ── Applying ─────────────────────────────────────────────────────────────────
-
 async function apply(guild, by) {
   const s = session(guild.id), opt = options(guild.id);
   const { items, layout } = compare(guild);
@@ -269,8 +258,6 @@ async function apply(guild, by) {
   audit({ action: 'Support server built', actor: by, guild, details: `${m.roles} roles and ${m.channels} channels added, ${m.changed || 0} put right, ${skip.size} left as they were${m.failed ? `, ${m.failed} failed` : ''}` });
   return viewReview(guild, [`Done: ${m.roles} role${m.roles === 1 ? '' : 's'} and ${m.channels} channel${m.channels === 1 ? '' : 's'} added, ${m.changed || 0} put right, ${skip.size} left as they were${m.failed ? `, **${m.failed}** could not be changed (see the bot's log)` : ''}. A snapshot was taken first.`, ...notes, ...(m.notes || [])].join('\n'));
 }
-
-// ── Buttons ──────────────────────────────────────────────────────────────────
 
 /** Handles the kit_rv_* buttons and select. Returns true when it did. */
 async function handle(interaction, action, a, b) {

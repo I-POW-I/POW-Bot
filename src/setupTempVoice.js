@@ -5,12 +5,14 @@
  * customIds: setup:tempvoice[:hub|make|rmmade|name|limit|own|ownsave|words|wordssave|am|chat|cd|reset|off]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType } = require('discord.js');
 const kit = require('./setupKit');
 const tv = require('./tempVoice');
 const { audit } = require('./diagnostics');
 
-const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, respond } = kit;
+const { chan, noteBad, noteGood, channelSelect, respond, screen, bar } = kit;
+
+kit.helpFor('tempvoice', 'Pick a hub voice channel. Whoever joins it gets a voice room of their own and is moved into it. The room is deleted when it is empty.\n\nThe creator names and runs the room from the message with buttons in its chat: rename, limit, lock, and switching the chat on or off. This page sets how rooms start and which words a room name may not contain.\n\nTurn off clears the hub so no new rooms are made; rooms already open are deleted when they empty. Reset puts the name, limit, chat and waiting time back to the defaults.');
 const PAGES = ['tempvoice'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -23,23 +25,26 @@ function viewTempVoice(guild, user, note) {
   const s = tv.settings(guild.id), rooms = Object.keys(s.rooms).length;
   const lacking = tv.NEEDS.filter(p => !guild.members.me.permissions.has(p));
   const own = !tv.NAMES.some(n => n[0] === s.name);
-  const lines = [note,
-    'Members who join the **hub** channel get a voice room of their own and are moved into it. The creator runs it from the message with buttons in the room\'s chat: rename it, set a limit, lock it, switch its chat on or off. The room is deleted when everyone has left.',
-    '',
-    `**Hub channel:** ${s.hubId ? chan(s.hubId) : '*not set*'}`,
-    `**Room name:** ${sample(s.name)}${own ? ' (your own)' : ''}`,
-    `**Starting limit:** ${s.limit ? `${s.limit} people` : 'no limit'}`,
-    `**Room chat:** ${tv.CHAT[s.chat]}`,
-    `**Blocked in names:** ${s.blocked.length ? `${s.blocked.length} word${s.blocked.length === 1 ? '' : 's'}` : 'none of your own'}${s.useAutomod ? ', plus the AutoMod word list' : ''}`,
-    `**Wait between rooms:** ${seconds(s.cooldown)}`,
-    `**Rooms open now:** ${rooms}`,
-    lacking.length ? `\n⚠️ I am missing **${lacking.join(', ')}**. Give them to my role so rooms can be made.` : null].filter(v => v != null).join('\n');
-  return { embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Join to create' }).setTitle('Join to create').setDescription(lines)], components: [
+  const embed = screen({
+    section: 'Join to create', title: 'Join to create', state: !s.hubId ? 'off' : (lacking.length ? 'setup' : 'on'),
+    note: lacking.length ? noteBad(`I am missing **${lacking.join(', ')}**. Give them to my role so rooms can be made.`) : note,
+    intro: 'Members who join the hub channel get a voice room of their own, deleted when it is empty. The creator runs it from buttons in the room\'s chat.',
+    fields: [
+      ['Hub channel', s.hubId ? chan(s.hubId) : 'Not set'],
+      ['Room name', `${sample(s.name)}${own ? ' (your own)' : ''}`],
+      ['Starting limit', s.limit ? `${s.limit} people` : 'No limit'],
+      ['Room chat', tv.CHAT[s.chat]],
+      ['Blocked in names', `${s.blocked.length ? `${s.blocked.length} word${s.blocked.length === 1 ? '' : 's'}` : 'None of your own'}${s.useAutomod ? ', plus the AutoMod word list' : ''}`],
+      ['Wait between rooms', seconds(s.cooldown)],
+      ['Rooms open now', String(rooms)],
+    ],
+  });
+  return { embeds: [embed], components: [
     channelSelect('setup:tempvoice:hub', 'Choose the hub voice channel', s.hubId, [ChannelType.GuildVoice]),
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:name').setPlaceholder(own ? 'Room name: your own' : 'Room name').addOptions(tv.NAMES.map(([v, label]) => ({ label, value: v, default: v === s.name })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:limit').setPlaceholder('Starting limit').addOptions(tv.LIMITS.map(n => ({ label: n ? `${n} people` : 'No limit', value: String(n), default: n === s.limit })))),
     row(button('own', 'Write my own name…'), button('words', 'Blocked words…'), button('chat', `Chat: ${tv.CHAT[s.chat]}`), button('cd', `Wait: ${s.cooldown ? `${s.cooldown}s` : 'none'}`), button('am', `AutoMod words: ${s.useAutomod ? 'on' : 'off'}`)),
-    row(button('make', 'Create a hub channel for me', ButtonStyle.Primary), button('reset', 'Reset', ButtonStyle.Secondary, tv.isDefault(s)), button('off', 'Turn off', ButtonStyle.Danger, !s.hubId), ...(require('./channelStep').hasMade(guild, 'tempvoice') ? [button('rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : []), backButton('home', 'Back to setup')),
+    bar({ reset: 'setup:tempvoice:reset', help: 'tempvoice', extra: [button('make', 'Create a hub channel for me', ButtonStyle.Primary), button('off', 'Turn off', ButtonStyle.Danger, !s.hubId), ...(require('./channelStep').hasMade(guild, 'tempvoice') ? [button('rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : [])], back: ['home', 'Back to setup'] }),
   ] };
 }
 const VIEWS = { tempvoice: (guild, user, note) => viewTempVoice(guild, user, note) };

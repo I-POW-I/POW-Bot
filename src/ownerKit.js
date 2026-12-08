@@ -9,6 +9,7 @@ const tpl = require('./templates');
 const kit = require('./templates/supportKit');
 const { POSTS, fill, RULES_SCREENING } = require('./templates/supportPosts');
 const review = require('./ownerKitReview');
+const ui = require('./ownerUi');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { isOwner } = require('./permissions');
 const { audit } = require('./diagnostics');
@@ -28,20 +29,21 @@ const roleOf = (guild, name) => guild.roles.cache.find(r => r.name === name && !
 const state = (guildId) => getGuildConfig(guildId).supportKit || {};
 const saveState = (guildId, patch) => setGuildConfig(guildId, { supportKit: { ...state(guildId), ...patch } });
 
+ui.helpFor('kit', 'Builds the server you open /owner in into the POW-Bot support server, in five steps. Preview shows what step 1 would add. Steps 1 to 4 never delete anything; only step 0 can, and only what it lists after you have seen the list.\n\nOpen /owner inside the support server to use this. It is owner-only and is never offered to any other server.');
 function viewHome(guild, note) {
   const s = state(guild.id), posted = Object.keys(s.posts || {}).filter(k => s.posts[k]?.messageId).length;
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Support server').setDescription([
-    note,
-    `This builds **${guild.name}** into the POW-Bot support server. Steps 1 to 4 never delete anything and step 1 changes nothing until you press Apply. Only step 0 can delete, and only what it lists, after you have seen the list.`,
-    '',
-    '**0. Tidy up**  renames old roles and channels to the new names (keeping their messages) and deletes the ones that are no longer wanted. Shows the list first\n**1. Roles and channels**  shows what matches, what you edited and what is missing. You choose per item: keep mine, use new or skip. Only add mode and the Member role are in here too',
-    '**2. Set up the bot**  all 51 log events to their 16 channels, welcome posts, join-to-create, suggestions, rank roles, role headings',
-    `**3. Posts**  ${posted} of ${POSTS.length} are posted. Reword any of them and the message changes in place`,
-    '**4. Discord settings**  onboarding questions, rules channel, verification level',
-  ].filter(Boolean).join('\n'));
+  const embed = ui.screen({ section: 'Support server', title: 'Support server', note,
+    intro: `This builds **${guild.name}** into the POW-Bot support server. Steps 1 to 4 never delete anything and step 1 changes nothing until you press Apply. Only step 0 can delete, and only what it lists, after you have seen the list.`,
+    fields: [
+      ['0. Tidy up', 'Renames old roles and channels to the new names (keeping their messages) and deletes the ones that are no longer wanted. Shows the list first'],
+      ['1. Roles and channels', 'Shows what matches, what you edited and what is missing. You choose per item: keep mine, use new or skip. Only add mode and the Member role are in here too'],
+      ['2. Set up the bot', 'All 51 log events to their 16 channels, welcome posts, join-to-create, suggestions, rank roles, role headings'],
+      ['3. Posts', `${posted} of ${POSTS.length} are posted. Reword any of them and the message changes in place`],
+      ['4. Discord settings', 'Onboarding questions, rules channel, verification level'],
+    ] });
   return { embeds: [embed], components: [
     row(btn('owner:kit_preview', 'Preview'), btn('owner:kit_tidy', '0. Tidy up', ButtonStyle.Danger), btn('owner:kit_build', '1. Roles and channels', ButtonStyle.Primary), btn('owner:kit_setup', '2. Set up the bot', ButtonStyle.Primary)),
-    row(btn('owner:kit_posts', '3. Posts', ButtonStyle.Primary), btn('owner:kit_native', '4. Discord settings', ButtonStyle.Primary), btn('owner:to:grp_bot', 'Back')),
+    row(btn('owner:kit_posts', '3. Posts', ButtonStyle.Primary), btn('owner:kit_native', '4. Discord settings', ButtonStyle.Primary), ui.helpButton('kit'), btn('owner:to:grp_bot', 'Back')),
   ] };
 }
 

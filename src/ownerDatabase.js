@@ -27,25 +27,22 @@ function remember(kind, userId) {
   return nonce;
 }
 
+const ui = require('./ownerUi');
+ui.helpFor('database', 'Where the bot keeps its data: the PostgreSQL database on Discloud or the file database. Check connection tests the address, Dry run shows what a move would copy without writing anything, and Test import copies everything across and compares it while the bot stays on the file.\n\nSwitch does the real move (a full backup is sent to your DMs first) and Switch back copies it into the file again. Restore from a backup and Tidy up old copies are at the bottom.');
 async function view(note) {
   const s = await dbMigrate.status();
   const pg = s.backend === 'postgres';
-  const lines = [note,
-    `**Using now:** ${pg ? '**PostgreSQL**, the managed database on Discloud' : '**the file database** (data/pow-bot.db)'}`,
-    `**PostgreSQL address (\`DATABASE_URL\`):** ${s.configured ? 'set' : 'not set'}`,
-    s.rows != null ? `**Stored:** ${s.rows.toLocaleString('en-GB')} rows${s.size ? `, ${s.size}` : ''}, plus every server's settings` : null,
-    (() => { const h = tidy.history(); return h.grew && h.grew.days > 0 ? `**Growth over ${h.grew.days} day${h.grew.days === 1 ? '' : 's'}:** ${h.grew.rows >= 0 ? '+' : ''}${h.grew.rows.toLocaleString('en-GB')} rows, ${h.grew.size >= 0 ? '+' : '-'}${tidy.mb(Math.abs(h.grew.size))}` : null; })(),
-    s.busy ? `**Running now:** ${s.busy}` : null,
-    '',
-    pg ? 'Everything is saved to PostgreSQL as it happens. **Switch back** copies it into the file database if you ever want to leave.'
-       : 'The bot still uses the file. **Check** tests the connection, **Dry run** shows what a move would copy without writing anything, **Test import** copies everything across and compares it while the bot stays on the file, and **Switch** does the real move.'].filter(l => l !== null && l !== undefined);
-  const embed = new EmbedBuilder().setColor(s.last && !s.last.ok ? AMBER : pg ? GREEN : BLUE).setTitle('Database').setDescription(lines.join('\n'));
+  const grew = (() => { const h = tidy.history(); return h.grew && h.grew.days > 0 ? `${h.grew.rows >= 0 ? '+' : ''}${h.grew.rows.toLocaleString('en-GB')} rows, ${h.grew.size >= 0 ? '+' : '-'}${tidy.mb(Math.abs(h.grew.size))} over ${h.grew.days} day${h.grew.days === 1 ? '' : 's'}` : null; })();
+  const embed = ui.screen({ section: 'Database', title: 'Database', note, colour: s.last && !s.last.ok ? AMBER : pg ? GREEN : BLUE,
+    intro: pg ? 'Everything is saved to PostgreSQL as it happens. Switch back copies it into the file database if you ever want to leave.' : 'The bot still uses the file. Check tests the connection, Dry run shows what a move would copy, Test import copies and compares while the bot stays on the file, and Switch does the real move.',
+    fields: [['Using now', pg ? 'PostgreSQL, the managed database on Discloud' : 'The file database (data/pow-bot.db)'], ['PostgreSQL address (DATABASE_URL)', s.configured ? 'Set' : 'Not set'],
+      ...(s.rows != null ? [['Stored', `${s.rows.toLocaleString('en-GB')} rows${s.size ? `, ${s.size}` : ''}, plus every server's settings`]] : []), ...(grew ? [['Growth', grew]] : []), ...(s.busy ? [['Running now', s.busy]] : [])], inline: true });
   if (s.last) embed.addFields({ name: `Last: ${s.last.action} ${s.last.ok ? '(ok)' : '(did not complete)'} ${ts(s.last.at)}`, value: s.last.lines.join('\n').slice(0, 1000) || '—', inline: false });
   const busy = !!s.busy;
   return { embeds: [embed], components: [
     row(btn('owner:db_check', 'Check connection', ButtonStyle.Secondary, busy || !s.configured), btn('owner:db_dry', 'Dry run', ButtonStyle.Secondary, busy || pg || !s.configured), btn('owner:db_test', 'Test import', ButtonStyle.Secondary, busy || pg || !s.configured)),
     row(btn('owner:db_switch', 'Switch to PostgreSQL…', ButtonStyle.Primary, busy || pg || !s.configured), btn('owner:db_back', 'Switch back to the file…', ButtonStyle.Danger, busy || !pg), btn('owner:db_export', 'Export a copy'), btn('owner:db_refresh', 'Refresh'), btn('owner:home', 'Back')),
-    row(btn('owner:db_restore', 'Restore from a backup…', ButtonStyle.Danger, busy || restore.isBusy()), btn('owner:db_tidy', `Tidy up old copies${tidy.leftovers().length ? ` (${tidy.leftovers().length})` : ''}`)),
+    row(btn('owner:db_restore', 'Restore from a backup…', ButtonStyle.Danger, busy || restore.isBusy()), btn('owner:db_tidy', `Tidy up old copies${tidy.leftovers().length ? ` (${tidy.leftovers().length})` : ''}`), ui.helpButton('database')),
   ] };
 }
 

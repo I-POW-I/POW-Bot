@@ -8,7 +8,7 @@
  * Giveaways have no page: /giveaway does everything. customIds: setup:<page>[:<action>[:<arg>]]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const kit = require('./setupKit');
 const sg = require('./suggestions');
 const cr = require('./customReplies');
@@ -20,29 +20,33 @@ const timezone = require('./timezone');
 const { setGuildConfig, getGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 
-const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond } = kit;
+const { chan, onOff, noteBad, noteGood, backButton, channelSelect, respond, screen, bar } = kit;
 const PAGES = ['community', 'suggest', 'replies', 'autopost', 'statchan', 'events'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const input = (id, label, style, value, max, placeholder, required = true) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
-const embedOf = (title, desc) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Community & voice' }).setTitle(title).setDescription(desc.filter(v => v != null).join('\n'));
-const back = row(backButton('home', 'Back to setup'));
+const embedOf = (title, desc, section = 'Community & voice', state = null) => screen({ section, title, state, intro: desc.filter(v => v != null).join('\n') });
 
 async function viewCommunity(guild, user, note) {
   const s = sg.settings(guild.id), r = cr.settings(guild.id), posts = await ap.all(guild.id), replies = await cr.all(guild.id), running = await gw.list(guild.id), stats = sc.list(guild.id), ev = se.settings(guild.id);
   const fresh = !(s.on && s.channelId) && !r.on && !posts.length && !stats.length && !ev.channelId;
-  const embed = embedOf('Community tools', [note, fresh ? '**New here?** Suggestions is the quickest to start: pick a channel and members can post ideas and vote. Custom replies, scheduled posts, stat channels and events can wait until you want them.' : null, 'Pick a tool to set it up.', '',
-    `🎁 **Giveaways:** ${running.length} running · run \`/giveaway\` (no setup needed)`,
-    `💡 **Suggestions:** ${s.on && s.channelId ? `on in ${chan(s.channelId)}` : 'off'}`,
-    `💬 **Custom replies:** ${r.on ? `on · ${replies.length} saved` : 'off'}`,
-    `📣 **Scheduled posts:** ${posts.length} saved${posts.some(p => p.paused) ? ` (${posts.filter(p => p.paused).length} paused)` : ''}`,
-    `📊 **Stat channels:** ${stats.length} of ${require('./limits').of(guild.id, 'statChannels')}`,
-    `📅 **Events:** reminders ${ev.channelId ? `go to ${chan(ev.channelId)}` : 'have no channel yet'} · run \`/event\``]);
+  const embed = screen({
+    section: 'Community tools', title: 'Community tools', state: null, note: fresh ? 'New here? Suggestions is the quickest to start: pick a channel and members can post ideas and vote. The rest can wait until you want them.' : note,
+    intro: 'Pick a tool to set up.',
+    fields: [
+      ['Giveaways', `${running.length} running · run /giveaway (no setup needed)`],
+      ['Suggestions', s.on && s.channelId ? `On in ${chan(s.channelId)}` : 'Off'],
+      ['Custom replies', r.on ? `On · ${replies.length} saved` : 'Off'],
+      ['Scheduled posts', `${posts.length} saved${posts.some(p => p.paused) ? ` (${posts.filter(p => p.paused).length} paused)` : ''}`],
+      ['Stat channels', `${stats.length} of ${require('./limits').of(guild.id, 'statChannels')}`],
+      ['Events', `Reminders ${ev.channelId ? `go to ${chan(ev.channelId)}` : 'have no channel yet'} · run /event`],
+    ],
+  });
   return { embeds: [embed], components: [row(new StringSelectMenuBuilder().setCustomId('setup:community:go').setPlaceholder('Set up a tool').addOptions(
     { label: 'Suggestions', value: 'suggest', emoji: '💡', description: 'A channel where members post ideas and vote' }, { label: 'Custom replies', value: 'replies', emoji: '💬', description: 'Your own commands and keyword replies' },
     { label: 'Scheduled posts', value: 'autopost', emoji: '📣', description: 'Announcements once, daily, weekly or monthly' }, { label: 'Stat channels', value: 'statchan', emoji: '📊', description: 'Channels that show member counts and more' },
-    { label: 'Events', value: 'events', emoji: '📅', description: 'Where event reminders are posted' })), row(backButton('home', 'Back to setup'))] };
+    { label: 'Events', value: 'events', emoji: '📅', description: 'Where event reminders are posted' })), bar({ help: 'community', back: ['home', 'Back to setup'] })] };
 }
 
 const optChannelSelect = (id, placeholder, current) => {
@@ -74,11 +78,13 @@ async function viewSuggest(guild, user, note, sub = null) {
     `**Staff look first:** ${s.review ? 'on' : s.reviewChannelId ? 'off (a channel is chosen)' : 'off (pick a channel to use it)'}`, `**Review channel:** ${chan(s.reviewChannelId)}`, `**Decisions are also posted in:** ${chan(s.decisionChannelId)}`, `**Role pinged on a new suggestion:** ${roleOf(s.pingRoleId)}`])],
   components: [optChannelSelect('setup:suggest:rvch', 'Staff review channel (keep it private to staff)', s.reviewChannelId), optChannelSelect('setup:suggest:dch', 'Also post decisions in this channel', s.decisionChannelId), optRoleSelect('setup:suggest:prl', 'Role to ping on a new suggestion', s.pingRoleId),
     row(button('setup:suggest:rvon', s.review ? 'Staff look first: on' : 'Staff look first: off', s.review ? ButtonStyle.Success : ButtonStyle.Secondary, !s.reviewChannelId), backToSuggest)] };
-  return { embeds: [embedOf('Suggestions', [note, 'Members post ideas with `/suggest new` (a form with a title and details). Everyone votes with the buttons, and staff decide with the **Manage** button on each post (or `/suggestion`). `/suggest top` and `/suggest mine` let members browse.', '',
-    `**Channel:** ${chan(s.channelId)} · ${onOff(s.on)}`, `**Votes:** ${s.votes === 'both' ? 'up and down' : 'upvote only'}`, `**Discussion thread on each one:** ${onOff(s.threads)}`, `**Tell the author when staff decide:** ${onOff(s.dm)}`,
-    `**Staff look first:** ${onOff(s.review)} · **Decisions channel:** ${chan(s.decisionChannelId)}`])],
-  components: [channelSelect('setup:suggest:chn', 'Which channel for suggestions?', s.channelId), row(button('setup:suggest:tg', s.on ? 'Suggestions on' : 'Suggestions off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary, !s.channelId), button('setup:suggest:th', `Threads: ${onOff(s.threads)}`), button('setup:suggest:dm', `Tell author: ${onOff(s.dm)}`), button('setup:suggest:vt', s.votes === 'both' ? 'Votes: up and down' : 'Votes: up only')),
-    row(button('setup:suggest:pg:rules', 'Rules and limits…'), button('setup:suggest:pg:look', 'Look…'), button('setup:suggest:pg:staff', 'Staff and channels…')), back] };
+  return { embeds: [screen({ section: 'Suggestions', title: 'Suggestions', state: !s.on ? 'off' : (s.channelId ? 'on' : 'setup'), note,
+    intro: 'Members post ideas with /suggest new and everyone votes with the buttons. Staff decide with the Manage button on each post (or /suggestion).',
+    fields: [['Channel', chan(s.channelId)], ['Votes', s.votes === 'both' ? 'Up and down' : 'Upvote only'], ['Discussion thread on each one', onOff(s.threads)], ['Tell the author when staff decide', onOff(s.dm)], ['Staff look first', onOff(s.review)], ['Decisions channel', chan(s.decisionChannelId)]] })],
+  components: [channelSelect('setup:suggest:chn', 'Which channel for suggestions?', s.channelId),
+    row(button('setup:suggest:th', `Threads: ${onOff(s.threads)}`), button('setup:suggest:dm', `Tell author: ${onOff(s.dm)}`), button('setup:suggest:vt', s.votes === 'both' ? 'Votes: up and down' : 'Votes: up only')),
+    row(button('setup:suggest:pg:rules', 'Rules and limits…'), button('setup:suggest:pg:look', 'Look…'), button('setup:suggest:pg:staff', 'Staff and channels…')),
+    bar({ toggle: { id: 'setup:suggest:tg', on: s.on }, help: 'suggest', back: ['home', 'Back to setup'] })] };
 }
 
 async function viewReplies(guild, user, note, selected = null) {
@@ -89,9 +95,10 @@ async function viewReplies(guild, user, note, selected = null) {
     comps.push(row(new RoleSelectMenuBuilder().setCustomId(`setup:replies:rl:${sel.id}`).setPlaceholder('Only these roles may use it (none = everyone)').setMinValues(0).setMaxValues(10)));
     comps.push(row(new ChannelSelectMenuBuilder().setCustomId(`setup:replies:ch:${sel.id}`).setPlaceholder('Only in these channels (none = everywhere)').setMinValues(0).setMaxValues(10).addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)));
   }
-  comps.push(row(button('setup:replies:tg', s.on ? 'Replies on' : 'Replies off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:replies:add', 'Add one', ButtonStyle.Primary, rows.length >= cr.MAX), button('setup:replies:pfx', `Prefix: ${s.prefix}`), button(`setup:replies:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('home', 'Back')));
+  comps.push(row(button('setup:replies:add', 'Add one', ButtonStyle.Primary, rows.length >= cr.MAX), button('setup:replies:pfx', `Prefix: ${s.prefix}`), button(`setup:replies:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel)));
+  comps.push(bar({ toggle: { id: 'setup:replies:tg', on: s.on }, help: 'replies', back: ['community', 'Back to community'] }));
   const lines = rows.slice(0, 15).map(r => `${r.kind === 'command' ? `\`${s.prefix}${r.trigger}\`` : `*${r.trigger}*`} · ${Number(r.uses)} uses${r.role_ids || r.channel_ids ? ' · limited' : ''}`);
-  return { embeds: [embedOf('Custom replies', [note, !rows.length ? '**Quick start:** press **Add one**. You can start from a ready-made reply (a rules command, an invite command, a greeting) and change anything. Nothing is answered until you turn replies on with the first button.' : null, `**Commands** are used with \`${s.prefix}name\` or \`/reply name\`. **Keywords** answer when someone writes the word or phrase. Placeholders: \`{user}\` \`{mention}\` \`{server}\` \`{channel}\` \`{members}\`.`, '', `**Replies:** ${onOff(s.on)} · ${rows.length} of ${cr.MAX}`, ...(lines.length ? ['', ...lines] : [])])], components: comps };
+  return { embeds: [embedOf('Custom replies', [note, !rows.length ? '**Quick start:** press **Add one**. You can start from a ready-made reply (a rules command, an invite command, a greeting) and change anything. Nothing is answered until you turn replies on with the On button.' : null, `**Commands** are used with \`${s.prefix}name\` or \`/reply name\`. **Keywords** answer when someone writes the word or phrase. Placeholders: \`{user}\` \`{mention}\` \`{server}\` \`{channel}\` \`{members}\`.`, '', `**Replies:** ${onOff(s.on)} · ${rows.length} of ${cr.MAX}`, ...(lines.length ? ['', ...lines] : [])], 'Community & voice', s.on ? 'on' : 'off')], components: comps };
 }
 /** Ready-made replies to start from. The admin changes anything, or starts from a blank one. */
 const REPLY_TEMPLATES = {
@@ -111,7 +118,7 @@ async function viewAutopost(guild, user, note, selected = null) {
   if (rows.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('setup:autopost:sel').setPlaceholder('Pick one to preview, post or remove').addOptions(rows.slice(0, 25).map(r => ({ label: `${r.name}${r.paused ? ' (paused)' : ''}`.slice(0, 100), value: String(r.id), description: `${ap.KINDS[r.kind]}, next ${r.next_at ? new Date(Number(r.next_at)).toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'never'}`.slice(0, 100), default: sel?.id === r.id })))));
   const id = sel?.id || 0;
   comps.push(row(button('setup:autopost:add', 'New post', ButtonStyle.Primary, !c.autopostChannelId || rows.length >= require('./limits').of(guild.id, 'scheduledPosts')), button(`setup:autopost:pv:${id}`, 'Preview', ButtonStyle.Secondary, !sel), button(`setup:autopost:now:${id}`, 'Post now', ButtonStyle.Success, !sel), button(`setup:autopost:pz:${id}`, sel?.paused ? 'Resume' : 'Pause', ButtonStyle.Secondary, !sel), button(`setup:autopost:del:${id}`, 'Remove', ButtonStyle.Danger, !sel)));
-  comps.push(back);
+  comps.push(bar({ help: 'autopost', back: ['community', 'Back to community'] }));
   return { embeds: [embedOf('Scheduled posts', [note, 'Posts that go out by themselves. Times are in the server\'s time zone (' + zone + ', change it in /setup > Display).', `Placeholders: \`{server}\` \`{members}\`. Up to ${require('./limits').of(guild.id, 'scheduledPosts')} posts.`, '', `**New posts go to:** ${chan(c.autopostChannelId)}`, ...rows.slice(0, 10).map(r => `**${r.name}** · ${ap.KINDS[r.kind]}${r.paused ? ' · paused' : r.next_at ? ` · next ${when(Number(r.next_at))}` : ''} · ${chan(r.channel_id)}`)])], components: comps };
 }
 /** Ready-made posts to start from. The admin changes anything, or starts from a blank one. */
@@ -147,16 +154,23 @@ function viewStatchan(guild, user, note, selected = null) {
   const comps = [row(new StringSelectMenuBuilder().setCustomId('setup:statchan:add').setPlaceholder(rows.length >= require('./limits').of(guild.id, 'statChannels') ? 'The limit is reached' : 'Add a stat channel').setDisabled(rows.length >= sc.MAX).addOptions(Object.entries(sc.STATS).map(([value, s]) => ({ label: s.label, value, description: `Makes a locked voice channel: "${s.template}"${value === 'online' ? ' (needs the Presence intent)' : ''}` }))))];
   if (rows.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('setup:statchan:sel').setPlaceholder('Pick one to reword or remove').addOptions(rows.map(r => ({ label: `${sc.STATS[r.stat].label}: ${guild.channels.cache.get(r.id)?.name || 'missing'}`.slice(0, 100), value: r.id, default: r.id === selected })))));
   if (sel) comps.push(row(new StringSelectMenuBuilder().setCustomId(`setup:statchan:sty:${sel.id}`).setPlaceholder('Pick a ready-made look…').addOptions(Object.entries(sc.STYLES).map(([value, st]) => ({ label: st.label, value, description: st.make(sc.STATS[sel.stat]).replace('{count}', '1,204'), default: !sel.template && (sel.style || 'plain') === value })))));
-  comps.push(row(button(`setup:statchan:txt:${sel?.id || 0}`, 'Write my own wording', ButtonStyle.Secondary, !sel), button(`setup:statchan:rst:${sel?.id || 0}`, 'Back to the look', ButtonStyle.Secondary, !sel?.template), button(`setup:statchan:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('home', 'Back')));
+  comps.push(row(button(`setup:statchan:txt:${sel?.id || 0}`, 'Write my own wording', ButtonStyle.Secondary, !sel), button(`setup:statchan:rst:${sel?.id || 0}`, 'Back to the look', ButtonStyle.Secondary, !sel?.template), button(`setup:statchan:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel)));
+  comps.push(bar({ help: 'statchan', back: ['community', 'Back to community'] }));
   return { embeds: [embedOf('Stat channels', [note, 'Voice channels whose name shows a number. Nobody can join them. The name updates about every 10 minutes (a Discord limit).', 'Wording uses `{count}` for the number, like `Members: {count}`.', '', ...(rows.length ? rows.map(r => { const now = sc.nameFor(r, guild), cur = guild.channels.cache.get(r.id)?.name; return `${sc.STATS[r.stat].label}: <#${r.id}> → ${now}${cur && cur !== now ? ' _(not renamed yet)_' : ''}`; }) : ['None yet.'])])], components: comps };
 }
 
 function viewEvents(guild, user, note) {
   const ev = se.settings(guild.id), n = Object.keys(se.plans(guild.id)).length;
   return { embeds: [embedOf('Events', [note, 'Plan events with `/event` (voice, stage or somewhere else). Each event can get an RSVP post with **Going**, **Maybe** and **Can\'t go** buttons, a people limit with a waiting list, role pings and a role for those who are going. The bot reminds people before the start and makes the next one when it repeats.', '', `**RSVP posts and reminders go to:** ${chan(ev.channelId)} (if none is chosen, the channel where \`/event\` is used)`, `**RSVP post on new events:** ${onOff(ev.rsvp)} (can be changed for each event in \`/event\`)`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
-    components: [channelSelect('setup:events:chn', 'Channel for event posts and reminders', ev.channelId), row(button('setup:events:clr', 'No events channel', ButtonStyle.Secondary, !ev.channelId), button('setup:events:rsvp', `RSVP post on new events: ${onOff(ev.rsvp)}`, ev.rsvp ? ButtonStyle.Success : ButtonStyle.Secondary)), back] };
+    components: [channelSelect('setup:events:chn', 'Channel for event posts and reminders', ev.channelId), row(button('setup:events:clr', 'No events channel', ButtonStyle.Secondary, !ev.channelId), button('setup:events:rsvp', `RSVP post on new events: ${onOff(ev.rsvp)}`, ev.rsvp ? ButtonStyle.Success : ButtonStyle.Secondary)), bar({ help: 'events', back: ['community', 'Back to community'] })] };
 }
 
+kit.helpFor('community', 'Pick a tool from the menu. Giveaways need no setup: use /giveaway.\n\nEach tool has its own page with its own On/Off, a Help button and a Back button.');
+kit.helpFor('suggest', 'Members post ideas with /suggest new and vote with the buttons. Pick a channel first; the On/Off button then switches suggestions.\n\nRules and limits, Look and Staff and channels hold the extra options. Staff decide with the Manage button on each post or with /suggestion.');
+kit.helpFor('replies', 'Commands are used with the prefix or /reply. Keywords answer when someone writes the word or phrase. Placeholders: {user} {mention} {server} {channel} {members}.\n\nNothing is answered until the On button is on. Pick a reply from the menu to limit it to roles or channels, or to remove it.');
+kit.helpFor('autopost', 'Posts that go out by themselves, once or daily, weekly and monthly. Pick the channel first, then press New post. Times use the server time zone (change it in Display).\n\nPick one from the menu to preview it, post it now, pause it or remove it.');
+kit.helpFor('statchan', 'Locked voice channels whose name shows a number, like Members: 1,204. The name updates about every 10 minutes (a Discord limit).\n\nPick one from the menu to change its look, write your own wording with {count}, or remove it.');
+kit.helpFor('events', 'Plan events with /event. This page picks where RSVP posts and reminders go, and whether new events get an RSVP post by default. Each event can still change that in /event.');
 const VIEWS = { community: viewCommunity, suggest: viewSuggest, replies: viewReplies, autopost: viewAutopost, statchan: viewStatchan, events: viewEvents };
 
 async function handle(interaction, { guild, by, page, action, arg }) {
@@ -197,7 +211,7 @@ async function handle(interaction, { guild, by, page, action, arg }) {
     }
     await interaction.deferUpdate();
     if (action === 'chn') { const ch = interaction.channels.first(), missing = kit.missingIn(ch, guild, kit.POST_PERMS); if (missing.length) return view(noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)); patch({ suggestChannelId: ch.id, suggestOn: true }); }
-    else if (action === 'tg') patch({ suggestOn: !s.on }); else if (action === 'th') patch({ suggestThreads: !s.threads }); else if (action === 'dm') patch({ suggestDm: !s.dm });
+    else if (action === 'tg') { if (!s.on && !s.channelId) return view(noteBad('Pick a channel first, then turn suggestions on.')); patch({ suggestOn: !s.on }); } else if (action === 'th') patch({ suggestThreads: !s.threads }); else if (action === 'dm') patch({ suggestDm: !s.dm });
     else if (action === 'vt') patch({ suggestVotes: s.votes === 'both' ? 'up' : 'both' });
     else if (action === 'anon') patch({ suggestAnon: !s.anon }); else if (action === 'cnt') patch({ suggestCounts: !s.counts }); else if (action === 'hide') patch({ suggestHide: !s.hide });
     else if (action === 'rl') patch({ suggestRoleId: interaction.roles.first()?.id || null }); else if (action === 'vrl') patch({ suggestVoteRoleId: interaction.roles.first()?.id || null }); else if (action === 'prl') patch({ suggestPingRoleId: interaction.roles.first()?.id || null });

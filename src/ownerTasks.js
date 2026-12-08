@@ -4,6 +4,7 @@
  */
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const tasks = require('./tasks');
+const ui = require('./ownerUi');
 
 const BLUE = 0x5865F2, GREEN = 0x57F287, AMBER = 0xFAA61A;
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -17,17 +18,18 @@ function line(t) {
   return `${t.enabled ? '▶️' : '⏸️'} **${tasks.labelOf(t)}**: ${tasks.describe(t)}\n-# Next: ${next ? ts(next) : (t.enabled ? 'none' : 'paused')} · Last: ${last}`;
 }
 
+ui.helpFor('tasks', 'Jobs the bot does by itself at a time you pick, in UK time: backups, checks, restarts and scheduled announcements. Pick a kind to add one, then how often and the time.\n\nOpen a task to run it now, pause it or delete it. If the bot was off at the time, a task still runs when it comes back within six hours; later than that it is skipped.');
 function viewList(note) {
   const list = tasks.all();
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Scheduled tasks').setDescription([note,
-    'Jobs the bot does by itself. Times are UK time. If the bot was off at the time, a task still runs when it comes back (within six hours); later than that it is skipped.', '',
-    list.length ? list.map(line).join('\n\n') : 'No tasks yet. Pick one below to add it.'].filter(Boolean).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Scheduled tasks', title: 'Scheduled tasks', note,
+    intro: ['Jobs the bot does by itself. Times are UK time. If the bot was off at the time, a task still runs when it comes back (within six hours); later than that it is skipped.', '',
+      list.length ? list.map(line).join('\n\n') : 'No tasks yet. Pick one below to add it.'].join('\n').slice(0, 3900) });
   const add = new StringSelectMenuBuilder().setCustomId('owner:tk_type').setPlaceholder('Add a task…')
     .addOptions(Object.entries(tasks.TYPES).filter(([, v]) => !v.hidden).map(([k, v]) => ({ label: v.label, value: k, description: v.desc.slice(0, 100) })));
   const rows = [row(add)];
   if (list.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('owner:tk_pick').setPlaceholder('Open a task…')
     .addOptions(list.slice(0, 25).map(t => ({ label: tasks.labelOf(t).slice(0, 100), value: t.id, description: tasks.describe(t).slice(0, 100) })))));
-  rows.push(row(btn('owner:to:grp_control', 'Back')));
+  rows.push(row(ui.helpButton('tasks'), btn('owner:to:grp_control', 'Back')));
   return { embeds: [embed], components: rows };
 }
 

@@ -3,14 +3,14 @@
  * customIds: setup:antinuke[:<action>]  ·  setup:digest[:<action>]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const kit = require('./setupKit');
 const nuke = require('./antinuke');
 const snapshots = require('./snapshots');
 const health = require('./health');
 const { audit } = require('./diagnostics');
 
-const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond } = kit;
+const { chan, onOff, noteBad, noteGood, channelSelect, respond, screen, bar } = kit;
 const PAGES = ['antinuke', 'digest'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -22,37 +22,43 @@ async function viewNuke(guild, user, note) {
   const s = nuke.settings(guild.id), snaps = await snapshots.list(guild.id), locked = nuke.isLocked(guild.id);
   const limits = Object.entries(nuke.BUCKETS).filter(([, b]) => b.level === 'basic' || s.level === 'full').map(([k, b]) => `${b.label}: **${s.limits[k]}** a minute`).join('\n');
   const hasAdmin = !!guild.members.me?.permissions.has('Administrator'), fullInvite = hasAdmin ? [] : require('./invites').buttons(guild.id, ['full']);
-  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Anti-nuke' }).setTitle('Anti-nuke and snapshots').setDescription([note,
-    'Stops one person with powerful permissions from deleting or banning their way through the server. Going over a limit triggers the response below. The server owner and trusted people are never touched.', '',
-    `**Anti-nuke:** ${onOff(s.enabled)} · **Level:** ${s.level === 'full' ? 'Full (also counts creations, webhooks, bot adds, role changes)' : 'Basic (deleted channels and roles, bans, kicks)'}`,
-    `**Response:** ${nuke.RESPONSES[s.response].label} · **Put back what was deleted:** ${onOff(s.restore)}`,
-    `**Trusted people:** ${s.trusted.length ? s.trusted.map(id => `<@${id}>`).join(' ') : 'none'}`, '', limits, '',
-    `**Snapshots:** ${s.snapshots ? `saved every ${s.snapshotHours} hours` : 'not saved on a schedule'} · ${snaps.length} kept${snaps[0] ? `, newest ${when(snaps[0].at)}` : ''}`,
-    `**At the first sign of an attack:** ${s.snapFirst ? 'a snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'off, nothing extra is saved'}`,
-    `**Lockdown:** ${locked ? '🔒 ON. Press the button to end it.' : 'off'}`,
-    hasAdmin ? '-# I have Administrator here, so lockdown and putting things back always work. To go back, turn Administrator off on my role.'
-      : '-# Want the strongest protection? The **Full protection invite** button gives me Administrator, so lockdown and putting things back always work. To go back, turn Administrator off on my role.',
-    s.enabled && !guild.members.me.permissions.has('ManageRoles') ? '\n⚠️ I need Manage Roles, Kick Members and Ban Members to respond.' : null].filter(v => v != null).join('\n'));
+  const missingRoles = s.enabled && !guild.members.me.permissions.has('ManageRoles');
+  const embed = screen({
+    section: 'Anti-nuke', title: 'Anti-nuke and snapshots', state: s.enabled ? (missingRoles ? 'setup' : 'on') : 'off',
+    note: missingRoles ? noteBad('I need Manage Roles, Kick Members and Ban Members to respond.') : note,
+    intro: 'Stops one person with powerful permissions from deleting or banning their way through the server. The server owner and trusted people are never touched.',
+    fields: [
+      ['Level', s.level === 'full' ? 'Full (also counts creations, webhooks, bot adds, role changes)' : 'Basic (deleted channels and roles, bans, kicks)'],
+      ['Response', `${nuke.RESPONSES[s.response].label}\nPut back what was deleted: ${onOff(s.restore)}`],
+      ['Trusted people', s.trusted.length ? s.trusted.map(id => `<@${id}>`).join(' ') : 'None'],
+      ['Limits', limits || 'None'],
+      ['Snapshots', `${s.snapshots ? `Saved every ${s.snapshotHours} hours` : 'Not saved on a schedule'} · ${snaps.length} kept${snaps[0] ? `, newest ${when(snaps[0].at)}` : ''}`],
+      ['At the first sign of an attack', s.snapFirst ? 'A snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'Off, nothing extra is saved'],
+      ['Lockdown', locked ? 'On. Press the button to end it.' : 'Off'],
+    ],
+    footer: hasAdmin ? 'I have Administrator here, so lockdown and putting things back always work.' : 'The Full protection invite gives me Administrator, so lockdown and putting things back always work.',
+  });
   return { embeds: [embed], components: [
     row(new StringSelectMenuBuilder().setCustomId('setup:antinuke:resp').setPlaceholder('What happens when a limit is passed?').addOptions(Object.entries(nuke.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value })))),
     row(new UserSelectMenuBuilder().setCustomId('setup:antinuke:trust').setPlaceholder('Trusted people (never acted on)').setMinValues(0).setMaxValues(10).setDefaultUsers(s.trusted.slice(0, 10))),
-    row(button('setup:antinuke:tg', s.enabled ? 'Anti-nuke on' : 'Anti-nuke off', s.enabled ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:antinuke:lvl', s.level === 'full' ? 'Level: Full' : 'Level: Basic'), button('setup:antinuke:rst', `Put back deleted: ${onOff(s.restore)}`), button('setup:antinuke:lim', 'Edit limits'), button('setup:antinuke:first', `Snapshot at first sign: ${onOff(s.snapFirst)}`)),
-    row(button('setup:antinuke:snap', s.snapshots ? 'Scheduled snapshots on' : 'Scheduled snapshots off', s.snapshots ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:antinuke:now', 'Take a snapshot now'), button('setup:antinuke:lock', locked ? 'End lockdown' : 'Panic lockdown', locked ? ButtonStyle.Success : ButtonStyle.Danger), button('setup:wording:go:antinuke.alert', 'Alert wording…'), backButton('home', 'Back to setup')),
+    row(button('setup:antinuke:lvl', s.level === 'full' ? 'Level: Full' : 'Level: Basic'), button('setup:antinuke:rst', `Put back deleted: ${onOff(s.restore)}`), button('setup:antinuke:lim', 'Edit limits'), button('setup:antinuke:first', `Snapshot at first sign: ${onOff(s.snapFirst)}`), button('setup:antinuke:snap', s.snapshots ? 'Scheduled snapshots on' : 'Scheduled snapshots off', s.snapshots ? ButtonStyle.Success : ButtonStyle.Secondary)),
+    bar({ toggle: { id: 'setup:antinuke:tg', on: s.enabled }, extra: [button('setup:antinuke:now', 'Take a snapshot now'), button('setup:antinuke:lock', locked ? 'End lockdown' : 'Panic lockdown', locked ? ButtonStyle.Success : ButtonStyle.Danger), button('setup:wording:go:antinuke.alert', 'Alert wording…')], back: ['home', 'Back to setup'] }),
     ...(fullInvite.length ? [row(...fullInvite)] : []),
   ] };
 }
 
 function viewDigest(guild, user, note) {
   const s = health.settings(guild.id), ok = s.channelId && guild.channels.cache.has(s.channelId);
-  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Staff digest' }).setTitle('Weekly staff digest').setDescription([note,
-    'Once a week, the last seven days in numbers: joins and leaves, verifications, moderation actions and the busiest voice hour. Pick a private staff channel.', '',
-    `**Channel:** ${chan(s.channelId)} · ${onOff(s.on)}`, `**Sent:** ${DAYS[s.day]} at ${String(s.hour).padStart(2, '0')}:00 (the server's time zone from /setup > Display)`,
-    !ok ? '\nPick a channel to switch it on.' : null].filter(v => v != null).join('\n'));
+  const embed = screen({
+    section: 'Staff digest', title: 'Weekly staff digest', state: !s.on ? 'off' : (ok ? 'on' : 'setup'), note: [note, !ok ? 'Pick a channel to switch it on.' : null].filter(Boolean).join('\n\n') || null,
+    intro: 'Once a week, the last seven days in numbers: joins and leaves, verifications, moderation actions and the busiest voice hour. Pick a private staff channel.',
+    fields: [['Channel', chan(s.channelId)], ['Sent', `${DAYS[s.day]} at ${String(s.hour).padStart(2, '0')}:00 (the server's time zone from /setup > Display)`]],
+  });
   return { embeds: [embed], components: [
     channelSelect('setup:digest:chn', 'Staff channel for the digest', s.channelId),
     row(new StringSelectMenuBuilder().setCustomId('setup:digest:day').setPlaceholder('Which day?').addOptions(DAYS.map((d, i) => ({ label: d, value: String(i), default: s.day === i })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:digest:hour').setPlaceholder('What hour?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: `${String(h).padStart(2, '0')}:00`, value: String(h), default: s.hour === h })))),
-    row(button('setup:digest:tg', s.on ? 'Digest on' : 'Digest off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary, !ok), button('setup:digest:now', 'Send one now', ButtonStyle.Primary, !ok), button('setup:digest:health', 'Health report'), button('setup:wording:go:digest.post', 'Wording…'), backButton('home', 'Back to setup')),
+    bar({ toggle: { id: 'setup:digest:tg', on: s.on }, extra: [button('setup:digest:now', 'Send one now', ButtonStyle.Primary, !ok), button('setup:digest:health', 'Health report'), button('setup:wording:go:digest.post', 'Wording…')], back: ['home', 'Back to setup'] }),
   ] };
 }
 
@@ -93,7 +99,7 @@ async function handle(interaction, { guild, by, page, action }) {
   if (action === 'chn') { const c = interaction.channels.first(), missing = kit.missingIn(c, guild); if (missing.length) return view(noteBad(`I can't post in ${c}: missing **${missing.join(', ')}**.`)); setGuildConfig(guild.id, { digestChannelId: c.id, digestOn: true }); }
   else if (action === 'day') setGuildConfig(guild.id, { digestDay: Number(interaction.values[0]) });
   else if (action === 'hour') setGuildConfig(guild.id, { digestHour: Number(interaction.values[0]) });
-  else if (action === 'tg') setGuildConfig(guild.id, { digestOn: !s.on });
+  else if (action === 'tg') { if (!s.on && !(s.channelId && guild.channels.cache.has(s.channelId))) return view(noteBad('Pick a channel to switch it on.')); setGuildConfig(guild.id, { digestOn: !s.on }); }
   else return false;
   done(action); return view(noteGood('Saved.'));
 }

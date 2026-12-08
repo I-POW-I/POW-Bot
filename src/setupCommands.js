@@ -6,13 +6,15 @@
  *
  * customIds: setup:commands[:pick | :set:<cmd> | :all | :own:<cmd> | :ownsave:<cmd> | :reset]
  */
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const kit = require('./setupKit');
 const cooldowns = require('./cooldowns');
 const botPermissions = require('./botPermissions');
 const { audit } = require('./diagnostics');
 
-const { BLUE, noteGood, noteBad, backButton, respond } = kit;
+const { noteGood, noteBad, respond, screen, bar } = kit;
+
+kit.helpFor('commands', 'Staff commands (ban, kick, purge and so on) are hidden from everyone without the permission they need. This page lists them so you can see who gets what.\n\nCooldowns make a member wait before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.\n\nReset to default turns every cooldown off.');
 const PAGES = ['commands'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -25,21 +27,23 @@ const presetMenu = (id, placeholder, current) => new StringSelectMenuBuilder().s
 function view(guild, user, picked, note) {
   const mine = cooldowns.all(guild.id), list = cooldowns.eligible(), staff = cooldowns.staffCommands();
   const pick = list.find(c => c.name === picked) || null;
-  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Command rules' }).setTitle('Command rules')
-    .setDescription([note,
-      '**Staff commands** are hidden from members. Only people with the permission shown can see them in the / menu:',
-      staff.map(c => `\`/${c.name}\` ${c.need.map(botPermissions.label).join(', ')}`).join('\n').slice(0, 1400),
-      '', '**Cooldowns** set how long a member waits before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.',
-      list.map(c => `\`/${c.name}\` ${label(mine[c.name])}`).join('\n').slice(0, 1400),
-      '', '-# A role you added as a bot manager can still use a staff command, but Discord only shows it in the / menu if you allow it under Server Settings, Integrations. The Fix guides explain how.'].filter(Boolean).join('\n'));
+  const embed = screen({
+    section: 'Command rules', title: 'Command rules', state: null, note,
+    intro: 'Staff commands are hidden from members, and you can make members wait between uses of a command.',
+    fields: [
+      ['Staff commands (need the permission shown)', staff.map(c => `/${c.name} · ${c.need.map(botPermissions.label).join(', ')}`).join('\n').slice(0, 1000) || 'None'],
+      ['Cooldowns (off unless set)', list.map(c => `/${c.name} · ${label(mine[c.name])}`).join('\n').slice(0, 1000) || 'None'],
+    ],
+    footer: 'A role you added as a bot manager can still use a staff command, but Discord only shows it in the / menu if you allow it under Server Settings, Integrations.',
+  });
   const components = [
     row(new StringSelectMenuBuilder().setCustomId('setup:commands:pick').setPlaceholder('Pick a command to limit…')
       .addOptions(list.slice(0, 25).map(c => ({ label: `/${c.name}`, value: c.name, description: `${label(mine[c.name])} · ${c.description}`.slice(0, 100), default: c.name === picked })))),
   ];
   if (pick) components.push(row(presetMenu(`setup:commands:set:${pick.name}`, `Cooldown for /${pick.name}…`, mine[pick.name])));
   components.push(row(presetMenu('setup:commands:all', 'Set every member command to…', null)));
-  components.push(row(...(pick ? [button(`setup:commands:own:${pick.name}`, 'Own seconds…', ButtonStyle.Primary)] : []), button('setup:commands:reset', 'Turn all cooldowns off', ButtonStyle.Danger, !Object.values(mine).some(Boolean)),
-    button('setup:fixes:go:commands-hidden', 'Guide: a command is missing'), backButton('control', 'Back')));
+  components.push(row(...(pick ? [button(`setup:commands:own:${pick.name}`, 'Own seconds…', ButtonStyle.Primary)] : []), button('setup:fixes:go:commands-hidden', 'Guide: a command is missing')));
+  components.push(bar({ reset: 'setup:commands:reset', help: 'commands', back: ['control', 'Back'] }));
   return { embeds: [embed], components };
 }
 

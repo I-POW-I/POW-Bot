@@ -9,7 +9,7 @@
  */
 
 const {
-  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 
@@ -20,7 +20,7 @@ const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
-const { BLUE, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, POST_PERMS } = kit;
+const { chan, onOff, noteBad, noteGood, channelSelect, respond, missingIn, POST_PERMS, screen, bar } = kit;
 
 const PAGES = ['welcome'];
 const owns = (page) => PAGES.includes(page);
@@ -40,18 +40,23 @@ function summaryOf(guildId, type) {
   return parts.join(' · ');
 }
 
+const stateOf = (c) => ((c.welcomeEnabled !== false || c.leaveEnabled !== false) ? (c.welcomeChannelId ? 'on' : 'setup') : 'off');
+
+kit.helpFor('welcome', 'Pick a channel for welcome posts, then press **Welcome post** or **Leave post** to change how each one looks. Preview shows exactly what will be posted.\n\nThe On/Off button switches both posts. Each post also has its own switch on its page.\n\nReset to default puts the look and wording of both posts back to the defaults. Channels and switches are not touched.');
+
 function viewMain(guild, user, note) {
   const c = getGuildConfig(guild.id);
   const wOn = c.welcomeEnabled !== false, lOn = c.leaveEnabled !== false;
   const extras = [c.welcomeDm ? 'welcome message on' : null, c.welcomeBackText ? 'welcome back text' : null].filter(Boolean);
-
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Welcome & leave').setDescription([note,
-    `**Welcome post** · ${chan(c.welcomeChannelId)} · ${onOff(wOn)}\n${summaryOf(guild.id, 'welcome')}`,
-    `**Leave post** · ${chan(c.leaveChannelId || c.welcomeChannelId)}${c.leaveChannelId ? '' : ' *(same channel as welcome)*'} · ${onOff(lOn)}\n${summaryOf(guild.id, 'leave')}`,
-    `**Extras** · ${extras.length ? extras.join(', ') : 'none'}`,
-    'Pick a channel, then press **Welcome post** or **Leave post** to change how each one looks. Use **Preview** to see exactly what will be posted.',
-  ].filter(Boolean).join('\n\n'));
-
+  const embed = screen({
+    section: 'Welcome & leave', title: 'Welcome & leave', state: stateOf(c), note,
+    intro: 'Greets new members in a channel and says goodbye when they leave.',
+    fields: [
+      ['Welcome post', `${chan(c.welcomeChannelId)} · ${onOff(wOn)}\n${summaryOf(guild.id, 'welcome')}`],
+      ['Leave post', `${chan(c.leaveChannelId || c.welcomeChannelId)}${c.leaveChannelId ? '' : ' (same as welcome)'} · ${onOff(lOn)}\n${summaryOf(guild.id, 'leave')}`],
+      ['Extras', extras.length ? extras.join(', ') : 'None'],
+    ],
+  });
   return {
     embeds: [embed],
     components: [
@@ -60,10 +65,7 @@ function viewMain(guild, user, note) {
       new ActionRowBuilder().addComponents(
         button('setup:welcome:post:w', 'Welcome post', ButtonStyle.Primary), button('setup:welcome:post:l', 'Leave post', ButtonStyle.Primary),
         button('setup:welcome:extras', 'Extras', ButtonStyle.Primary)),
-      new ActionRowBuilder().addComponents(
-        button('setup:welcome:tw', `Welcome ${wOn ? 'on' : 'off'}`, wOn ? ButtonStyle.Success : ButtonStyle.Secondary),
-        button('setup:welcome:tl', `Leave ${lOn ? 'on' : 'off'}`, lOn ? ButtonStyle.Success : ButtonStyle.Secondary),
-        backButton('home', 'Back to setup')),
+      bar({ toggle: { id: 'setup:welcome:tg', on: wOn || lOn }, preview: 'setup:welcome:pv', reset: 'setup:welcome:rsa', help: 'welcome', back: ['home', 'Back to setup'] }),
     ],
   };
 }
@@ -71,6 +73,7 @@ function viewMain(guild, user, note) {
 function viewPost(guild, type, note) {
   const o = cards.options(guild.id, type), L = letter(type);
   const hasEmbed = o.format === 'embed' || o.format === 'both';
+  const postOn = getGuildConfig(guild.id)[type === 'welcome' ? 'welcomeEnabled' : 'leaveEnabled'] !== false;
   const lines = [note,
     `**Format:** ${cards.FORMATS[o.format].label}`,
     o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
@@ -86,7 +89,7 @@ function viewPost(guild, type, note) {
     .setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
 
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle(`${NAME[type]} post`).setDescription(lines.filter(v => v != null).join('\n'))],
+    embeds: [screen({ section: 'Welcome & leave', title: `${NAME[type]} post`, state: postOn ? 'on' : 'off', intro: lines.filter(v => v != null).join('\n') })],
     components: [
       new ActionRowBuilder().addComponents(formatMenu),
       new ActionRowBuilder().addComponents(styleMenu),
@@ -94,8 +97,7 @@ function viewPost(guild, type, note) {
         button(`setup:welcome:ct:${L}`, 'Edit message & image'), button(`setup:welcome:et:${L}`, 'Edit embed', ButtonStyle.Secondary, !hasEmbed),
         button(`setup:welcome:shp:${L}`, `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card),
         button(`setup:welcome:ava:${L}`, `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, !(o.format === 'embed'))),
-      new ActionRowBuilder().addComponents(
-        button(`setup:welcome:pv:${L}`, 'Preview', ButtonStyle.Success), button(`setup:welcome:rs:${L}`, 'Reset to defaults', ButtonStyle.Danger), backButton('welcome', 'Back')),
+      bar({ toggle: { id: `setup:welcome:pt:${L}`, on: postOn }, preview: `setup:welcome:pv:${L}`, reset: `setup:welcome:rs:${L}`, back: ['welcome', 'Back'] }),
     ],
   };
 }
@@ -125,18 +127,19 @@ function embedModal(guild, type) {
 
 function viewExtras(guild, note) {
   const c = getGuildConfig(guild.id);
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Welcome extras').setDescription([note,
-    `**Welcome message to the member:** ${c.welcomeDm ? 'on' : 'off'}${c.welcomeDm ? `\n${short(c.welcomeDmText || cards.DM_DEFAULT, 90)}` : ''}\nA private message sent to each new member. Bots are skipped, and members with closed DMs simply don't get it.`,
-    `**Welcome back text:** ${c.welcomeBackText ? short(c.welcomeBackText, 90) : '*same as a new member*'}\nShown in the welcome post when someone who left before comes back (remembered for 90 days).`,
-  ].filter(Boolean).join('\n\n'));
-
+  const embed = screen({
+    section: 'Welcome & leave', title: 'Welcome extras', state: c.welcomeDm ? 'on' : 'off', note,
+    intro: 'A private message to each new member, and the text shown when someone comes back. Bots are skipped, and members with closed direct messages simply do not get it.',
+    fields: [
+      ['Welcome message', c.welcomeDm ? `On\n${short(c.welcomeDmText || cards.DM_DEFAULT, 90)}` : 'Off'],
+      ['Welcome back text', c.welcomeBackText ? short(c.welcomeBackText, 90) : 'Same as a new member'],
+    ],
+  });
   return {
     embeds: [embed],
     components: [
-      new ActionRowBuilder().addComponents(
-        button('setup:welcome:dm', `Welcome message: ${onOff(c.welcomeDm)}`, c.welcomeDm ? ButtonStyle.Success : ButtonStyle.Secondary),
-        button('setup:welcome:dmt', 'Edit welcome message'), button('setup:welcome:bk', 'Edit welcome back text'),
-        button('setup:autorole', 'Auto roles…'), backButton('welcome', 'Back')),
+      new ActionRowBuilder().addComponents(button('setup:welcome:dmt', 'Edit welcome message'), button('setup:welcome:bk', 'Edit welcome back text'), button('setup:autorole', 'Auto roles…')),
+      bar({ toggle: { id: 'setup:welcome:dm', on: !!c.welcomeDm }, back: ['welcome', 'Back'] }),
     ],
   };
 }
@@ -185,13 +188,26 @@ async function handle(interaction, { guild, by, action, arg }) {
     done(action === 'wch' ? 'welcome channel set' : 'leave channel set', `#${channel.name}`);
     return main(noteGood(`${action === 'wch' ? 'Welcome' : 'Leave'} posts go to ${channel}.`));
   }
-  if (action === 'tw' || action === 'tl') {
+  if (action === 'tg') {
     await interaction.deferUpdate();
-    const key = action === 'tw' ? 'welcomeEnabled' : 'leaveEnabled';
-    const now = getGuildConfig(guild.id)[key] !== false;
+    const c = getGuildConfig(guild.id), now = c.welcomeEnabled !== false || c.leaveEnabled !== false;
+    patch({ welcomeEnabled: !now, leaveEnabled: !now });
+    done(`welcome and leave ${!now ? 'on' : 'off'}`);
+    return main(noteGood(`Welcome and leave posts are ${!now ? 'on' : 'off'}.`));
+  }
+  if (action === 'pt' && type) {
+    await interaction.deferUpdate();
+    const key = type === 'welcome' ? 'welcomeEnabled' : 'leaveEnabled', now = getGuildConfig(guild.id)[key] !== false;
     patch({ [key]: !now });
-    done(`${action === 'tw' ? 'welcome' : 'leave'} ${!now ? 'on' : 'off'}`);
-    return main();
+    done(`${type} ${!now ? 'on' : 'off'}`);
+    return post();
+  }
+  if (action === 'pv' && !type) return preview(interaction, guild, 'welcome'), true;
+  if (action === 'rsa') {
+    await interaction.deferUpdate();
+    patch(Object.fromEntries(['welcome', 'leave'].flatMap(t => cards.resetKeys(t)).map(key => [key, null])));
+    done('welcome and leave reset to defaults');
+    return main(noteGood('The look and wording of both posts are back to the defaults.'));
   }
 
   // One post

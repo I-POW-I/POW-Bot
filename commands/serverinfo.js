@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 
 const VERIFICATION    = ['None', 'Low', 'Medium', 'High', 'Very High'];
 const BOOST_TIER      = { 0: 'No Tier', 1: 'Tier 1', 2: 'Tier 2', 3: 'Tier 3' };
@@ -14,7 +14,8 @@ const NOTABLE_FEATURES = {
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('serverinfo')
-    .setDescription('Show detailed information about this server'),
+    .setDescription('Show detailed information about this server')
+    .setContexts(InteractionContextType.Guild),
   async execute(interaction) {
     const { guild } = interaction;
     await guild.fetch();

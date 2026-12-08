@@ -54,7 +54,7 @@ const announcementButton = (id, guild) => {
   return c ? new ButtonBuilder().setCustomId(id).setLabel(`Use #${c.name}`.slice(0, 80)).setStyle(ButtonStyle.Secondary) : null;
 };
 
-const STATES = { on: 'On', off: 'Off', setup: 'Needs setup' };
+const STATES = { on: 'On', off: 'Off', setup: 'Needs setup', locked: 'Locked by the bot owner' };
 
 /**
  * The one look every /setup page uses: author line "Setup · Section", a title, a state pill (On, Off or Needs setup),
@@ -70,18 +70,29 @@ function screen({ section, title, state = null, intro = null, fields = [], note 
   return e;
 }
 
+/** The On/Off button for a page that has one switch in the Switchboard, or null. */
+const pageToggle = (guild, page) => require('./setupSwitches').pageToggle(guild, page);
+/** The state of a page's feature in the Switchboard ('on', 'off', 'setup', 'locked'), or null when it has none. */
+const pageState = (guild, page) => require('./setupSwitches').pageState(guild, page);
+
+/** Long explanations for pages, shown by the Help button: page name → text. Filled by each page's file. */
+const HELP = new Map();
+const helpFor = (page, text) => { HELP.set(page, String(text)); };
+const helpEmbed = (page, section) => screen({ section: section || (HELP.get(`${page}:section`) || 'Help'), title: 'How this page works', state: null, intro: HELP.get(page) || 'There is no extra help for this page.' });
+
 /**
- * The bottom bar every /setup page ends with: On/Off, Preview, Reset to default, Back. Leave out what a page does not have.
- *   toggle: { id, on }   preview: id   reset: id   back: [page, label]
+ * The bottom bar every /setup page ends with: On/Off, Preview, Reset to default, Help, Back. Leave out what a page does not have.
+ *   toggle: { id, on }   preview: id   reset: id   help: page name   back: [page, label]
+ * Back is always kept: when there are too many buttons, Help and then the extras give way.
  */
-function bar({ toggle = null, preview = null, reset = null, back = ['home', 'Back'], extra = [] } = {}) {
+function bar({ toggle = null, preview = null, reset = null, help = null, back = ['home', 'Back'], extra = [] } = {}) {
   const b = [];
   if (toggle) b.push(new ButtonBuilder().setCustomId(toggle.id).setLabel(toggle.on ? 'On' : 'Off').setStyle(toggle.on ? ButtonStyle.Success : ButtonStyle.Secondary));
   if (preview) b.push(new ButtonBuilder().setCustomId(preview).setLabel('Preview').setStyle(ButtonStyle.Primary));
   if (reset) b.push(new ButtonBuilder().setCustomId(reset).setLabel('Reset to default').setStyle(ButtonStyle.Secondary));
   b.push(...extra);
-  b.push(backButton(back[0], back[1]));
-  return new ActionRowBuilder().addComponents(...b.slice(0, 5));
+  if (help && HELP.has(help)) b.push(new ButtonBuilder().setCustomId(`setup:${help}:help`).setLabel('Help').setStyle(ButtonStyle.Secondary));
+  return new ActionRowBuilder().addComponents(...b.slice(0, 4), backButton(back[0], back[1]));
 }
 
 /** The section a /setup screen belongs to, for its author line, from the button or menu that opened it. Null for the home screen and anything unknown. */
@@ -115,5 +126,5 @@ async function respond(interaction, view) {
 module.exports = {
   BLUE, GREEN, AMBER, RED, ephemeral,
   chan, role, onOff, noteBad, noteGood, backButton, channelSelect, roleSelect,
-  STATES, screen, bar, POST_PERMS, pretty, missingIn, respond, announcementChannel, announcementButton,
+  STATES, screen, bar, HELP, helpFor, helpEmbed, pageToggle, pageState, POST_PERMS, pretty, missingIn, respond, announcementChannel, announcementButton,
 };

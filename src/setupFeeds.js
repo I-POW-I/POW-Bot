@@ -19,7 +19,9 @@ const sources = require('./feeds/sources');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
-const { BLUE, chan, role, noteBad, noteGood, backButton, channelSelect, roleSelect, missingIn, respond } = kit;
+const { BLUE, chan, role, noteBad, noteGood, backButton, channelSelect, roleSelect, missingIn, respond, screen, bar } = kit;
+
+kit.helpFor('feeds', 'Follow a subreddit, a YouTube channel or any RSS feed and have new posts appear in a channel. Pick what to follow, enter the source, pick the channel and an optional role to ping, then press Add feed.\n\nOnly posts made after you add a feed are sent. Manage feeds lets you pause, edit the keyword filters or remove one. Each server has a limit on how many feeds it can follow.');
 const { KINDS, KIND_KEYS } = sources;
 const FEED_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 
@@ -57,19 +59,18 @@ async function viewFeeds(guild, user, note) {
   const lines = subs.slice(0, 10).map(s => `${s.enabled ? '' : '⏸️ '}**${s.label || s.target}** (${KINDS[s.kind]?.short || s.kind}) → ${chan(s.channel_id)}${s.role_id ? ` · ${role(s.role_id)}` : ''}`);
   const ready = !!(d.kind && d.resolved && d.channelId);
 
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Feeds').setDescription([
-    note,
-    off ? 'Feeds are switched off for this server by the bot owner, so nothing is being posted.' : null,
-    lines.length ? lines.join('\n') + (subs.length > 10 ? `\n…and ${subs.length - 10} more` : '') : 'Nothing is being followed yet.',
-    `${subs.length} of ${cap} feeds used.`,
-    '',
-    '**Follow something new**',
-    `1. What to follow: ${d.kind ? `**${KINDS[d.kind].label}**` : '*not chosen*'}`,
-    `2. ${d.kind ? KINDS[d.kind].hint : 'Pick a type first'}: ${d.resolved ? `**${d.resolved.label}**` : '*not entered*'}`,
-    `3. Channel: ${chan(d.channelId)}`,
-    `4. Role to ping (optional): ${d.roleId ? role(d.roleId) : '*none*'}`,
-    'Only posts made after you add it are sent. Nothing old is posted.',
-  ].filter(v => v !== null && v !== undefined).join('\n'));
+  const embed = screen({
+    section: 'Feeds', title: 'Feeds', state: off ? 'locked' : (subs.length ? 'on' : 'off'),
+    note: [note, off ? 'Feeds are switched off for this server by the bot owner, so nothing is being posted.' : null].filter(Boolean).join('\n\n') || null,
+    intro: 'Posts from Reddit, YouTube and RSS feeds in a channel. Only posts made after you add one are sent. Nothing old is posted.',
+    fields: [
+      ['Following', `${lines.length ? lines.join('\n').slice(0, 850) + (subs.length > 10 ? `\n…and ${subs.length - 10} more` : '') : 'Nothing yet'}\n${subs.length} of ${cap} feeds used`],
+      ['1. What to follow', d.kind ? KINDS[d.kind].label : 'Not chosen'],
+      [`2. ${d.kind ? KINDS[d.kind].hint : 'Source'}`, d.resolved ? d.resolved.label : 'Not entered'],
+      ['3. Channel', chan(d.channelId)],
+      ['4. Role to ping (optional)', d.roleId ? role(d.roleId) : 'None'],
+    ],
+  });
 
   return {
     embeds: [embed],
@@ -78,12 +79,10 @@ async function viewFeeds(guild, user, note) {
         .addOptions(KIND_KEYS.map(k => ({ label: KINDS[k].label, value: k, description: KINDS[k].hint, default: d.kind === k })))),
       channelSelect('setup:feeds:ch', '3. Channel for the posts…', d.channelId, FEED_CHANNELS),
       roleSelect('setup:feeds:role', '4. Role to ping (optional)', d.roleId, true),
-      row(
-        button('setup:feeds:src', d.kind ? `2. Enter ${KINDS[d.kind].short === 'RSS' ? 'feed address' : KINDS[d.kind].short === 'Reddit' ? 'subreddit' : 'channel'}` : '2. Enter source', ButtonStyle.Secondary, !d.kind),
+      row(button('setup:feeds:src', d.kind ? `2. Enter ${KINDS[d.kind].short === 'RSS' ? 'feed address' : KINDS[d.kind].short === 'Reddit' ? 'subreddit' : 'channel'}` : '2. Enter source', ButtonStyle.Secondary, !d.kind),
         button('setup:feeds:add', 'Add feed', ButtonStyle.Primary, !ready),
-        button('setup:feeds:manage', 'Manage feeds', ButtonStyle.Secondary, subs.length === 0),
-        backButton(),
-      ),
+        button('setup:feeds:manage', 'Manage feeds', ButtonStyle.Secondary, subs.length === 0)),
+      bar({ help: 'feeds' }),
     ],
   };
 }

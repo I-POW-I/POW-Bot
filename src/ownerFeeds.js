@@ -43,25 +43,24 @@ async function totals() {
   return Object.fromEntries(rows.map(r => [r.kind, { n: Number(r.n), paused: Number(r.paused || 0), failing: Number(r.failing || 0) }]));
 }
 
+const ui = require('./ownerUi');
+ui.helpFor('feeds', 'How the Reddit, RSS and YouTube feeds are doing. Each source has a switch that turns it off for every server at once; servers keep their settings.\n\nCheck sources reads a real example of each from this machine. Feeds with problems can be opened from the menu when there are any.');
 async function view(client, note) {
   const by = await totals(), st = feeds.stats;
   const lines = sources.KIND_KEYS.map(k => {
     const t = by[k] || { n: 0, paused: 0, failing: 0 }, on = feeds.sourceOn(k);
-    return `${on ? '🟢' : '🔴 **Off**'} **${sources.KINDS[k].label}** · ${t.n} followed${t.paused ? ` · ${t.paused} paused` : ''}${t.failing ? ` · ${t.failing} failing` : ''} · read every ${sources.KINDS[k].everyMin} min`;
+    return [`${on ? 'On' : 'Off'}: ${sources.KINDS[k].label}`, `${t.n} followed${t.paused ? ` · ${t.paused} paused` : ''}${t.failing ? ` · ${t.failing} failing` : ''} · read every ${sources.KINDS[k].everyMin} min`];
   });
   const test = lastTest ? [`**Last check** ${ago(lastTest.at)}`, ...lastTest.results.map(r => `${r.ok ? '✅' : '⚠️'} ${sources.KINDS[r.kind].label}: ${r.ok ? `${r.count} items in ${r.ms} ms` : r.error}`)] : ['No check run yet. **Check sources** reads a real example of each from this machine.'];
-  const embed = new EmbedBuilder().setColor(sources.KIND_KEYS.some(k => !feeds.sourceOn(k)) ? AMBER : BLUE).setTitle('Feeds').setDescription([
-    note,
-    ...lines, '',
-    st.lastRound ? `**Last round** ${ago(st.lastRound)}: ${st.sources} sources due, ${st.read} read, ${st.failed} failed, ${st.posted} posts sent${st.skipped ? `, ${st.skipped} feeds skipped (source off)` : ''}.` : '**Last round** none yet since the bot started.',
-    '', ...test,
-  ].filter(v => v !== null && v !== undefined).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Feeds', title: 'Feeds', note, colour: sources.KIND_KEYS.some(k => !feeds.sourceOn(k)) ? AMBER : BLUE,
+    intro: [st.lastRound ? `Last round ${ago(st.lastRound)}: ${st.sources} sources due, ${st.read} read, ${st.failed} failed, ${st.posted} posts sent${st.skipped ? `, ${st.skipped} feeds skipped (source off)` : ''}.` : 'Last round: none yet since the bot started.', '', ...test].join('\n').slice(0, 3000),
+    fields: lines });
 
   const problems = await selectAll('SELECT id, guild_id, kind, label, target, enabled, errors FROM feed_subscriptions WHERE enabled = 0 OR errors > 0 ORDER BY errors DESC, id LIMIT 25', []);
   const comps = [row(...sources.KIND_KEYS.map(k => btn(`owner:fd_kind:${k}`, `${sources.KINDS[k].short}: ${feeds.sourceOn(k) ? 'on' : 'off'}`, feeds.sourceOn(k) ? ButtonStyle.Success : ButtonStyle.Danger)))];
   if (problems.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('owner:fd_open').setPlaceholder(`Feeds with problems (${problems.length})…`).addOptions(problems.map(p => ({
     label: clip(p.label || p.target, 100), value: String(p.id), description: clip(`${client.guilds.cache.get(p.guild_id)?.name || p.guild_id} · ${sources.KINDS[p.kind]?.short || p.kind} · ${p.enabled ? `${p.errors} failed in a row` : 'paused'}`, 100) })))));
-  comps.push(row(btn('owner:fd_test', 'Check sources', ButtonStyle.Primary), btn('owner:to:grp_bot', 'Back')));
+  comps.push(row(btn('owner:fd_test', 'Check sources', ButtonStyle.Primary), ui.helpButton('feeds'), btn('owner:to:grp_bot', 'Back')));
   return { embeds: [embed], components: comps };
 }
 

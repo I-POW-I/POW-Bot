@@ -9,19 +9,21 @@
  * customIds: setup:onboarding[:<action>]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const kit = require('./setupKit');
 const ob = require('./onboarding');
 const messages = require('./messages');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 
-const { BLUE, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, ephemeral } = kit;
+const { chan, role, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, ephemeral, screen, bar } = kit;
+
+kit.helpFor('onboarding', 'Posts a Get started message in the channel you pick. Members work through the steps you switch on: accept the rules, pick roles, write an intro. Every step is optional.\n\nThe wording of each message is set by the bot owner; the wording buttons open it and show it as locked unless the owner has opened it.\n\nPreview shows every message a member sees, in order. Reset everything removes the posted message and clears this page\'s settings.');
 const PAGES = ['onboarding'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-const frame = (title, description) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Onboarding' }).setTitle(title).setDescription(description);
+const frame = (title, description) => screen({ section: 'Onboarding', title, state: null, intro: description });
 const KEYS = ['onboardOn', 'onboardChannelId', 'onboardMessageId', 'onboardRules', 'onboardRulesOn', 'onboardRoleIds', 'onboardIntroChannelId', 'onboardFinalRoleId'];
 
 function viewMain(guild, user, note) {
@@ -31,21 +33,27 @@ function viewMain(guild, user, note) {
   if (bad.length) problems.push(`My role has to be **above** ${bad.slice(0, 5).map(r => r.name).join(', ')} so I can hand ${bad.length === 1 ? 'it' : 'them'} out. Move my role up in Server Settings > Roles.`);
   const fin = s.finalRoleId && guild.roles.cache.get(s.finalRoleId);
   if (fin && !fin.editable) problems.push(`My role has to be above **${fin.name}** so I can give it at the end.`);
-  const lines = [note,
-    'A Get started message for new members. Every step is optional: accept the rules, pick roles, write an intro. Switch on only the steps you want.', '',
-    `**Onboarding:** ${onOff(s.on)} · **Message:** ${chan(s.channelId)}`,
-    `**Steps:** ${list.length ? list.map(x => ({ rules: 'accept the rules', roles: 'pick roles', intro: 'write an intro' })[x]).join(' → ') : 'none yet. Add rules, roles or an introductions channel.'}`,
-    `**Roles to pick from:** ${s.roleIds.length ? s.roleIds.map(id => `<@&${id}>`).join(' ') : 'none'}`,
-    `**Introductions go to:** ${chan(s.introChannelId)} · **Role at the end:** ${role(s.finalRoleId)}`,
-    problems.length ? `\n${problems.map(p => `⚠️ ${p}`).join('\n')}` : null].filter(v => v != null).join('\n');
+  const stepName = { rules: 'accept the rules', roles: 'pick roles', intro: 'write an intro' };
+  const embed = screen({
+    section: 'Onboarding', title: 'Onboarding', state: !s.on ? 'off' : (problems.length || !s.channelId ? 'setup' : 'on'),
+    note: [note, ...problems.map(p => noteBad(p))].filter(Boolean).join('\n') || null,
+    intro: 'A Get started message for new members. Every step is optional: accept the rules, pick roles, write an intro. Switch on only the steps you want.',
+    fields: [
+      ['Message', chan(s.channelId)],
+      ['Steps', list.length ? list.map(x => stepName[x]).join(' → ') : 'None yet. Add rules, roles or an introductions channel.'],
+      ['Roles to pick from', s.roleIds.length ? s.roleIds.map(id => `<@&${id}>`).join(' ') : 'None'],
+      ['Introductions go to', chan(s.introChannelId)],
+      ['Role at the end', role(s.finalRoleId)],
+    ],
+  });
   const picker = new RoleSelectMenuBuilder().setCustomId('setup:onboarding:roles').setPlaceholder('Roles members can pick (optional)').setMinValues(0).setMaxValues(ob.MAX_ROLES);
   const pickable = s.roleIds.filter(id => guild.roles.cache.has(id)); if (pickable.length) picker.setDefaultRoles(...pickable);
-  return { embeds: [frame('Onboarding', lines)], components: [
+  return { embeds: [embed], components: [
     channelSelect('setup:onboarding:post', 'Post the Get started message in…', s.channelId),
     row(picker),
     channelSelect('setup:onboarding:intro', 'Introductions channel (optional)', s.introChannelId),
-    row(button('setup:onboarding:rules', 'Rules…'), button('setup:onboarding:more', 'Role at the end and wording…'), button('setup:onboarding:preview', 'Preview')),
-    row(button('setup:onboarding:tg', s.on ? 'Onboarding on' : 'Onboarding off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:onboarding:upd', 'Update the posted message', ButtonStyle.Primary, !s.messageId), button('setup:onboarding:reset', 'Reset everything', ButtonStyle.Danger), backButton('home', 'Back to setup')),
+    row(button('setup:onboarding:rules', 'Rules…', ButtonStyle.Primary), button('setup:onboarding:more', 'Role at the end and wording…', ButtonStyle.Primary), button('setup:onboarding:upd', 'Update the posted message', ButtonStyle.Primary, !s.messageId)),
+    bar({ toggle: { id: 'setup:onboarding:tg', on: s.on }, preview: 'setup:onboarding:preview', reset: 'setup:onboarding:reset', help: 'onboarding', back: ['home', 'Back to setup'] }),
   ] };
 }
 

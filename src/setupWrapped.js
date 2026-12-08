@@ -15,7 +15,9 @@ const { audit } = require('./diagnostics');
 const { selectOne } = require('./database');
 const { log } = require('./logger');
 
-const { chan, onOff, noteBad, noteGood, backButton, channelSelect, missingIn, respond } = kit;
+const { chan, onOff, noteBad, noteGood, channelSelect, missingIn, respond, screen, bar } = kit;
+
+kit.helpFor('wrapped', 'Counting stores numbers only, never what anyone wrote: how many messages and reactions each member sends per day, hour and channel. Bots are not counted. Wrapped can only cover the time since counting began.\n\nThe December post puts Server Wrapped in a channel with a button so members can open their own.\n\nOn/Off switches counting. Your stored counts are kept when it is off; Erase counts deletes them.');
 const PAGES = ['wrapped'];
 const owns = (page) => PAGES.includes(page);
 
@@ -26,28 +28,26 @@ const since = (ms) => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric',
 async function viewWrapped(guild, user, note) {
   const s = activity.settings(guild.id);
   const stored = Number((await selectOne('SELECT COUNT(*) AS n FROM activity WHERE guild_id = ?', [guild.id]))?.n || 0);
-  const lines = [note,
-    'Members can open **My Server Time Wrapped** from the voice panel at any time. Voice time needs no setup. **Counting** adds messages sent and reactions given.',
-    '',
-    `**Counting:** ${s.counting ? `on, counting since ${since(s.countingSince)}` : 'off'}`,
-    '*Counts only, never what anyone wrote: how many messages and reactions each member sends per day, hour and channel. Bots are not counted. Wrapped can only cover the time since counting began.*',
-    '',
-    `**December post:** ${s.autoPost ? `on, in ${chan(s.channelId)} on ${s.day} December` : 'off'}`,
-    '*Posts Server Wrapped with a button so members can open their own.*',
-    stored ? `\n${stored.toLocaleString('en-GB')} count rows stored for this server.` : null,
-  ].filter(v => v !== null && v !== undefined).join('\n');
+  const embed = screen({
+    section: 'Wrapped', title: 'Wrapped', state: kit.pageState(guild, 'wrapped') || (s.counting ? 'on' : 'off'), colour: 0xFFC857, note,
+    intro: 'Members can open My Server Time Wrapped from the voice panel at any time. Voice time needs no setup. Counting adds messages sent and reactions given.',
+    fields: [
+      ['Counting', s.counting ? `On, counting since ${since(s.countingSince)}` : 'Off'],
+      ['December post', s.autoPost ? `On, in ${chan(s.channelId)} on ${s.day} December` : 'Off'],
+      ['Stored', stored ? `${stored.toLocaleString('en-GB')} count rows` : 'Nothing yet'],
+    ],
+  });
 
   const dayOptions = Array.from({ length: 25 }, (_, i) => ({ label: `${i + 1} December`, value: String(i + 1), default: (s.day || 1) === i + 1 }));
   const ann = kit.announcementButton('setup:wrapped:ann', guild);
   return {
-    embeds: [new EmbedBuilder().setColor(0xFFC857).setAuthor({ name: 'Setup · Wrapped' }).setTitle('Wrapped').setDescription(lines)],
+    embeds: [embed],
     components: [
-      row(btn('setup:wrapped:count', `Counting: ${onOff(s.counting)}`, s.counting ? ButtonStyle.Success : ButtonStyle.Secondary),
-        btn('setup:wrapped:auto', `December post: ${onOff(s.autoPost)}`, s.autoPost ? ButtonStyle.Success : ButtonStyle.Secondary),
-        btn('setup:wrapped:now', 'Post now', ButtonStyle.Primary, !s.channelId)),
+      row(btn('setup:wrapped:auto', `December post: ${onOff(s.autoPost)}`, s.autoPost ? ButtonStyle.Success : ButtonStyle.Secondary),
+        btn('setup:wrapped:now', 'Post now', ButtonStyle.Primary, !s.channelId), ...(ann ? [ann] : []), btn('setup:wrapped:erase', 'Erase counts', ButtonStyle.Danger, !stored)),
       channelSelect('setup:wrapped:chan', 'Channel for the December post', s.channelId),
       row(new StringSelectMenuBuilder().setCustomId('setup:wrapped:day').setPlaceholder('Day in December').addOptions(dayOptions)),
-      row(...[ann, btn('setup:wrapped:erase', 'Erase counts', ButtonStyle.Danger, !stored), backButton()].filter(Boolean)),
+      bar({ toggle: kit.pageToggle(guild, 'wrapped'), help: 'wrapped' }),
     ],
   };
 }
@@ -67,11 +67,6 @@ async function handle(interaction, { guild, by, action }) {
   const s = activity.settings(guild.id);
 
   if (!action) return await show();
-  if (action === 'count') {
-    activity.setCounting(guild.id, !s.counting);
-    done(`Wrapped counting ${s.counting ? 'off' : 'on'}`);
-    return await show(noteGood(s.counting ? 'Counting is off. Nothing new is counted.' : 'Counting is on. Messages and reactions are counted from now.'));
-  }
   if (action === 'auto') {
     if (!s.autoPost && !s.channelId) return await show(noteBad('Choose a channel first.'));
     activity.setSettings(guild.id, { autoPost: !s.autoPost });

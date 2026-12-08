@@ -15,7 +15,9 @@ const b = require('./birthdays');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
-const { BLUE, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, roleSelect, respond, missingIn, POST_PERMS } = kit;
+const { BLUE, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, roleSelect, respond, missingIn, POST_PERMS, screen, bar } = kit;
+
+kit.helpFor('birthdays', 'Members save their birthday with /birthday, and friends can add one there too, depending on who you allow. On the day the bot posts in the channel and mentions them.\n\nThe post can be a picture, an embed or both, set under The post. An optional birthday role is given for 24 hours.\n\nOn/Off switches the posts. Saved birthdays are kept when it is off.');
 const PAGES = ['birthdays'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -27,23 +29,26 @@ const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
 async function viewMain(guild, user, note) {
   const s = b.settings(guild.id), n = await b.count(guild.id), o = cards.options(guild.id, TYPE);
   const lacking = s.channelId ? missingIn(guild.channels.cache.get(s.channelId) || { permissionsFor: () => null }, guild, [...POST_PERMS, 'AttachFiles']) : [];
-  const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthdays').setDescription([note,
-    'Members save their birthday with `/birthday`, and friends can add one there too. On the day the bot posts in the channel below and mentions them.', '',
-    `**Channel:** ${chan(s.channelId)} · ${onOff(s.enabled)}`,
-    `**Posts at:** ${hourText(s.hour)} in the **${s.tz}** time zone ${s.ownTz ? '(set here)' : '(the server time zone from Display)'}. A member can set their own zone.`,
-    `**Who can add for others:** ${b.WHO[s.who]}`,
-    `**Ages:** ${s.showAge ? 'shown when the member gave a year' : 'never shown'}`,
-    `**Birthday role:** ${s.roleOn ? `${role(s.roleId)} for 24 hours` : 'off'}`,
-    `**The post:** ${cards.FORMATS[o.format].label}${o.card ? ` · ${cards.STYLES[o.style].label} style` : ''}`,
-    `**Saved here:** ${n} birthday${n === 1 ? '' : 's'}`,
-    !s.channelId ? '\nNo channel yet. Pick one, or press **Make the channel for me**.' : null,
-    lacking.length ? `\n⚠️ I am missing **${lacking.join(', ')}** in that channel.` : null].filter(v => v != null && v !== undefined).join('\n'));
+  const embed = screen({
+    section: 'Birthdays', title: 'Birthdays', state: !s.enabled ? 'off' : (!s.channelId || lacking.length ? 'setup' : 'on'),
+    note: [note, !s.channelId ? 'No channel yet. Pick one, or press **Make the channel for me**.' : null, lacking.length ? noteBad(`I am missing **${lacking.join(', ')}** in that channel.`) : null].filter(Boolean).join('\n\n') || null,
+    intro: 'Members save their birthday with /birthday. On the day the bot posts in a channel and mentions them.',
+    fields: [
+      ['Channel', chan(s.channelId)],
+      ['Posts at', `${hourText(s.hour)} in the ${s.tz} time zone ${s.ownTz ? '(set here)' : '(the server time zone from Display)'}. A member can set their own zone.`],
+      ['Who can add for others', b.WHO[s.who]],
+      ['Ages', s.showAge ? 'Shown when the member gave a year' : 'Never shown'],
+      ['Birthday role', s.roleOn ? `${role(s.roleId)} for 24 hours` : 'Off'],
+      ['The post', `${cards.FORMATS[o.format].label}${o.card ? ` · ${cards.STYLES[o.style].label} style` : ''}`],
+      ['Saved here', `${n} birthday${n === 1 ? '' : 's'}`],
+    ],
+  });
   return { embeds: [embed], components: [
     channelSelect('setup:birthdays:chn', 'Which channel for birthday posts?', s.channelId),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:who').setPlaceholder('Who can add a birthday for someone else?').addOptions(Object.entries(b.WHO).map(([value, label]) => ({ label: label.slice(0, 100), value, default: s.who === value })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:hour').setPlaceholder('What time should the post go out?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: hourText(h), value: String(h), default: s.hour === h })))),
-    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:tg', s.enabled ? 'Posts on' : 'Posts off', s.enabled ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone…')),
-    row(button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`), button('setup:birthdays:pv', 'Preview', ButtonStyle.Success), ...(require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : []), backButton('home', 'Back to setup')),
+    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone…'), button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`)),
+    bar({ toggle: { id: 'setup:birthdays:tg', on: s.enabled }, preview: 'setup:birthdays:pv', help: 'birthdays', extra: require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : [], back: ['home', 'Back to setup'] }),
   ] };
 }
 

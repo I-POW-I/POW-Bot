@@ -107,20 +107,51 @@ function view(guild, note) {
   };
 }
 
+/** Switch one feature on or off. Returns { ok: false, text } when it cannot, or { ok: true, turningOn, after }. */
+async function flip(guild, by, e) {
+  const state = stateOf(guild, e);
+  if (state === 'locked') return { ok: false, text: `${e.label} is switched off for this server by the bot owner, so it cannot be turned on here.` };
+  const turningOn = state === 'off';
+  if (turningOn && !e.soft && !e.ready(guild)) return { ok: false, text: e.need || 'It needs setting up first.' };
+  try { await e.set(guild, turningOn); } catch (err) { log('WARN', 'Switchboard: could not switch a feature', { tag: 'SETUP', feature: e.key, err }); return { ok: false, text: `Could not switch ${e.label.toLowerCase()}. Try it again in a moment.` }; }
+  audit({ action: `Setup: ${e.label.toLowerCase()} ${turningOn ? 'on' : 'off'} (switchboard)`, actor: by, guild });
+  return { ok: true, turningOn, after: stateOf(guild, e) };
+}
+
+/** The state of a /setup page's feature ('on', 'off', 'setup', 'locked'), or null when the page has no entry here. */
+function pageState(guild, page) {
+  const list = ENTRIES.filter(e => e.page === page);
+  if (!list.length) return null;
+  const states = list.map(e => stateOf(guild, e));
+  if (states.every(x => x === 'locked')) return 'locked';
+  return states.includes('on') ? 'on' : states.includes('setup') ? 'setup' : 'off';
+}
+const switchOf = (page) => ENTRIES.find(e => e.page === page && e.set) || null;
+
+/** The On/Off button every page bar can use: { id, on } for the page's own switch, or null when the page has none. */
+function pageToggle(guild, page) {
+  const e = switchOf(page);
+  return e ? { id: `setup:${page}:sw`, on: stateOf(guild, e) !== 'off' } : null;
+}
+
+/** A press on a page's On/Off button. Returns the note to show on the page. */
+async function togglePage(guild, by, page) {
+  const e = switchOf(page);
+  if (!e) return noteBad('This page has no single switch.');
+  const r = await flip(guild, by, e);
+  if (!r.ok) return noteBad(r.text);
+  return noteGood(`${e.label} is **${r.turningOn ? 'on' : 'off'}**.${r.turningOn && r.after === 'setup' ? ' It still needs setting up before it does anything.' : ''}${r.turningOn ? '' : ' Its settings are kept.'}`);
+}
+
 async function handle(interaction, { guild, by, action }) {
   if (action === 'set' && interaction.isStringSelectMenu?.()) {
     const e = BY_KEY.get(interaction.values[0]);
     if (!e?.set) return respond(interaction, view(guild, noteBad('That one has no single switch. Open its page instead.')));
-    const state = stateOf(guild, e);
-    if (state === 'locked') return respond(interaction, view(guild, noteBad(`${e.label} is switched off for this server by the bot owner, so it cannot be turned on here.`)));
-    const turningOn = state === 'off';
-    if (turningOn && !e.soft && !e.ready(guild)) return respond(interaction, view(guild, noteBad(`${e.need || 'It needs setting up first.'} Open it from the menu below.`)));
-    try { await e.set(guild, turningOn); } catch (err) { log('WARN', 'Switchboard: could not switch a feature', { tag: 'SETUP', feature: e.key, err }); return respond(interaction, view(guild, noteBad(`Could not switch ${e.label.toLowerCase()}. Try its own page.`))); }
-    audit({ action: `Setup: ${e.label.toLowerCase()} ${turningOn ? 'on' : 'off'} (switchboard)`, actor: by, guild });
-    const after = stateOf(guild, e);
-    return respond(interaction, view(guild, noteGood(`${e.label} is **${turningOn ? 'on' : 'off'}**.${turningOn && after === 'setup' ? ' It still needs setting up before it does anything. Open it from the menu below.' : ''}${turningOn ? '' : ' Its settings are kept.'}`)));
+    const r = await flip(guild, by, e);
+    if (!r.ok) return respond(interaction, view(guild, noteBad(r.text === (e.need || 'It needs setting up first.') ? `${r.text} Open it from the menu below.` : r.text)));
+    return respond(interaction, view(guild, noteGood(`${e.label} is **${r.turningOn ? 'on' : 'off'}**.${r.turningOn && r.after === 'setup' ? ' It still needs setting up before it does anything. Open it from the menu below.' : ''}${r.turningOn ? '' : ' Its settings are kept.'}`)));
   }
   return respond(interaction, view(guild));
 }
 
-module.exports = { PAGES, owns, handle, VIEWS: { switches: (guild, user, note) => view(guild, note) }, ENTRIES, stateOf };
+module.exports = { PAGES, owns, handle, VIEWS: { switches: (guild, user, note) => view(guild, note) }, ENTRIES, stateOf, pageState, pageToggle, togglePage };

@@ -8,13 +8,13 @@
  * customIds: setup:stats[:mode|chan] · setup:panelstyle[:buttons|look|reset] · setup:callcard[:on|keep|buttons|look|who|wording|wordingm|preview]
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
 const kit = require('./setupKit');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
-const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, missingIn, respond } = kit;
+const { chan, noteBad, noteGood, channelSelect, missingIn, respond, screen, bar } = kit;
 const PAGES = ['stats', 'panelstyle', 'callcard'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -28,25 +28,22 @@ const MODES = {
 function viewStats(guild, user, note) {
   const s = require('./statsPanel').settings(guild.id), c = getGuildConfig(guild.id).statsCmd || {};
   const mode = c.mode === 'channel' ? 'channel' : 'anywhere';
-  const lines = [note,
-    '**/stats** opens a private panel with a member\'s card, a card lookup, busy times, the weekly recap and Wrapped. It is there for servers that have no voice panel, and for people who would rather type a command.',
-    '',
-    `**Where it works:** ${MODES[s.mode].label}${s.mode === 'channel' ? ` (${chan(s.channelId)})` : ''}`,
-    mode === 'channel' && !s.channelId ? '*One channel only is chosen, but no channel is. Until you pick one, /stats works anywhere.*' : null,
-    '',
-    `**Anywhere:** ${MODES.anywhere.desc}.`,
-    `**One channel only:** ${MODES.channel.desc}.`,
-  ].filter(v => v !== null).join('\n');
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Stats command' }).setTitle('Stats command').setDescription(lines)],
+    embeds: [screen({ section: 'Stats command', title: 'Stats command', state: null, note,
+      intro: '/stats opens a private panel with a member\'s card, a card lookup, busy times, the weekly recap and Wrapped. It is there for servers with no voice panel, and for people who would rather type a command.',
+      fields: [['Where it works', `${MODES[s.mode].label}${s.mode === 'channel' ? ` (${chan(s.channelId)})` : ''}`], ['Anywhere', MODES.anywhere.desc], ['One channel only', MODES.channel.desc]],
+      ...(mode === 'channel' && !s.channelId ? { footer: 'One channel only is chosen, but no channel is. Until you pick one, /stats works anywhere.' } : {}) })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:stats:mode').setPlaceholder('Where /stats works').addOptions(Object.entries(MODES).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === mode })))),
       channelSelect('setup:stats:chan', 'The channel for /stats (used by One channel only)', c.channelId),
-      row(backButton()),
+      bar({ help: 'stats', back: ['home', 'Back'] }),
     ],
   };
 }
 
+kit.helpFor('stats', 'Controls where /stats works: anywhere with private answers, or in one channel you pick, where people choose to keep the answer private or post it for everyone.');
+kit.helpFor('panelstyle', 'Join, Move and Leave are always on the voice panel. Pick the other buttons and the look here. Reset to default brings back the standard layout with the extras in a More menu.\n\nChanging the look posts the panel again, because Discord does not let a message change between a classic message and a container.');
+kit.helpFor('callcard', 'A small control card posted in a voice channel\'s own chat when the bot joins, so the people in the call can move it or send it away. The On/Off button switches it, Preview shows the card.\n\nThe bot needs View Channel and Send Messages in the voice channel.');
 async function handleStats(interaction, { guild, by, action }) {
   const show = async (note) => respond(interaction, viewStats(guild, by, note));
   const done = (a, d) => audit({ action: `Setup: ${a}`, actor: by, guild, details: d });
@@ -82,21 +79,16 @@ function viewPanelStyle(guild, user, note) {
   const custom = Array.isArray(c.panelButtons);
   const chosen = custom ? c.panelButtons : OPTIONAL_BUTTONS.map(o => o.key);   // the standard layout offers all of them (some inside the More menu)
   const look = LOOKS[c.panelLook] ? c.panelLook : 'auto';
-  const lines = [note,
-    `**Panel:** ${c.panelChannelId ? chan(c.panelChannelId) : '*not posted yet. Post it from Voice panel*'}`,
-    `**Buttons:** Join, Move and Leave${chosen.length ? `, ${chosen.map(k => OPTIONAL_BUTTONS.find(o => o.key === k)?.label).filter(Boolean).join(', ')}` : ''}${custom ? '' : ' *(the standard layout, with the extras in a More menu)*'}`,
-    `**Look:** ${LOOKS[look].label}`,
-    '',
-    'Join, Move and Leave are always on the panel. Pick the other buttons you want. Choosing here puts every button on the panel itself, in rows, instead of the More menu.',
-    'Changing the look posts the panel again, because Discord does not let a message change between a classic message and a container.',
-  ].join('\n');
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Voice panel' }).setTitle('Panel buttons and look').setDescription(lines)],
+    embeds: [screen({ section: 'Voice panel', title: 'Panel buttons and look', state: null, note,
+      intro: 'Join, Move and Leave are always on the panel. Pick the other buttons you want. Choosing here puts every button on the panel itself, in rows, instead of the More menu. Changing the look posts the panel again, because Discord does not let a message change between a classic message and a container.',
+      fields: [['Panel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet. Post it from Voice panel'], ['Look', LOOKS[look].label],
+        ['Buttons', `Join, Move and Leave${chosen.length ? `, ${chosen.map(k => OPTIONAL_BUTTONS.find(o => o.key === k)?.label).filter(Boolean).join(', ')}` : ''}${custom ? '' : ' (the standard layout, with the extras in a More menu)'}`]] })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:buttons').setPlaceholder('Buttons besides Join, Move and Leave').setMinValues(0).setMaxValues(OPTIONAL_BUTTONS.length)
         .addOptions(OPTIONAL_BUTTONS.map(o => ({ label: o.label, value: o.key, default: chosen.includes(o.key) })))),
       row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:look').setPlaceholder('How the panel looks').addOptions(Object.entries(LOOKS).map(([value, l]) => ({ label: l.label, value, description: l.desc.slice(0, 100), default: value === look })))),
-      row(btn('setup:panelstyle:reset', 'Back to the standard layout', ButtonStyle.Secondary, !custom && look === 'auto'), btn('setup:callcard', 'Call card…', ButtonStyle.Primary), backButton('panel', 'Back to Voice panel')),
+      bar({ reset: 'setup:panelstyle:reset', extra: [btn('setup:callcard', 'Call card…', ButtonStyle.Primary)], help: 'panelstyle', back: ['panel', 'Back to Voice panel'] }),
     ],
   };
 }
@@ -137,31 +129,22 @@ const accentText = (n) => (Number.isInteger(n) ? `#${n.toString(16).padStart(6, 
 
 function viewCallCard(guild, user, note) {
   const cc = callCard(), s = cc.settings(guild.id);
-  const lines = [note,
-    'When the bot joins a voice channel it can post a small control card in that channel\'s own text chat, so the people in the call can move it or send it away without leaving the call.',
-    '',
-    `**Call card:** ${s.on ? 'on' : 'off'}`,
-    `**Look:** ${s.look === 'container' ? 'Container' : 'Classic embed'} · accent ${accentText(s.accent)}`,
-    `**Buttons:** ${s.buttons.map(k => (k === 'move' || k === 'leave' ? `${s[k].label} (${SWATCH[s[k].style]})` : cc.BUTTONS[k].label)).join(', ')}`,
-    `**Who can press Move and Leave:** ${cc.WHO[s.who]}`,
-    `**When the bot leaves:** ${s.keep ? 'the card stays and says the bot has left' : 'the card is removed'}`,
-    `**Title:** ${s.title || `*${cc.DEFAULT_TITLE}*`}`,
-    '',
-    'The bot needs **View Channel** and **Send Messages** in the voice channel. A voice channel\'s chat is only visible to people who can see that channel.',
-  ].filter(v => v !== null && v !== undefined).join('\n');
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Voice panel' }).setTitle('Call card').setDescription(lines)],
+    embeds: [screen({ section: 'Voice panel', title: 'Call card', state: s.on ? 'on' : 'off', note,
+      intro: 'When the bot joins a voice channel it can post a small control card in that channel\'s own text chat, so the people in the call can move it or send it away without leaving the call. The bot needs View Channel and Send Messages in the voice channel, and a voice channel\'s chat is only visible to people who can see that channel.',
+      fields: [['Look', `${s.look === 'container' ? 'Container' : 'Classic embed'} · accent ${accentText(s.accent)}`],
+        ['Who can press Move and Leave', cc.WHO[s.who]], ['When the bot leaves', s.keep ? 'The card stays and says the bot has left' : 'The card is removed'],
+        ['Buttons', s.buttons.map(k => (k === 'move' || k === 'leave' ? `${s[k].label} (${SWATCH[s[k].style]})` : cc.BUTTONS[k].label)).join(', ')],
+        ['Title', s.title || cc.DEFAULT_TITLE]] })],
     components: [
-      row(btn('setup:callcard:on', `Call card: ${s.on ? 'On' : 'Off'}`, s.on ? ButtonStyle.Success : ButtonStyle.Secondary),
-        btn('setup:callcard:keep', s.keep ? 'When I leave: keep card' : 'When I leave: remove card'),
-        btn('setup:callcard:wording', 'Wording and colours…', ButtonStyle.Primary), btn('setup:callcard:preview', 'Preview')),
+      row(btn('setup:callcard:keep', s.keep ? 'When I leave: keep card' : 'When I leave: remove card'), btn('setup:callcard:wording', 'Wording and colours…', ButtonStyle.Primary)),
       row(new StringSelectMenuBuilder().setCustomId('setup:callcard:buttons').setPlaceholder('Buttons on the card').setMinValues(1).setMaxValues(Object.keys(cc.BUTTONS).length)
         .addOptions(Object.entries(cc.BUTTONS).map(([value, b]) => ({ label: b.label, value, default: s.buttons.includes(value) })))),
       row(new StringSelectMenuBuilder().setCustomId('setup:callcard:look').setPlaceholder('How the card looks').addOptions(
         { label: 'Classic embed', value: 'embed', description: 'An embed with the buttons under it', default: s.look === 'embed' },
         { label: 'Container', value: 'container', description: 'Discord\'s container layout, with the buttons inside the box', default: s.look === 'container' })),
       row(new StringSelectMenuBuilder().setCustomId('setup:callcard:who').setPlaceholder('Who can press Move and Leave').addOptions(Object.entries(cc.WHO).map(([value, label]) => ({ label, value, default: value === s.who })))),
-      row(backButton('panelstyle', 'Back')),
+      bar({ toggle: { id: 'setup:callcard:on', on: s.on }, preview: 'setup:callcard:preview', help: 'callcard', back: ['panelstyle', 'Back'] }),
     ],
   };
 }

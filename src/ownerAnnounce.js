@@ -88,16 +88,15 @@ function targetFor(guild, d) {
   return null;
 }
 
+const ui = require('./ownerUi');
+ui.helpFor('announce', 'Post a changelog, an update, a maintenance notice or other news to the servers you choose. Pick a style, write it, preview it, then choose the servers and the channel in each one.\n\nNothing is selected for you and nothing is sent until you confirm. Sent announcements shows what went out before.');
 function viewHome(note) {
   const select = new StringSelectMenuBuilder().setCustomId('owner:ann_style').setPlaceholder('Choose a style to start')
     .addOptions(Object.entries(announcements.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc.slice(0, 100), emoji: s.emoji })));
   return {
     content: null,
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Announcements').setDescription([note,
-      'Post a changelog, an update, a maintenance notice or other news to the servers you choose.',
-      '',
-      'You write it, preview it, then choose the servers and the channel in each one. Nothing is selected for you, and nothing is sent until you confirm.'].filter(Boolean).join('\n'))],
-    components: [row(select), row(btn('owner:ann_hist', 'Sent announcements'), btn('owner:to:grp_bot', 'Back'))],
+    embeds: [ui.screen({ section: 'Announcements', title: 'Announcements', note, intro: 'Post a changelog, an update, a maintenance notice or other news to the servers you choose. You write it, preview it, then choose the servers and the channel in each one. Nothing is selected for you, and nothing is sent until you confirm.' })],
+    components: [row(select), row(btn('owner:ann_hist', 'Sent announcements'), ui.helpButton('announce'), btn('owner:to:grp_bot', 'Back'))],
   };
 }
 

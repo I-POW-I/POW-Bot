@@ -15,7 +15,10 @@ const raid = require('./raid');
 const automod = require('./automod');
 const { audit } = require('./diagnostics');
 
-const { BLUE, GREEN, AMBER, RED, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn } = kit;
+const { BLUE, GREEN, RED, chan, role, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, screen, bar } = kit;
+
+kit.helpFor('raid', 'Raid protection reacts when a lot of new accounts arrive at once. Detection counts joins in a short time; when the number is passed it alerts staff, or starts raid mode as you choose. Raid mode can kick, ban, timeout or hold new arrivals for a while. The account age gate deals with brand new accounts whether or not a raid is happening.\n\nStaff and everyone already in the server are never affected. On/Off switches Detection. Start raid mode now lets staff start or end it by hand.');
+kit.helpFor('automod', 'Filters check every message: invites, scam links, spam, mentions, words and more. Pick a filter in the menu to switch it on and set how strict it is. Staff, exempt roles and exempt channels are never touched.\n\nStrikes add up per member and turn into a timeout. Discord\'s own AutoMod is a separate system you can read about from the button.\n\nOn/Off switches the whole of AutoMod; your filter settings are kept.');
 
 const PAGES = ['raid', 'automod'];
 const owns = (page) => PAGES.includes(page);
@@ -34,20 +37,19 @@ function viewRaid(guild, user, note) {
   const s = raid.settings(guild.id);
   const active = raid.isActive(s);
   const problems = raid.diagnose(guild);
-  const colour = active ? RED : problems.length ? AMBER : s.enabled ? GREEN : BLUE;
-  const embed = new EmbedBuilder().setColor(colour).setTitle('Raid protection').setDescription([note,
-    'Protects the server when a lot of new accounts arrive at once. You choose what counts as a raid and what happens. Staff and everyone already in the server are never affected.',
-    !s.enabled && !s.gateEnabled ? '\n**Quick start:** press **Detection** to turn it on. The defaults are sensible for most servers.' : null,
-  ].filter(v => v != null).join('\n'))
-    .addFields(
-      { name: 'Raid mode', value: active ? `🔴 **ON**${s.until ? `, ends <t:${Math.floor(s.until / 1000)}:R>` : ', until staff end it'}` : '⚪ Off', inline: true },
-      { name: 'Detection', value: s.enabled ? `🟢 ${s.joins} joins in ${s.seconds}s` : '⚪ Off', inline: true },
-      { name: 'Account age gate', value: s.gateEnabled ? `🟢 under ${plural(s.gateDays, 'day')}: ${raid.ACTIONS[s.gateAction].label.toLowerCase()}` : '⚪ Off', inline: true },
-      { name: 'When a raid is detected', value: s.response === 'mode' ? `Start raid mode: ${raid.describeMode(s)}` : 'Alert staff only', inline: false },
-      { name: 'Alerts go to', value: `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`, inline: false },
-      { name: 'So far', value: `${plural(s.raids, 'raid')} handled · ${plural(s.caught, 'member')} actioned`, inline: false },
-    );
-  if (problems.length) embed.addFields({ name: 'Needs attention', value: problems.map(p => `• ${p}`).join('\n').slice(0, 1000) });
+  const embed = screen({
+    section: 'Raid protection', title: 'Raid protection', state: active ? 'on' : (!s.enabled && !s.gateEnabled ? 'off' : (problems.length ? 'setup' : 'on')), colour: active ? RED : null,
+    note: [note, !s.enabled && !s.gateEnabled ? 'Quick start: turn on **Detection**. The defaults are sensible for most servers.' : null, ...problems.map(p => noteBad(p))].filter(Boolean).join('\n') || null,
+    intro: 'Protects the server when a lot of new accounts arrive at once. You choose what counts as a raid and what happens. Staff and everyone already in the server are never affected.',
+    fields: [
+      ['Raid mode', active ? `On${s.until ? `, ends <t:${Math.floor(s.until / 1000)}:R>` : ', until staff end it'}` : 'Off'],
+      ['Detection', s.enabled ? `On: ${s.joins} joins in ${s.seconds}s` : 'Off'],
+      ['Account age gate', s.gateEnabled ? `On: under ${plural(s.gateDays, 'day')}: ${raid.ACTIONS[s.gateAction].label.toLowerCase()}` : 'Off'],
+      ['When a raid is detected', s.response === 'mode' ? `Start raid mode: ${raid.describeMode(s)}` : 'Alert staff only'],
+      ['Alerts go to', `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`],
+      ['So far', `${plural(s.raids, 'raid')} handled · ${plural(s.caught, 'member')} actioned`],
+    ],
+  });
 
   return {
     embeds: [embed],
@@ -55,9 +57,9 @@ function viewRaid(guild, user, note) {
       select('setup:raid:response', 'What should happen when a raid is detected?', Object.entries(raid.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value }))),
       select('setup:raid:target', 'Who does raid mode catch?', Object.entries(raid.TARGETS).map(([value, t]) => ({ label: t.label, value, description: t.desc, default: s.modeTarget === value }))),
       select('setup:raid:action', 'What happens to them?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.modeAction === value }))),
-      row(toggle('setup:raid:detect', 'Detection', s.enabled), button('setup:raid:mode', active ? 'End raid mode now' : 'Start raid mode now', active ? ButtonStyle.Success : ButtonStyle.Danger),
-        button('setup:raid:nums', 'Edit numbers', ButtonStyle.Primary), toggle('setup:raid:gate', 'Age gate', s.gateEnabled)),
-      row(button('setup:raid:more', 'More options'), backButton('home', 'Back to setup')),
+      row(button('setup:raid:mode', active ? 'End raid mode now' : 'Start raid mode now', active ? ButtonStyle.Success : ButtonStyle.Danger),
+        button('setup:raid:nums', 'Edit numbers', ButtonStyle.Primary), toggle('setup:raid:gate', 'Age gate', s.gateEnabled), button('setup:raid:more', 'More options')),
+      bar({ toggle: { id: 'setup:raid:detect', on: s.enabled }, help: 'raid', back: ['home', 'Back to setup'] }),
     ],
   };
 }
@@ -163,24 +165,23 @@ function viewAutomod(guild, user, note) {
   const s = automod.settings(guild.id);
   const problems = automod.diagnose(guild);
   const anyOn = Object.values(s.filters).some(f => f.on);
-  const embed = new EmbedBuilder().setColor(s.enabled ? (problems.length ? AMBER : GREEN) : BLUE).setTitle('AutoMod').setDescription([note,
-    'Filters that check every message and deal with the ones that break your rules. Staff, exempt roles and exempt channels are never touched. Pick a filter below to switch it on and set how strict it is.',
-    !s.enabled ? '\n**Quick start:** turn on a filter or two, then press **AutoMod: off** to switch AutoMod on.' : s.enabled && !anyOn ? '\nAutoMod is on, but no filter is on yet. Pick one below.' : null,
-  ].filter(v => v != null).join('\n'))
-    .addFields(
-      { name: 'Status', value: s.enabled ? '🟢 On' : '⚪ Off', inline: true },
-      { name: 'Messages dealt with', value: String(s.caught), inline: true },
-      { name: 'Logged in', value: `${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botAutomod') ? '' : ' · **switched off** in Logs'}`, inline: true },
-      { name: 'Filters', value: Object.entries(automod.FILTERS).map(([k, f]) => `${s.filters[k].on ? '🟢' : '⚪'} ${f.emoji} **${f.label}**: ${automod.filterSummary(s.filters[k], k)}`).join('\n') },
-      { name: 'Strikes', value: s.strikes ? `${s.strikes} strikes in ${plural(s.strikeMinutes, 'minute')} means a timeout of ${automod.TIMEOUTS[s.strikeTimeout]}` : 'Off', inline: false },
-    );
-  if (problems.length) embed.addFields({ name: 'Needs attention', value: problems.map(p => `• ${p}`).join('\n').slice(0, 1000) });
+  const embed = screen({
+    section: 'AutoMod', title: 'AutoMod', state: !s.enabled ? 'off' : (problems.length ? 'setup' : 'on'),
+    note: [note, !s.enabled ? 'Quick start: turn on a filter or two, then switch AutoMod on.' : s.enabled && !anyOn ? 'AutoMod is on, but no filter is on yet. Pick one below.' : null, ...problems.map(p => noteBad(p))].filter(Boolean).join('\n') || null,
+    intro: 'Filters that check every message and deal with the ones that break your rules. Staff, exempt roles and exempt channels are never touched.',
+    fields: [
+      ['Messages dealt with', String(s.caught)],
+      ['Logged in', `${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botAutomod') ? '' : ' · **switched off** in Logs'}`],
+      ['Strikes', s.strikes ? `${s.strikes} strikes in ${plural(s.strikeMinutes, 'minute')} means a timeout of ${automod.TIMEOUTS[s.strikeTimeout]}` : 'Off'],
+      ['Filters', Object.entries(automod.FILTERS).map(([k, f]) => `${s.filters[k].on ? 'On' : 'Off'} · ${f.label}: ${automod.filterSummary(s.filters[k], k)}`).join('\n').slice(0, 1000)],
+    ],
+  });
+
   return {
     embeds: [embed],
     components: [
       select('setup:automod:pick', 'Choose a filter to set up…', Object.entries(automod.FILTERS).map(([value, f]) => ({ label: f.label, value, emoji: f.emoji, description: `${s.filters[value].on ? 'On' : 'Off'} · ${f.desc}`.slice(0, 100) }))),
-      row(toggle('setup:automod:toggle', 'AutoMod', s.enabled, false), button('setup:automod:gen', 'General settings'), button('setup:automod:strk', 'Strikes & timeouts'), button('setup:automod:native', "Discord's own AutoMod", ButtonStyle.Primary)),
-      row(backButton('home', 'Back to setup')),
+      bar({ toggle: { id: 'setup:automod:toggle', on: s.enabled }, extra: [button('setup:automod:gen', 'General settings'), button('setup:automod:strk', 'Strikes & timeouts'), button('setup:automod:native', "Discord's own AutoMod", ButtonStyle.Primary)], back: ['home', 'Back to setup'] }),
     ],
   };
 }

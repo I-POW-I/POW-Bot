@@ -3,20 +3,20 @@
  * One shared list for all admins. Pick an ability to switch it on or off for them.
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, MessageFlags } = require('discord.js');
 const access = require('./access');
 const { isOwner } = require('./permissions');
 const { audit } = require('./diagnostics');
 
-const BLUE = 0x5865F2;
+const ui = require('./ownerUi');
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const mark = (cap) => access.adminAllowed(cap) ? '✅' : '⛔';
 
+ui.helpFor('access', 'People listed in ADMIN_IDS are bot admins. Pick an ability to switch it on or off for them. You, the owner, can always do everything, and only you can change this page.\n\nReset to default puts every ability back to how it started.');
 function view(note) {
-  const lines = access.CAPS.map(c => `${mark(c.key)} **${c.label}**${access.isChanged(c.key) ? ' *(changed)*' : ''}\n${c.desc}`);
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Access for bot admins').setDescription([note,
-    'People listed in `ADMIN_IDS` get what is ticked below. You, the owner, can always do everything, and only you can change this screen.', '',
-    ...lines].filter(x => x !== undefined && x !== null).join('\n').slice(0, 3900));
+  const embed = ui.screen({ section: 'Access', title: 'Access for bot admins', note,
+    intro: ['People listed in ADMIN_IDS get what is ticked below. You, the owner, can always do everything, and only you can change this screen.', '',
+      ...access.CAPS.map(c => `${mark(c.key)} **${c.label}**${access.isChanged(c.key) ? ' *(changed)*' : ''}\n${c.desc}`)].join('\n').slice(0, 3900) });
   // Discord allows 25 options in one menu, so a long list is split across several.
   const menus = [];
   for (let i = 0; i < access.CAPS.length; i += 25) {
@@ -25,7 +25,8 @@ function view(note) {
   }
   const changed = access.CAPS.some(c => access.isChanged(c.key));
   return { embeds: [embed], components: [...menus, row(
-    new ButtonBuilder().setCustomId('owner:acc_reset').setLabel('Back to the defaults').setStyle(ButtonStyle.Danger).setDisabled(!changed),
+    new ButtonBuilder().setCustomId('owner:acc_reset').setLabel('Reset to default').setStyle(ButtonStyle.Danger).setDisabled(!changed),
+    ui.helpButton('access'),
     new ButtonBuilder().setCustomId('owner:to:grp_control').setLabel('Back').setStyle(ButtonStyle.Secondary))] };
 }
 

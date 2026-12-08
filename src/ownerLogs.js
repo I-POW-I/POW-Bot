@@ -9,6 +9,7 @@ const logger = require('./logger');
 const { audit } = require('./diagnostics');
 
 const BLUE = 0x5865F2;
+const ui = require('./ownerUi');
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const WHAT = { TRACE: 'Everything, including very fine detail', DEBUG: 'Detail that helps when something is wrong', INFO: 'The normal amount', WARN: 'Only warnings and errors' };
@@ -18,18 +19,17 @@ const logging = () => globalConfig.get().logging || { level: null, tags: {} };
 const fromVariable = () => !logging().level && /^(trace|debug|info|warn)$/i.test(process.env.LOG_LEVEL || '');
 const defaultLevel = () => logging().level ? logging().level.toUpperCase() : (fromVariable() ? process.env.LOG_LEVEL.toUpperCase() : 'INFO');
 
+ui.helpFor('logs', 'How much the console prints. Trace shows everything, Debug adds detail for fixing problems, Info is the normal amount, and Warn hides everything but problems. Warnings and errors always show.\n\nPick a level for everything, or a different level for one category. Changes apply within a few seconds.');
 function view(note) {
   const tags = Object.entries(logging().tags || {});
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Logs').setDescription([note,
-    'How much the console prints. Warnings and errors always show, whatever you pick.', '',
-    `**Everything:** ${cap(defaultLevel())}. ${WHAT[defaultLevel()] || ''}${fromVariable() ? ' (from the `LOG_LEVEL` variable until you pick one here)' : ''}`,
-    `**Different for one category:** ${tags.length ? tags.map(([t, l]) => `${t}: ${cap(String(l).toUpperCase())}`).join(', ') : 'none'}`, '',
-    '**Trace** shows everything, **Debug** adds detail for fixing problems, **Info** is the normal amount, **Warn** hides everything but problems. Changes apply within a few seconds.'].filter(x => x !== undefined && x !== null).join('\n'));
+  const embed = ui.screen({ section: 'Logs', title: 'Logs', note, intro: 'How much the console prints. Warnings and errors always show, whatever you pick.',
+    fields: [['Everything', `${cap(defaultLevel())}. ${WHAT[defaultLevel()] || ''}${fromVariable() ? ' (from the LOG_LEVEL variable until you pick one here)' : ''}`],
+      ['Different for one category', tags.length ? tags.map(([t, l]) => `${t}: ${cap(String(l).toUpperCase())}`).join(', ') : 'None']] });
   const level = new StringSelectMenuBuilder().setCustomId('owner:lg_level').setPlaceholder('Level for everything…')
     .addOptions(logger.LEVELS.map(l => ({ label: cap(l), value: l, description: WHAT[l], default: defaultLevel() === l })));
   const tag = new StringSelectMenuBuilder().setCustomId('owner:lg_tag').setPlaceholder('A different level for one category…')
     .addOptions(logger.TAGS.map(t => ({ label: t, value: t, description: logging().tags?.[t] ? `Now: ${cap(String(logging().tags[t]).toUpperCase())}` : 'Uses the level for everything' })));
-  return { embeds: [embed], components: [row(level), row(tag), row(btn('owner:lg_reset', 'Reset', ButtonStyle.Danger, !logging().level && !tags.length), btn('owner:to:grp_monitor', 'Back'))] };
+  return { embeds: [embed], components: [row(level), row(tag), row(btn('owner:lg_reset', 'Reset to default', ButtonStyle.Danger, !logging().level && !tags.length), ui.helpButton('logs'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
 function viewTag(t) {

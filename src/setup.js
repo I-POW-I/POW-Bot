@@ -57,8 +57,8 @@ const botPermissions = require('./botPermissions');
 const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
-  BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
-  channelSelect, roleSelect, missingIn, respond,
+  GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood,
+  channelSelect, roleSelect, missingIn, respond, HELP, helpEmbed, helpFor, screen, bar,
 } = require('./setupKit');
 
 const { LOG_TYPES } = require('./logs');
@@ -279,19 +279,14 @@ async function viewHome(guild, note) {
 
 async function viewCheck(guild) {
   const { problems, good, tips } = await checkPermissions(guild);
-  const embed = new EmbedBuilder()
-    .setColor(problems.length ? RED : tips.length ? AMBER : GREEN)
-    .setTitle('Permission check')
-    .setDescription(problems.length
-      ? `Found **${problems.length}** problem(s) that would stop features working:\n\n${problems.join('\n')}`
-      : '**Everything you have set up is working.**');
-  if (tips.length) embed.addFields({ name: 'Worth fixing', value: tips.join('\n\n').slice(0, 1000) });
-  if (good.length) embed.addFields({ name: 'Working', value: good.join('\n').slice(0, 1000) });
+  const fields = [];
+  if (tips.length) fields.push(['Worth fixing', tips.join('\n\n').slice(0, 1000)]);
+  if (good.length) fields.push(['Working', good.join('\n').slice(0, 1000)]);
   const seen = require('./serverProblems').recent(guild.id);
-  if (seen.length) embed.addFields({ name: 'Seen recently (since the bot last restarted)', value: seen.slice(0, 5).map(e => `• ${e.what}${e.channelId ? ` in <#${e.channelId}>` : ''}${e.needs ? ` — needs ${e.needs}` : ''}${e.count > 1 ? ` (×${e.count})` : ''}, <t:${Math.floor(e.at / 1000)}:R>`).join('\n').slice(0, 1000) });
+  if (seen.length) fields.push(['Seen recently (since the bot last restarted)', seen.slice(0, 5).map(e => `• ${e.what}${e.channelId ? ` in <#${e.channelId}>` : ''}${e.needs ? ` — needs ${e.needs}` : ''}${e.count > 1 ? ` (×${e.count})` : ''}, <t:${Math.floor(e.at / 1000)}:R>`).join('\n').slice(0, 1000)]);
   const notify = require('./serverProblems').notifyOn(guild.id);
-  embed.addFields({ name: 'Owner message', value: notify ? 'The server owner gets a message when I\'m refused somewhere, once a day per problem.' : 'Switched off. The owner is not messaged about permission problems.' });
-  embed.addFields({ name: 'Keeping me trouble free', value: 'Leave my role near the top of the role list and don\'t block it in channel or category settings. I never need Administrator, except for the optional full protection invite (see the Fix guides).' });
+  fields.push(['Owner message', notify ? 'The server owner gets a message when I\'m refused somewhere, once a day per problem.' : 'Switched off. The owner is not messaged about permission problems.']);
+  fields.push(['Keeping me trouble free', 'Leave my role near the top of the role list and don\'t block it in channel or category settings. I never need Administrator, except for the optional full protection invite (see the Fix guides).']);
   // the guides that match what was found
   const me = guild.members.me;
   const found = require('./fixGuides').forCheck({
@@ -300,13 +295,16 @@ async function viewCheck(guild) {
     blind: problems.some(p => /I'm missing/.test(p)) || tips.some(t => /can't see|can't join/.test(t)),
     noAudit: problems.some(p => /View Audit Log/.test(p)),
   });
-  if (found.length) embed.addFields({ name: 'Guides for this', value: found.map(g => `**${g.title}**: ${g.see}`).join('\n').slice(0, 1000) });
+  if (found.length) fields.push(['Guides for this', found.map(g => `**${g.title}**: ${g.see}`).join('\n').slice(0, 1000)]);
+  const embed = screen({ section: 'Permission check', title: 'Permission check', state: null, colour: problems.length ? RED : tips.length ? AMBER : GREEN,
+    intro: problems.length ? `Found **${problems.length}** problem(s) that would stop features working:\n\n${problems.join('\n')}` : '**Everything you have set up is working.**', fields });
+  embed.data.fields.forEach(f => { f.inline = false; });
   const buttons = [
     new ButtonBuilder().setCustomId('setup:check').setLabel('Check again').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(found.length ? `setup:fixes:go:${found[0].id}` : 'setup:fixes').setLabel(found.length ? `Fix: ${found[0].title}`.slice(0, 80) : 'Fix guides').setStyle(found.length ? ButtonStyle.Success : ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('setup:check:notify').setLabel(`Owner message ${notify ? 'ON' : 'OFF'}`).setStyle(notify ? ButtonStyle.Success : ButtonStyle.Secondary),
   ];
-  const rows = [new ActionRowBuilder().addComponents(...buttons, backButton())];
+  const rows = [bar({ extra: buttons, help: 'check', back: ['home', 'Back'] })];
   const link = require('./invites').buttons(guild.id, ['standard']);
   if (link.length || found.length > 1) rows.push(new ActionRowBuilder().addComponents(...link, ...(found.length > 1 ? [new ButtonBuilder().setCustomId('setup:fixes').setLabel('All fix guides').setStyle(ButtonStyle.Secondary)] : [])));
   return { embeds: [embed], components: rows };
@@ -318,34 +316,32 @@ const refreshLabel = (m) => (m ? `delete and post again every ${m === 60 ? 'hour
 function viewPanel(guild, note) {
   const c = getGuildConfig(guild.id);
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Voice panel').setDescription([note,
-      `Current panel: ${c.panelChannelId ? chan(c.panelChannelId) : '*not posted*'}`,
-      `Refresh: ${refreshLabel(c.panelRepostMinutes)}`,
-      `Pinned: ${c.panelPin ? (c.panelRepostMinutes ? 'on, but only while it edits in place (it is posted again here, which would pin a new message every time)' : 'on') : 'off'}`,
-      '', 'Pick a channel and I\'ll post the live control panel there (an old panel is replaced). Members use its buttons to make me join/leave and look up voice stats.',
-      '', 'The panel updates every minute. It can edit itself in place, or delete and post again every few minutes so its sent time stays fresh.'].filter(Boolean).join('\n'))],
+    embeds: [screen({ section: 'Voice panel', title: 'Voice panel', state: null, note,
+      intro: 'Pick a channel and I\'ll post the live control panel there (an old panel is replaced). Members use its buttons to make me join or leave and to look up voice stats. The panel updates every minute. It can edit itself in place, or delete and post again every few minutes so its sent time stays fresh.',
+      fields: [['Current panel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted'], ['Refresh', refreshLabel(c.panelRepostMinutes)],
+        ['Pinned', c.panelPin ? (c.panelRepostMinutes ? 'On, but only while it edits in place (it is posted again here, which would pin a new message every time)' : 'On') : 'Off']] })],
     components: [channelSelect('setup:panel:set', 'Post the control panel in…', c.panelChannelId),
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panelstyle').setLabel('Buttons and look').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panel:pin').setLabel(`Pin it: ${c.panelPin ? 'On' : 'Off'}`).setStyle(c.panelPin ? ButtonStyle.Success : ButtonStyle.Secondary), backButton())],
+      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panelstyle').setLabel('Buttons and look').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panel:pin').setLabel(`Pin it: ${c.panelPin ? 'On' : 'Off'}`).setStyle(c.panelPin ? ButtonStyle.Success : ButtonStyle.Secondary)),
+      bar({ help: 'panel', back: ['home', 'Back'] })],
   };
 }
 
 function viewVerify(guild, note) {
   const s = verification.settings(guild.id);
   const membersLog = getLogChannel(guild.id, 'verify');
-  const desc = [note,
-    `**Verified role** — ${role(s.roleId)}`,
-    `**Unverified role** — ${role(s.unverifiedRoleId)} *(given on join, removed when verified)*`,
-    `**Method** — ${s.mode === 'captcha' ? 'human check (type the code in a picture)' : 'one-click button'}`,
-    `**Rules** — min account age: ${s.minAgeDays ? `${s.minAgeDays} day(s)` : 'off'} · auto-remove unverified: ${s.kickMinutes ? `after ${s.kickMinutes} min` : 'off'}`,
-    `**DM prompt on join** — ${onOff(s.dmOnJoin)}`,
-    `**Approve and Kick buttons on the staff log** — ${s.staffButtons ? (s.roleId && s.messageId ? 'on' : 'on, but only shown once the role is chosen and the message is posted') : 'off'}${s.minAgeDays && !s.staffButtons ? '\n⚠️ A minimum account age is set but the buttons are off, so staff have to give the role by hand to a member who is turned away.' : ''}`,
-    `**Verification message** — ${s.channelId ? chan(s.channelId) : '*not posted*'}`,
-    `**Staff log** — ${chan(membersLog)} *(set under Logs → Verification)*`,
-    '',
-    '_Only what Discord shows about an account is used (age, badges, avatar). No emails, IPs or locations are collected._',
-  ].filter(v => v !== null && v !== undefined).join('\n');
+  const embedV = screen({ section: 'Verification', title: 'Verification', state: !s.roleId ? 'off' : s.messageId ? 'on' : 'setup', note,
+    intro: 'Only what Discord shows about an account is used (age, badges, avatar). No emails, IPs or locations are collected.',
+    fields: [
+      ['Verified role', role(s.roleId)], ['Unverified role', `${role(s.unverifiedRoleId)} (given on join, removed when verified)`],
+      ['Method', s.mode === 'captcha' ? 'Human check (type the code in a picture)' : 'One-click button'],
+      ['Rules', `Minimum account age: ${s.minAgeDays ? `${s.minAgeDays} day(s)` : 'off'} · auto-remove unverified: ${s.kickMinutes ? `after ${s.kickMinutes} min` : 'off'}`],
+      ['DM prompt on join', onOff(s.dmOnJoin)],
+      ['Approve and Kick buttons on the staff log', `${s.staffButtons ? (s.roleId && s.messageId ? 'On' : 'On, but only shown once the role is chosen and the message is posted') : 'Off'}${s.minAgeDays && !s.staffButtons ? '\nA minimum account age is set but the buttons are off, so staff have to give the role by hand to a member who is turned away.' : ''}`],
+      ['Verification message', s.channelId ? chan(s.channelId) : 'Not posted'], ['Staff log', `${chan(membersLog)} (set under Logs → Verification)`],
+    ] });
+  embedV.data.fields.forEach(f => { f.inline = false; });
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Verification').setDescription(desc)],
+    embeds: [embedV],
     components: [
       roleSelect('setup:verify:role', 'Role members get when verified', s.roleId, true),
       roleSelect('setup:verify:unv', 'Unverified role (optional)', s.unverifiedRoleId, true),
@@ -357,20 +353,13 @@ function viewVerify(guild, note) {
         new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Rules…').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('setup:verifylook').setLabel('Look and wording…').setStyle(ButtonStyle.Secondary),
       ),
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId),
-        backButton(),
-      ),
+      bar({ extra: [new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId)], help: 'verify', back: ['home', 'Back'] }),
     ],
   };
 }
 
 function viewControl(guild, note, feature) {
   const access = require('./featureAccess'), c = getGuildConfig(guild.id);
-  const lines = Object.entries(access.FEATURES).map(([key, f]) => {
-    const roles = access.rolesFor(guild.id, key);
-    return `**${f.label}** (${f.detail}): ${f.needText}${roles.length ? `, or ${roles.map(r => `<@&${r}>`).join(' ')}` : ''}`;
-  });
   const picked = access.FEATURES[feature] ? feature : null;
   const featureMenu = new StringSelectMenuBuilder().setCustomId('setup:control:feat').setPlaceholder('Give roles access to one feature…')
     .addOptions(Object.entries(access.FEATURES).map(([key, f]) => ({ label: f.label, description: f.detail, value: key, default: key === picked })));
@@ -380,12 +369,11 @@ function viewControl(guild, note, feature) {
     const now = access.rolesFor(guild.id, picked).filter(r => guild.roles.cache.has(r)); if (now.length) menu.setDefaultRoles(now);
     components.push(new ActionRowBuilder().addComponents(menu));
   }
-  components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:control:reset').setLabel('Reset all').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('setup:commands').setLabel('Command rules').setStyle(ButtonStyle.Secondary), backButton()));
+  components.push(bar({ reset: 'setup:control:reset', extra: [new ButtonBuilder().setCustomId('setup:commands').setLabel('Command rules').setStyle(ButtonStyle.Secondary)], help: 'control', back: ['home', 'Back'] }));
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Who can do what').setDescription([note,
-      `**Bot managers:** ${role(c.botControlRoleId)}`, '',
-      ...lines, '',
-      'Anyone with the permission shown can always use the feature. A role added here lets people without that permission use it too. Roles never take anything away. *Changing this needs the Administrator permission.*'].filter(v => v !== null && v !== undefined).join('\n'))],
+    embeds: [screen({ section: 'Who can do what', title: 'Who can do what', state: null, note,
+      intro: 'Anyone with the permission shown can always use the feature. A role added here lets people without that permission use it too. Roles never take anything away. Changing this needs the Administrator permission.',
+      fields: [['Bot managers', role(c.botControlRoleId)], ...Object.entries(access.FEATURES).map(([key, f]) => { const roles = access.rolesFor(guild.id, key); return [`${f.label} (${f.detail})`, `${f.needText}${roles.length ? `, or ${roles.map(r => `<@&${r}>`).join(' ')}` : ''}`]; })] })],
     components,
   };
 }
@@ -393,14 +381,19 @@ function viewControl(guild, note, feature) {
 function viewAnnounce(guild, note) {
   const c = getGuildConfig(guild.id);
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Announcements').setDescription([note,
-      `Channel: ${c.announceChannelId ? chan(c.announceChannelId) : '*not set (the bot falls back to the panel or system channel)*'}`, '',
-      'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare, and you can change this channel at any time.'].filter(Boolean).join('\n'))],
+    embeds: [screen({ section: 'Announcements', title: 'Announcements', state: c.announceChannelId ? 'on' : 'setup', note,
+      intro: 'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare, and you can change this channel at any time.',
+      fields: [['Channel', c.announceChannelId ? chan(c.announceChannelId) : 'Not set (the bot falls back to the panel or system channel)']] })],
     components: [channelSelect('setup:announce:set', 'Announcement channel', c.announceChannelId),
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:announce:clear').setLabel('Clear').setStyle(ButtonStyle.Danger), backButton())],
+      bar({ reset: 'setup:announce:clear', help: 'announce', back: ['home', 'Back'] })],
   };
 }
 
+helpFor('panel', 'The live voice panel members use to make the bot join or leave and to look up voice stats. Pick a channel to post it there; an old panel is replaced.\n\nChange refresh decides whether it edits itself in place every minute or is deleted and posted again every few minutes. Buttons and look opens the button and style options.');
+helpFor('verify', 'Pick the role members get when verified and, if you like, an unverified role they get on join. Choose the method (one-click button or a human check), then post the verification message.\n\nRules sets a minimum account age and auto-removal of members who never verify. Staff buttons add Approve and Kick to the staff log. Reset verification puts everything back to nothing set, off.');
+helpFor('control', 'Anyone with the Discord permission shown for a feature can always use it. Bot managers can use every feature. Roles you add for one feature let people without that permission use just that feature. Roles never take anything away.\n\nChanging this needs the Administrator permission. Reset to default clears the bot managers and every added role.');
+helpFor('announce', 'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare. If no channel is set, the bot falls back to the panel or system channel.\n\nReset to default clears the channel.');
+helpFor('check', 'Checks that I have what I need to do everything you have set up, and lists what to fix. Check again runs it again after you change something.\n\nOwner message decides whether the server owner is messaged (once a day per problem) when I am refused somewhere.');
 const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, control: viewControl, announce: viewAnnounce, check: viewCheck };
 
 async function postPanel(guild, channel, client, by) {
@@ -443,6 +436,7 @@ async function handleInteraction(interaction, client) {
 
   const [, page, action, arg] = id.split(':');
   const by = interaction.user;
+  if (action === 'help' && HELP.has(page)) return await interaction.reply({ embeds: [helpEmbed(page, (PAGES.find(p => p.value === page) || {}).label)], flags: ephemeral }), true;   // the Help button on any page
   const done = (a, details) => audit({ action: `Setup: ${a}`, actor: by, guild, details });
   const show = async (name, ...args) => respond(interaction, await (kitFor(name) ? kitFor(name).VIEWS[name](guild, by, ...args) : VIEWS[name](guild, ...args)));
 
@@ -456,6 +450,7 @@ async function handleInteraction(interaction, client) {
     return await show('check'), true;
   }
   if (page === 'check') return await show('check'), true;
+  if (action === 'sw') return await show(page, await require('./setupSwitches').togglePage(guild, by, page)), true;   // the On/Off button on a page that has a single switch
   if (kitFor(page)) return await kitFor(page).handle(interaction, { guild, by, client, page, action, arg }), true;
   if (['panel', 'verify', 'control', 'announce'].includes(page) && !action) return await show(page), true;
 
@@ -576,4 +571,4 @@ async function handleInteraction(interaction, client) {
   return false;
 }
 
-module.exports = { PAGES, GROUPS, handleInteraction, viewHome, viewControl, summary, checkPermissions, LOG_TYPES };
+module.exports = { PAGES, GROUPS, VIEWS, handleInteraction, viewHome, viewControl, summary, checkPermissions, LOG_TYPES };

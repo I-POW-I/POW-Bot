@@ -1,16 +1,6 @@
 /**
  * Server templates: a saved copy of a server's roles, categories, channels and permissions, and optionally some of the
  * bot's own settings, that another server (or the same one later) can add.
- *
- *   capture(guild, { settings })      → what a template holds, from a live server
- *   prepare(guild, data)              → what adding it would do, set against what the server has. Reads only
- *   apply(guild, ...)                 → adds what is missing, matched by name. Never deletes or edits anything that exists
- *   captureSettings / applySettings   the optional bot settings, group by group, with an undo
- *   save / share / approve / ...      the saved copies, sharing, the share code and the owner's review
- *
- * Nothing about people is kept: no member permission overrides, no user ids, no messages. Administrator is never carried
- * over (a template cannot hand out the keys to a server). Anything that reaches here from another server is treated as
- * untrusted and rebuilt field by field in sanitise() before it is used.
  */
 
 const crypto = require('node:crypto');
@@ -40,8 +30,6 @@ function perms(v) {
   return String((b & ALL_BITS) & ~P.Administrator);
 }
 const plainBits = (v) => { try { const b = BigInt(String(v ?? '0')); return String(b < 0n ? 0n : b & ALL_BITS); } catch { return '0'; } };
-
-// ── What a template holds ─────────────────────────────────────────────────────
 
 /** Forum tags: up to twenty, a name of up to twenty characters, an optional plain emoji, and whether only staff may use it. */
 function cleanTags(raw) {
@@ -145,8 +133,6 @@ function outline(data, max = 3200) {
 const POWERFUL = P.ManageGuild | P.ManageRoles | P.ManageChannels | P.BanMembers | P.KickMembers | P.ManageWebhooks | P.MentionEveryone | P.ModerateMembers;
 const powerfulRoles = (data) => data.roles.filter(r => BigInt(r.permissions) & POWERFUL).map(r => r.name);
 
-// ── Adding a layout ───────────────────────────────────────────────────────────
-
 const running = new Set();
 const isRunning = (guildId) => running.has(String(guildId));
 
@@ -209,8 +195,6 @@ function prepare(guild, raw) {
   if (!add.roles && !add.channels) notes.push('This server already has everything in it, matched by name, so there is nothing to add.');
   return { snap, add, have, notes, blockers };
 }
-
-// ── Letting the bot in, and putting an existing server right ──────────────────
 
 /** What the bot needs in a channel that other people are kept out of or may not write in: it can then post there with no Administrator. */
 const BOT_IN_CHANNEL = P.ViewChannel | P.SendMessages | P.SendMessagesInThreads | P.EmbedLinks | P.AttachFiles | P.ReadMessageHistory
@@ -360,8 +344,6 @@ async function apply(guild, raw, { by = null, label = 'a template', sync = false
     return { ok: false, error: 'Something went wrong while adding it. Nothing that was already here was changed.' };
   } finally { running.delete(guild.id); }
 }
-
-// ── The optional bot settings ─────────────────────────────────────────────────
 
 /**
  * The groups a template can carry. Each lists exactly which saved settings belong to it: nothing outside these is ever
@@ -537,8 +519,6 @@ function undoSettings(guild, { by = null } = {}) {
   audit({ action: 'Template settings undone', actor: by, guild, details: u.name || '' });
   return { ok: true, name: u.name };
 }
-
-// ── Saved templates, sharing and review ───────────────────────────────────────
 
 const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0, O, 1, I or L: nothing to mix up when reading a code out
 const newCode = () => { let s = ''; for (let i = 0; i < 8; i++) s += CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]; return `${s.slice(0, 4)}-${s.slice(4)}`; };

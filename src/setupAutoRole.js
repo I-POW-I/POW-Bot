@@ -6,7 +6,7 @@
  * customIds: setup:autorole[:<action>[:<page>]]   actions: roles · when · clear · pg · bots · dly · dlym · age · agem · agemode · rej · log
  */
 
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const kit = require('./setupKit');
 const welcome = require('./welcome');
 const ar = require('./autoRoles');
@@ -14,7 +14,9 @@ const guard = require('./roleGuard');
 const { setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 
-const { BLUE, role, chan, noteBad, noteGood, backButton, respond, missingIn } = kit;
+const { role, chan, noteBad, noteGood, respond, missingIn, screen, bar } = kit;
+
+kit.helpFor('autorole', 'Roles every new member gets by themselves, and when they get them. People and bots have their own lists.\n\n**When** decides the moment: straight away, after they accept the rules screening, after they pass verification, or after Discord onboarding. If Verification is on it decides who gets which role.\n\n**Waiting and rules** adds a wait, a minimum account age, what to do with members who come back, and a log channel.\n\nOn/Off pauses all auto roles without losing your list. Reset to default clears the lists and the timing.\n\nRoles to pick from later (games, pings, colours) belong in Role menus.');
 const PAGES = ['autorole'];
 const owns = (page) => PAGES.includes(page);
 const SUBS = ['bots', 'rules'];
@@ -36,48 +38,50 @@ function viewAutoRole(guild, user, note, sub = null) {
   ];
 
   if (sub === 'bots') {
-    const embed = new EmbedBuilder().setColor(BLUE).setTitle('Auto roles: bots').setDescription([note,
-      'Roles a new **bot** gets the moment it joins, like a "Bots" role. People never get these, and bots never get the roles for people.',
-      `**Roles for bots:** ${bots.length ? `\n${roleList(guild, bots).join('\n')}` : '*none*'}`].filter(Boolean).join('\n\n'));
+    const embed = screen({ section: 'Auto roles', title: 'Roles for bots', state: bots.length ? 'on' : 'off', note,
+      intro: 'Roles a new bot gets the moment it joins, like a "Bots" role. People never get these, and bots never get the roles for people.',
+      fields: [['Roles for bots', bots.length ? roleList(guild, bots).join('\n') : 'None']] });
     const menu = new RoleSelectMenuBuilder().setCustomId('setup:autorole:bots').setPlaceholder('Roles to give every new bot').setMinValues(0).setMaxValues(ar.MAX_ROLES);
     if (bots.length) menu.setDefaultRoles(...bots);
-    return { embeds: [embed], components: [row(menu), row(backButton('autorole'))] };
+    return { embeds: [embed], components: [row(menu), bar({ back: ['autorole', 'Back'] })] };
   }
 
   if (sub === 'rules') {
     const log = guild.channels.cache.get(s.logChannelId) ? s.logChannelId : null;
-    const embed = new EmbedBuilder().setColor(BLUE).setTitle('Auto roles: waiting and rules').setDescription([note,
-      'These apply to people, not bots.',
-      `**Wait before giving them:** ${s.delayMin ? minutesText(s.delayMin) : 'no wait'}\n*Counted from the moment they would get them. A short wait gives your other bots time to act first.*`,
-      `**The account has to be at least:** ${s.minAgeDays ? `${s.minAgeDays} day${s.minAgeDays === 1 ? '' : 's'} old` : 'any age'}${s.minAgeDays ? `\n*If it is younger: ${s.ageMode === 'wait' ? 'they get the roles once the account is old enough' : 'they never get them'}.*` : ''}`,
-      `**Members who come back:** ${s.rejoin === 'skip' ? 'do not get the roles again' : 'get the roles again'}\n*Uses the join and leave history, which is kept for 90 days.*`,
-      `**Log channel:** ${chan(log)}\n*A line each time roles are given, skipped or have to wait.*`].join('\n\n'));
+    const embed = screen({ section: 'Auto roles', title: 'Waiting and rules', state: null, note, intro: 'These apply to people, not bots.',
+      fields: [
+        ['Wait before giving them', `${s.delayMin ? minutesText(s.delayMin) : 'No wait'}\nA short wait gives your other bots time to act first.`],
+        ['Account has to be', s.minAgeDays ? `At least ${s.minAgeDays} day${s.minAgeDays === 1 ? '' : 's'} old\nIf younger: ${s.ageMode === 'wait' ? 'they get the roles once the account is old enough' : 'they never get them'}` : 'Any age'],
+        ['Members who come back', `${s.rejoin === 'skip' ? 'Do not get the roles again' : 'Get the roles again'}\nUses the join and leave history, kept for 90 days.`],
+        ['Log channel', `${chan(log)}\nA line each time roles are given, skipped or have to wait.`],
+      ] });
     const logMenu = new ChannelSelectMenuBuilder().setCustomId('setup:autorole:log').setPlaceholder('A channel for the log (optional)').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1);
     if (log) logMenu.setDefaultChannels(log);
     return { embeds: [embed], components: [row(logMenu),
-      row(btn('setup:autorole:dly', 'Wait first…'), btn('setup:autorole:age', 'Account age…'), btn('setup:autorole:agemode', `Too new: ${s.ageMode === 'wait' ? 'wait' : 'skip'}`, ButtonStyle.Secondary, !s.minAgeDays), btn('setup:autorole:rej', `Coming back: ${s.rejoin === 'skip' ? 'skip' : 'again'}`), backButton('autorole'))] };
+      row(btn('setup:autorole:dly', 'Wait first…'), btn('setup:autorole:age', 'Account age…'), btn('setup:autorole:agemode', `Too new: ${s.ageMode === 'wait' ? 'wait' : 'skip'}`, ButtonStyle.Secondary, !s.minAgeDays), btn('setup:autorole:rej', `Coming back: ${s.rejoin === 'skip' ? 'skip' : 'again'}`)), bar({ back: ['autorole', 'Back'] })] };
   }
 
   const lines = roleList(guild, humans);
   const extras = [s.delayMin ? `waits ${minutesText(s.delayMin)}` : null, s.minAgeDays ? `account at least ${s.minAgeDays} day${s.minAgeDays === 1 ? '' : 's'} old` : null, s.rejoin === 'skip' ? 'not for returning members' : null, s.logChannelId ? 'logged' : null].filter(Boolean);
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Auto roles').setDescription([note,
-    'Roles every new member gets by themselves. A member who already has a role is skipped.',
-    `**Roles for people:** ${humans.length ? '' : '*none*'}${lines.length ? `\n${lines.join('\n')}` : ''}`,
-    `**They get them:** ${welcome.WHEN[when].label}\n*${welcome.WHEN[when].desc}*`,
-    `**Roles for bots:** ${bots.length ? bots.map(role).join(' ') : '*none*'}`,
-    extras.length ? `**Also:** ${extras.join(' · ')}` : null,
-    ...warnings,
-    '*Roles to pick from later (games, pings, colours) belong in **Role menus**.*',
-  ].filter(v => v !== null && v !== undefined && v !== '').join('\n\n'));
+  const embed = screen({
+    section: 'Auto roles', title: 'Auto roles', state: !s.on ? 'off' : (humans.length || bots.length ? 'on' : 'setup'),
+    note: [note, ...warnings].filter(Boolean).join('\n\n') || null,
+    intro: 'Gives every new member the roles you pick, by itself. A member who already has a role is skipped.',
+    fields: [
+      ['Roles for people', lines.length ? lines.join('\n') : 'None'],
+      ['They get them', `${welcome.WHEN[when].label}\n${welcome.WHEN[when].desc}`],
+      ['Roles for bots', bots.length ? bots.map(role).join(' ') : 'None'],
+      ['Also', extras.length ? extras.join(' · ') : 'Nothing else'],
+    ],
+  });
 
   const roleMenu = new RoleSelectMenuBuilder().setCustomId('setup:autorole:roles').setPlaceholder('Roles to give every new member').setMinValues(0).setMaxValues(ar.MAX_ROLES);
   if (humans.length) roleMenu.setDefaultRoles(...humans);
   const whenMenu = new StringSelectMenuBuilder().setCustomId('setup:autorole:when').setPlaceholder('When they get the roles')
     .addOptions(Object.entries(welcome.WHEN).map(([value, w]) => ({ label: w.label, value, description: w.desc.slice(0, 100), default: when === value })));
-  const buttons = [btn('setup:autorole:pg:bots', 'Bot roles…'), btn('setup:autorole:pg:rules', 'Waiting and rules…'), btn('setup:autorole:clear', 'Remove all', ButtonStyle.Danger, !humans.length && !bots.length)];
+  const buttons = [btn('setup:autorole:pg:bots', 'Bot roles…', ButtonStyle.Primary), btn('setup:autorole:pg:rules', 'Waiting and rules…', ButtonStyle.Primary), btn('setup:autorole:clear', 'Remove all', ButtonStyle.Danger, !humans.length && !bots.length)];
   if (verifying) buttons.push(btn('setup:verify', 'Verification…'));
-  buttons.push(backButton());
-  return { embeds: [embed], components: [row(roleMenu), row(whenMenu), row(...buttons)] };
+  return { embeds: [embed], components: [row(roleMenu), row(whenMenu), row(...buttons), bar({ toggle: { id: 'setup:autorole:tg', on: s.on }, reset: 'setup:autorole:rs', help: 'autorole' })] };
 }
 
 const VIEWS = { autorole: viewAutoRole };
@@ -88,6 +92,13 @@ async function handle(interaction, { guild, by, action, arg }) {
   const patch = (o) => setGuildConfig(guild.id, o);
   if (!action) return show();
 
+  if (action === 'tg') { await interaction.deferUpdate(); const now = ar.settings(guild.id).on; patch({ autoRolesOff: now ? true : null }); done(now ? 'paused' : 'resumed'); return show(noteGood(now ? 'Auto roles are paused. Your list is kept.' : 'Auto roles are on.')); }
+  if (action === 'rs') {
+    await interaction.deferUpdate();
+    patch({ welcomeRoleIds: [], welcomeRoleWhen: null, autoBotRoleIds: [], autoDelayMin: null, autoMinAgeDays: null, autoAgeMode: null, autoRejoin: null, autoLogChannelId: null, autoRolesOff: null });
+    done('reset to defaults');
+    return show(noteGood('Back to the defaults. Nobody gets roles until you pick some.'));
+  }
   if (action === 'pg') { await interaction.deferUpdate(); return show(null, SUBS.includes(arg) ? arg : null); }
 
   if (action === 'roles' || action === 'bots') {

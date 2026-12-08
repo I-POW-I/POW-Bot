@@ -1,20 +1,11 @@
 /**
  * The POW-Bot support server, as a layout. Owner only (see ../ownerKit.js): it is not one of the starter templates and
  * no other server is ever offered it.
- *
- * It is built in the same shape a saved template uses, so adding it goes through the same careful code (matched by name,
- * nothing deleted), plus the extras the engine has for this: forum tags, the bot being let into read-only and hidden
- * channels, and putting roles and channels that already exist right.
- *
- * Names are written exactly as they will appear. Text channel names are already in the form Discord keeps them in
- * (lower case, dashes), so running it again matches what is there instead of making a second copy.
  */
 
 const { PermissionFlagsBits: P, ChannelType: T } = require('discord.js');
 
 const bits = (...names) => String(names.reduce((sum, n) => sum | P[n], 0n));
-
-// ── Roles ─────────────────────────────────────────────────────────────────────
 
 const PERMS = {
   none: '0',
@@ -75,8 +66,6 @@ const STAFF = ['Owner', 'Management', 'Admin', 'Moderator', 'Trial Moderator', '
 const MOD_UP = ['Owner', 'Management', 'Admin', 'Moderator'];
 const ADMIN_UP = ['Owner', 'Management', 'Admin'];
 const MANAGEMENT = ['Owner', 'Management'];
-
-// ── Channels ──────────────────────────────────────────────────────────────────
 
 const A = '〉';
 const cat = (emoji, name) => `◜${emoji}｜${name}◝`;
@@ -166,8 +155,6 @@ const CATEGORIES = [
   ] },
   { name: cat('📜', 'LOGS'), only: MOD_UP, logs: true, channels: LOGS.map(l => ({ name: logName(l), topic: l.topic, readOnly: true })) },
 ];
-
-// ── Building the layout ───────────────────────────────────────────────────────
 
 const KIND = { text: T.GuildText, voice: T.GuildVoice, news: T.GuildAnnouncement, forum: T.GuildForum };
 

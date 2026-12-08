@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.20.1
+
+A tidy-up of 5.20.0. Every page in `/setup` and `/owner` now looks and works the same way, and two small bugs are fixed. Nothing here needs a change in the Developer Portal.
+
+**Setup and owner pages**
+
+- **Same layout on every page.** Each page opens with the section line, whether the feature is On, Off or Needs setup, one plain sentence about it, and its settings listed underneath.
+- **The same buttons at the bottom.** Where a page has them, you will find On/Off, Preview, Reset to default, Help and Back in the same place. The On/Off button switches the whole feature; extra switches for single parts sit inside the page.
+- **A Help button on every page.** It explains the page in a few plain lines. Nothing that was on a page before has been removed; longer explanations moved behind Help.
+- **Auto roles can be paused.** Auto roles now has an On/Off button, so you can stop giving roles to new members without losing your settings.
+- **On/Off and Reset where you expect them.** Welcome & leave, Anti-nuke, Staff digest, Raid protection, AutoMod, Suggestions, Custom replies and the call card keep their On/Off in the bottom row, and pages such as Voice panel buttons, Announcements, Who can do what and Access have a Reset to default there too.
+
+**Fixes**
+
+- `/purge` and `/serverinfo` no longer show up in direct messages with the bot, where they could not work and caused an error. They are for servers only.
+- A command with a very long option text no longer breaks the command log entry.
+
+**Behind the scenes**
+
+- The last files that still had leftover comments and notes were tidied. Nothing about how the bot looks or behaves changed because of this.
+
 ## 5.20.0
 
 Tickets, applications, invite tracking and a message builder arrive, and every page in `/setup` and `/owner` now reads the same way. Turn on **Server Members** under Privileged Gateway Intents in the Developer Portal if it is not on already (invite tracking needs it), and use Update permissions once so the bot has the new permissions.

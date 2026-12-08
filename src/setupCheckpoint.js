@@ -19,7 +19,9 @@ const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 const { duration } = require('./duration');
 
-const { BLUE, GREEN, AMBER, chan, role, noteBad, noteGood, backButton, channelSelect, respond } = kit;
+const { BLUE, chan, role, noteBad, noteGood, backButton, channelSelect, respond, screen, bar } = kit;
+
+kit.helpFor('checkpoint', 'A channel no real member has a reason to post in. Spam bots and hacked accounts post in every channel they can see, so one of those posts lands here and the member is dealt with automatically: removed, softbanned, banned or timed out, as you choose. Staff are never actioned.\n\nThe channel carries a warning message telling real people not to post. Test it checks the setup without actioning anyone. More options holds exempt roles, timeout length and how far back messages are deleted.\n\nOn/Off switches it; the channel stays.');
 
 const PAGES = ['checkpoint'];
 const owns = (page) => PAGES.includes(page);
@@ -34,24 +36,17 @@ function viewCheckpoint(guild, user, note) {
   const s = cp.settings(guild.id);
   const channelOk = !!(s.channelId && guild.channels.cache.has(s.channelId));
   const problems = s.enabled || channelOk ? cp.diagnose(guild) : [];
-  const state = !channelOk ? '⚪ Not set up yet' : s.enabled ? (problems.length ? '🟠 On, but needs attention' : '🟢 On and working') : '⚪ Off';
-
-  const embed = new EmbedBuilder().setColor(!channelOk ? BLUE : s.enabled ? (problems.length ? AMBER : GREEN) : BLUE)
-    .setTitle('Security Check Point')
-    .setDescription([note,
-      'A trap channel for spam bots and hacked accounts. They post in every channel they can see, so one of those posts lands here, and the member is dealt with automatically. Staff are never actioned.',
-      '',
-      !channelOk ? '**Quick start:** press **Create the channel for me**. That is all you need to do. Everything below is optional.' : null,
-    ].filter(v => v != null).join('\n'))
-    .addFields(
-      { name: 'Status', value: state, inline: true },
-      { name: 'Caught so far', value: String(s.caught), inline: true },
-      { name: '​', value: '​', inline: true },
-      { name: 'Channel', value: chan(s.channelId), inline: true },
-      { name: 'When someone posts there', value: `${cp.ACTIONS[s.action].label}${s.action === 'timeout' ? ` for ${duration(cp.TIMEOUTS[s.timeout])}` : ''}`, inline: true },
-      { name: 'Logged in', value: effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : getLogChannel(guild.id, 'protect') ? ' *(your Bot protection log)*' : ' *(your Moderation log)*'}${logs.enabled(guild.id, 'botTrap') ? '' : ' · **switched off** in Logs'}` : '*nowhere yet*', inline: true },
-    );
-  if (problems.length) embed.addFields({ name: 'Needs attention', value: problems.map(p => `• ${p}`).join('\n').slice(0, 1000) });
+  const embed = screen({
+    section: 'Security Check Point', title: 'Security Check Point', state: !channelOk ? 'setup' : s.enabled ? (problems.length ? 'setup' : 'on') : 'off',
+    note: [note, !channelOk ? 'Quick start: press **Create the channel for me**. That is all you need to do. Everything below is optional.' : null, ...problems.map(p => noteBad(p))].filter(Boolean).join('\n') || null,
+    intro: 'A trap channel for spam bots and hacked accounts. They post in every channel they can see, so one of those posts lands here, and the member is dealt with automatically. Staff are never actioned.',
+    fields: [
+      ['Caught so far', String(s.caught)],
+      ['Channel', chan(s.channelId)],
+      ['When someone posts there', `${cp.ACTIONS[s.action].label}${s.action === 'timeout' ? ` for ${duration(cp.TIMEOUTS[s.timeout])}` : ''}`],
+      ['Logged in', effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : getLogChannel(guild.id, 'protect') ? ' *(your Bot protection log)*' : ' *(your Moderation log)*'}${logs.enabled(guild.id, 'botTrap') ? '' : ' · **switched off** in Logs'}` : '*nowhere yet*'],
+    ],
+  });
 
   const actionMenu = new StringSelectMenuBuilder().setCustomId('setup:checkpoint:action').setPlaceholder('What happens to someone who posts there?')
     .addOptions(Object.entries(cp.ACTIONS).map(([value, a]) => ({ label: value === 'softban' ? `${a.label} (recommended)` : a.label, value, description: a.desc, default: s.action === value })));
@@ -64,10 +59,9 @@ function viewCheckpoint(guild, user, note) {
       channelSelect('setup:checkpoint:log', 'Where should catches be logged?', s.logChannelId),
       new ActionRowBuilder().addComponents(
         button('setup:checkpoint:create', channelOk ? 'Create a new channel' : 'Create the channel for me', channelOk ? ButtonStyle.Secondary : ButtonStyle.Success),
-        button('setup:checkpoint:toggle', s.enabled ? 'Turn off' : 'Turn on', s.enabled ? ButtonStyle.Danger : ButtonStyle.Success, !channelOk),
         button('setup:checkpoint:test', 'Test it', ButtonStyle.Primary, !channelOk),
-        button('setup:checkpoint:more', 'More options')),
-      new ActionRowBuilder().addComponents(backButton('home', 'Back to setup'), button('setup:checkpoint:look', 'Edit the warning message'), ...(require('./channelStep').hasMade(guild, 'checkpoint') ? [button('setup:checkpoint:removemade', 'Remove the channel I made', ButtonStyle.Danger)] : [])),
+        button('setup:checkpoint:more', 'More options'), button('setup:checkpoint:look', 'Edit the warning message')),
+      bar({ toggle: { id: 'setup:checkpoint:toggle', on: s.enabled }, extra: require('./channelStep').hasMade(guild, 'checkpoint') ? [button('setup:checkpoint:removemade', 'Remove the channel I made', ButtonStyle.Danger)] : [], help: 'checkpoint', back: ['home', 'Back to setup'] }),
     ],
   };
 }

@@ -24,7 +24,9 @@ const looks = require('./ui/looks');
 const timers = require('./roleTimers');
 const { duration } = require('./duration');
 
-const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, missingIn, respond } = kit;
+const { BLUE, chan, noteBad, noteGood, backButton, channelSelect, missingIn, respond, screen, bar } = kit;
+
+kit.helpFor('roles', 'A role menu is a message where members choose their own roles. It can be a drop-down, a row of buttons or a set of reactions, in one of four modes: normal, unique, add only or remove only.\n\nEach role can have its own label, emoji, description and a limit on how many people can hold it. A menu can need a role to use it, cap how many roles a member can hold, make the roles run out after a time, show a Clear my roles button and sort its roles.\n\nEverything stays editable after posting: Save changes rewrites the posted message in place. The draft lives in memory only until it is posted or saved.');
 const PAGES = ['roles'];
 const owns = (page) => PAGES.includes(page);
 
@@ -55,16 +57,16 @@ const describeMenu = (m) => `${menus.TYPES[menus.typeOf(m)]} · ${menus.MODES[me
 
 function viewRoles(guild, user, note) {
   const list = menus.menus(guild.id);
-  const lines = [note,
-    'A role menu is a message where members choose their own roles: pronouns, game pings, colours, notification pings, anything. Make it a drop-down, buttons or reactions.',
-    '',
-    list.length ? list.map(m => `**${m.title}** in ${chan(m.channelId)}: ${m.roleIds.length} roles · ${describeMenu(m)}`).join('\n') : '*No menus yet.*',
-    '', '*My role has to be above the roles a menu hands out.*'].filter(v => v != null).join('\n');
+  const embed = screen({
+    section: 'Role menus', title: 'Role menus', state: list.length ? 'on' : 'off', note,
+    intro: 'A message where members choose their own roles: pronouns, game pings, colours, anything. Make it a drop-down, buttons or reactions.',
+    fields: [['Menus', list.length ? list.map(m => `**${m.title}** in ${chan(m.channelId)}: ${m.roleIds.length} roles · ${describeMenu(m)}`).join('\n').slice(0, 1000) : 'No menus yet'], ['Good to know', 'My role has to be above the roles a menu hands out.']],
+  });
   const components = [];
   if (list.length) components.push(row(new StringSelectMenuBuilder().setCustomId('setup:roles:open').setPlaceholder('Open a menu…').addOptions(list.map(m => ({ label: m.title.slice(0, 100), value: m.id, description: `${describeMenu(m)} · ${m.roleIds.length} roles` })))));
   components.push(row(new StringSelectMenuBuilder().setCustomId('setup:roles:preset').setPlaceholder('Start from an example…').addOptions(Object.entries(PRESETS).map(([k, p]) => ({ label: p.label, value: k, description: `${menus.TYPES[p.type]} · ${menus.MODES[p.mode].label}` })))));
-  components.push(row(btn('setup:roles:new', 'New menu', ButtonStyle.Primary, list.length >= menus.limitFor(guild.id)), backButton()));
-  return { embeds: [frame('Role menus', lines)], components };
+  components.push(bar({ extra: [btn('setup:roles:new', 'New menu', ButtonStyle.Primary, list.length >= menus.limitFor(guild.id))], help: 'roles' }));
+  return { embeds: [embed], components };
 }
 const VIEWS = { roles: (guild, user, note) => viewRoles(guild, user, note) };
 

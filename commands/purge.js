@@ -1,5 +1,5 @@
 const {
-  SlashCommandBuilder, MessageFlags, PermissionFlagsBits, EmbedBuilder,
+  SlashCommandBuilder, MessageFlags, PermissionFlagsBits, EmbedBuilder, InteractionContextType,
 } = require('discord.js');
 const { log }           = require('../src/logger');
 
@@ -8,6 +8,7 @@ module.exports = {
     .setName('purge')
     .setDescription('Delete a set number of messages from this channel (max 100)')
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageMessages)
+    .setContexts(InteractionContextType.Guild)
     .addIntegerOption(opt =>
       opt
         .setName('amount')

@@ -4,12 +4,14 @@
  *
  * customIds: setup:protection[:pick | :apply:<level> | :undo]
  */
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } = require('discord.js');
 const kit = require('./setupKit');
 const protection = require('./protection');
 const { audit } = require('./diagnostics');
 
-const { BLUE, GREEN, AMBER, noteGood, noteBad, backButton, respond } = kit;
+const { noteGood, noteBad, respond, screen, bar } = kit;
+
+kit.helpFor('protection', 'Protection starts off in every server. A level switches Raid protection, AutoMod and Anti-nuke together to a set of ready-made values.\n\nPick a level in the menu to see exactly what it would change, then press Apply. Undo puts back how it was before the last change. After applying you can still fine-tune each part on its own page.');
 const PAGES = ['protection'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -18,22 +20,24 @@ const NAME = { custom: 'Your own settings', ...Object.fromEntries(Object.entries
 
 function view(guild, user, picked, note) {
   const now = protection.current(guild.id), level = protection.LEVELS[picked] || null;
-  const embed = new EmbedBuilder().setColor(now === 'off' ? BLUE : now === 'custom' ? AMBER : GREEN).setAuthor({ name: 'Setup · Protection levels' }).setTitle('Protection levels')
-    .setDescription([note,
-      'One choice for **Raid protection**, **Message filters (AutoMod)** and **Anti-nuke** together. Protection starts **off** in every server. Pick a level to read what it changes before anything happens. You can fine-tune each part afterwards, or undo.',
-      '', `**Right now:** ${now === 'custom' ? 'your own settings (they do not match a level exactly)' : NAME[now]}`, '',
-      ...protection.ORDER.map(k => `${protection.LEVELS[k].emoji} **${protection.LEVELS[k].label}**: ${protection.LEVELS[k].desc}`),
-    ].filter(Boolean).join('\n'));
+  const fields = [
+    ['Right now', now === 'custom' ? 'Your own settings (they do not match a level exactly)' : NAME[now]],
+    ['Levels', protection.ORDER.map(k => `**${protection.LEVELS[k].label}**: ${protection.LEVELS[k].desc}`).join('\n')],
+  ];
   if (level) {
     const lines = protection.plan(guild.id, picked);
-    embed.addFields({ name: `If you apply ${level.label}`, value: (lines.length ? lines.map(l => `• ${l}`).join('\n') : 'Nothing changes: it is already like this.').slice(0, 1000) }, { name: 'Stays as it is', value: protection.UNTOUCHED });
+    fields.push([`If you apply ${level.label}`, (lines.length ? lines.map(l => `• ${l}`).join('\n') : 'Nothing changes: it is already like this.').slice(0, 1000)], ['Stays as it is', protection.UNTOUCHED]);
   }
+  const embed = screen({
+    section: 'Protection levels', title: 'Protection levels', state: now === 'off' ? 'off' : 'on', colour: now === 'custom' ? kit.AMBER : null, note,
+    intro: 'One choice for Raid protection, Message filters (AutoMod) and Anti-nuke together. Protection starts off in every server. Pick a level to read what it changes before anything happens.',
+    fields,
+  });
   const menu = new StringSelectMenuBuilder().setCustomId('setup:protection:pick').setPlaceholder('Pick a level to preview…')
     .addOptions(protection.ORDER.map(k => ({ label: protection.LEVELS[k].label, value: k, description: protection.LEVELS[k].desc.slice(0, 100), default: k === picked })));
   return { embeds: [embed], components: [row(menu), row(
     button(`setup:protection:apply:${picked || 'none'}`, level ? `Apply ${level.label}` : 'Apply', ButtonStyle.Success, !level || now === picked),
-    button('setup:protection:undo', 'Undo the last change', ButtonStyle.Secondary, !protection.canUndo(guild.id)),
-    backButton('home', 'Back to setup'))] };
+    button('setup:protection:undo', 'Undo the last change', ButtonStyle.Secondary, !protection.canUndo(guild.id))), bar({ help: 'protection', back: ['home', 'Back to setup'] })] };
 }
 
 const VIEWS = { protection: (guild, user, note) => view(guild, user, null, note) };

@@ -6,6 +6,7 @@
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const features = require('./features');
 const approval = require('./approval');
+const ui = require('./ownerUi');
 const { audit } = require('./diagnostics');
 
 const BLUE = 0x5865F2, AMBER = 0xFAA61A;
@@ -14,13 +15,15 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const clip = (t, n) => String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t);
 const nameOf = (client, id) => client?.guilds?.cache?.get(id)?.name || `Server ${id}`;
 
+ui.helpFor('features', 'Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked). Settings stay saved.\n\nOpen a feature to switch it off everywhere, lock it for a server, or put it in beta so only the servers you pick can use it.');
+ui.helpFor('approval', 'With approval on, a server that adds the bot cannot use it until you approve it. You get a DM with Approve and Block buttons, and you can also pick a waiting server here. Servers already in were approved when you switched this on.\n\nBlock servers by ID stops a server from using the bot at all.');
 function viewList(note) {
   const lines = features.LIST.map(f => {
     const locked = features.lockedGuilds(f.key).length;
     const beta = features.inBeta().includes(f.key) ? features.betaGuilds(f.key).length : null;
     return `${features.offEverywhere(f.key) ? '🔴' : '🟢'} **${f.label}**: ${features.offEverywhere(f.key) ? 'off everywhere' : 'on'}${beta !== null ? `, 🧪 in beta, open to ${beta} server${beta === 1 ? '' : 's'}` : ''}${locked ? `, locked off in ${locked} server${locked === 1 ? '' : 's'}` : ''}`;
   });
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Features').setDescription([note, 'Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked).', '', ...lines].filter(Boolean).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Features', title: 'Features', note, intro: ['Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked).', '', ...lines].join('\n').slice(0, 3900) });
   // Discord allows 25 options in one menu, so a long list is split across several.
   const menus = [];
   for (let i = 0; i < features.LIST.length; i += 25) {
@@ -29,24 +32,24 @@ function viewList(note) {
       .setPlaceholder(menus.length ? `Open a feature (${part[0].label} onwards)…` : 'Open a feature…')
       .addOptions(part.map(f => ({ label: f.label, value: f.key, description: clip(f.desc, 100) })))));
   }
-  return { embeds: [embed], components: [...menus, row(btn('owner:to:grp_control', 'Back'))] };
+  return { embeds: [embed], components: [...menus, row(ui.helpButton('features'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 function viewFeature(key, client, note) {
   const f = features.get(key);
   if (!f) return viewList('That feature does not exist.');
   const locked = features.lockedGuilds(key), off = features.offEverywhere(key), beta = features.inBeta().includes(key), betaList = features.betaGuilds(key);
-  const embed = new EmbedBuilder().setColor(off ? AMBER : BLUE).setTitle(f.label).setDescription([note, f.desc,
-    f.commands.length ? `**Commands:** ${f.commands.map(c => `/${c}`).join(', ')}` : null, '',
-    `**Whole bot:** ${off ? 'switched off' : 'on'}`,
-    f.lockable === false ? '**Per server:** this one is a bot-wide switch only.' : `**Locked off in:** ${locked.length ? locked.map(id => nameOf(client, id)).join(', ').slice(0, 900) : 'no server'}`,
-    f.lockable === false ? null : beta ? `**Beta:** in beta. Only these servers can use it: ${betaList.length ? betaList.map(id => nameOf(client, id)).join(', ').slice(0, 800) : 'none yet'}` : '**Beta:** not in beta, every server can use it.'].filter(x => x !== null && x !== undefined).join('\n'));
+  const embed = ui.screen({ section: 'Features', title: f.label, state: off ? 'off' : 'on', colour: off ? AMBER : BLUE, note,
+    intro: [f.desc, f.commands.length ? `Commands: ${f.commands.map(c => `/${c}`).join(', ')}` : null].filter(Boolean).join('\n'),
+    fields: [['Whole bot', off ? 'Switched off' : 'On'],
+      ...(f.lockable === false ? [['Per server', 'This one is a bot-wide switch only']] : [['Locked off in', locked.length ? locked.map(id => nameOf(client, id)).join(', ').slice(0, 900) : 'No server'],
+        ['Beta', beta ? `In beta. Only these servers can use it: ${betaList.length ? betaList.map(id => nameOf(client, id)).join(', ').slice(0, 800) : 'none yet'}` : 'Not in beta, every server can use it']])] });
   const buttons = [btn(`owner:fx_tog:${key}`, off ? 'Switch on everywhere' : 'Switch off everywhere', off ? ButtonStyle.Success : ButtonStyle.Danger)];
   if (f.lockable !== false) buttons.push(btn(`owner:fx_lock:${key}`, 'Lock for a server…'), btn(`owner:fx_clear:${key}`, 'Unlock all', ButtonStyle.Secondary, !locked.length));
   const rows = [row(...buttons)];
   if (f.lockable !== false) rows.push(row(btn(`owner:fx_beta:${key}`, beta ? 'Take out of beta' : 'Put in beta', beta ? ButtonStyle.Success : ButtonStyle.Secondary),
     btn(`owner:fx_bsrv:${key}`, 'Beta servers…', ButtonStyle.Secondary, !beta), btn(`owner:fx_bhere:${key}`, 'Add the server I am in', ButtonStyle.Secondary, !beta)));
-  return { embeds: [embed], components: [...rows, row(btn('owner:fx_list', 'Back to features'))] };
+  return { embeds: [embed], components: [...rows, row(ui.helpButton('features'), btn('owner:fx_list', 'Back to features'))] };
 }
 
 const lockModal = (key) => new ModalBuilder().setCustomId(`owner:fx_locksave:${key}`).setTitle(`Lock ${features.label(key)}`.slice(0, 45)).addComponents(
@@ -60,13 +63,12 @@ const idsIn = (text) => [...new Set(String(text).match(/\d{15,25}/g) || [])];
 
 function viewApproval(client, note) {
   const on = approval.isOn(), list = approval.pendingList();
-  const embed = new EmbedBuilder().setColor(on ? AMBER : BLUE).setTitle('Server approval').setDescription([note,
-    `**New servers need your approval:** ${on ? 'on' : 'off'}`,
-    on ? 'A server that adds the bot can\'t use it until you approve it. You get a DM with Approve and Block buttons. Servers already in were approved when you switched this on.' : 'Anyone can add the bot to a server. Switch this on to approve each new server yourself.',
-    '', `**Waiting for approval (${list.length}):**`, list.length ? list.slice(0, 15).map(p => `**${p.name}** \`${p.id}\` · ${p.members ?? '?'} members`).join('\n') : 'none'].filter(x => x !== null && x !== undefined).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Server approval', title: 'Server approval', state: on ? 'on' : 'off', colour: on ? AMBER : BLUE, note,
+    intro: on ? 'A server that adds the bot can\'t use it until you approve it. You get a DM with Approve and Block buttons. Servers already in were approved when you switched this on.' : 'Anyone can add the bot to a server. Switch this on to approve each new server yourself.',
+    fields: [[`Waiting for approval (${list.length})`, list.length ? list.slice(0, 15).map(p => `**${p.name}** \`${p.id}\` · ${p.members ?? '?'} members`).join('\n') : 'None']] });
   const rows = [];
   if (list.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('owner:ap_pick').setPlaceholder('Pick a waiting server…').addOptions(list.slice(0, 25).map(p => ({ label: clip(p.name || p.id, 100), value: p.id, description: `${p.members ?? '?'} members` })))));
-  rows.push(row(btn('owner:ap_toggle', on ? 'Switch approval off' : 'Switch approval on', on ? ButtonStyle.Danger : ButtonStyle.Success), btn('owner:ap_blockmodal', 'Block servers by ID…', ButtonStyle.Danger), btn('owner:to:grp_servers', 'Back')));
+  rows.push(row(btn('owner:ap_toggle', on ? 'Switch approval off' : 'Switch approval on', on ? ButtonStyle.Danger : ButtonStyle.Success), btn('owner:ap_blockmodal', 'Block servers by ID…', ButtonStyle.Danger), ui.helpButton('approval'), btn('owner:to:grp_servers', 'Back')));
   return { embeds: [embed], components: rows };
 }
 

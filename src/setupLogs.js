@@ -27,7 +27,9 @@ const { audit } = require('./diagnostics');
 const { isOwner } = require('./permissions');
 const { overwrites: logOverwrites } = require('./createChannels');
 
-const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn } = kit;
+const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, screen, bar } = kit;
+
+kit.helpFor('logs', 'Each log is a channel that records one kind of thing: voice, messages, members, server changes, moderation, commands and more. Pick a log in the menu to choose its channel and tick exactly which kinds of event it records.\n\nMore options holds who is recorded, ignore lists, ready-made sets and creating the channels for you. Run the full check lists everything that stops a log from posting.\n\nLogs are always plain embeds, whatever the Display setting says. Keep log channels private to staff.');
 
 const PAGES = ['logs'];
 const owns = (page) => PAGES.includes(page);
@@ -53,13 +55,16 @@ function viewMain(guild, user, note) {
     return { name: t.label, value: `${own ? chan(own) : fallback ? `*no channel of its own: goes to the Moderation log* ${chan(fallback)}` : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
   });
   return {
-    embeds: [frame('Logs', [lockNote(guild, user), note, 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under **More options**.'].filter(Boolean).join('\n\n'), [guide, ...fields])],
+    embeds: [screen({ section: 'Logs', title: 'Logs', state: kit.pageState(guild, 'logs'), note: [lockNote(guild, user), note].filter(Boolean).join('\n\n') || null,
+      intro: 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under More options.',
+      fields: [[guide.name, guide.value], ...fields.map(f => [f.name, f.value])] })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
         .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
       row(...(stage === 'empty' ? [button('setup:logs:quick', 'Set up for me', ButtonStyle.Success)] : []),
         button('setup:logs:audit', stage === 'empty' ? 'What can be logged' : 'Run the full check', stage === 'problems' ? ButtonStyle.Primary : ButtonStyle.Secondary),
-        button('setup:logs:more', 'More options', stage === 'empty' ? ButtonStyle.Secondary : ButtonStyle.Primary), backButton('home', 'Back to setup')),
+        button('setup:logs:more', 'More options', stage === 'empty' ? ButtonStyle.Secondary : ButtonStyle.Primary)),
+      bar({ help: 'logs', back: ['home', 'Back to setup'] }),
     ],
   };
 }

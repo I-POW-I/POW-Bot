@@ -17,7 +17,9 @@ const kit = require('./setupKit');
 const lb = require('./leaderboard');
 const { audit } = require('./diagnostics');
 
-const { BLUE, role, chan, onOff, noteBad, noteGood, backButton, roleSelect, channelSelect, missingIn, respond } = kit;
+const { BLUE, role, chan, onOff, noteBad, noteGood, backButton, roleSelect, channelSelect, missingIn, respond, screen, bar } = kit;
+
+kit.helpFor('leaderboard', 'The leaderboard itself (voice panel button and /leaderboard) is always available. This page controls the optional extras.\n\nOn/Off switches the role rewards. Pick a ladder, then let the bot create the roles or choose existing ones. Members hold the role for the highest tier they have reached, and lower tier roles are removed as they move up.\n\nThe scheduled post puts the leaderboard in a channel every day, week or month.');
 
 const PAGES = ['leaderboard'];
 const owns = (page) => PAGES.includes(page);
@@ -32,18 +34,17 @@ const tierLine = (t, s) => {
 
 function viewLeaderboard(guild, user, note) {
   const s = lb.settings(guild.id);
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Voice leaderboard and rewards').setDescription([note,
-    'The leaderboard is always available from the voice panel and `/leaderboard`. Time in the AFK channel is not counted.',
-    '',
-    `**Scheduled post:** ${s.post.frequency === 'off' ? 'off' : `${lb.FREQUENCIES[s.post.frequency].label.toLowerCase()} in ${chan(s.post.channelId)}`}`,
-    `**Ignore time alone:** ${s.ignoreAlone ? 'on, time spent in a call with nobody else does not count' : 'off, every minute in a call counts'}`,
-    `**Yearly reset:** ${s.yearlyReset ? 'on, stats start fresh every 1 January' : 'off, stats are kept until the bot leaves the server'}`,
-    `**Rewards:** ${onOff(s.rewards)}`,
-    `**Roles:** ${s.autoRoles ? 'the bot creates them' : 'you choose them'}`,
-    s.tiers.length ? `\n**Ladder**\n${s.tiers.map(t => tierLine(t, s)).join('\n')}` : '\nNo ladder yet. Choose one below.',
-    '',
-    'Members hold the role for the highest tier they have reached. Lower tier roles are removed as they move up.']
-    .filter(v => v !== null && v !== undefined && v !== false).join('\n'));
+  const embed = screen({
+    section: 'Voice leaderboard', title: 'Voice leaderboard and rewards', state: (s.rewards || s.post.frequency !== 'off') ? 'on' : 'off', note,
+    intro: 'The leaderboard is always available from the voice panel and /leaderboard. Time in the AFK channel is not counted. Role rewards are optional.',
+    fields: [
+      ['Scheduled post', s.post.frequency === 'off' ? 'Off' : `${lb.FREQUENCIES[s.post.frequency].label} in ${chan(s.post.channelId)}`],
+      ['Ignore time alone', s.ignoreAlone ? 'On, time in a call with nobody else does not count' : 'Off, every minute in a call counts'],
+      ['Yearly reset', s.yearlyReset ? 'On, stats start fresh every 1 January' : 'Off, stats are kept until the bot leaves the server'],
+      ['Rewards', `${onOff(s.rewards)} · roles: ${s.autoRoles ? 'the bot creates them' : 'you choose them'}`],
+      ['Ladder', s.tiers.length ? `${s.tiers.map(t => tierLine(t, s)).join('\n')}\nMembers hold the role for the highest tier they reach.` : 'No ladder yet. Choose one below.'],
+    ],
+  });
 
   const ladderSelect = new StringSelectMenuBuilder().setCustomId('setup:leaderboard:ladder').setPlaceholder('Choose a ladder')
     .addOptions([
@@ -54,11 +55,9 @@ function viewLeaderboard(guild, user, note) {
   const components = [
     new ActionRowBuilder().addComponents(ladderSelect),
     new ActionRowBuilder().addComponents(
-      button('setup:leaderboard:rewards', `Rewards: ${onOff(s.rewards)}`, s.rewards ? ButtonStyle.Success : ButtonStyle.Secondary),
       button('setup:leaderboard:auto', `Roles: ${s.autoRoles ? 'bot creates them' : 'I choose them'}`),
       button('setup:leaderboard:apply', 'Apply to members now', ButtonStyle.Primary, !s.rewards),
-      button('setup:leaderboard:post', 'Scheduled post')),
-    new ActionRowBuilder().addComponents(
+      button('setup:leaderboard:post', 'Scheduled post'),
       button('setup:leaderboard:yearly', `Yearly reset: ${onOff(s.yearlyReset)}`, s.yearlyReset ? ButtonStyle.Success : ButtonStyle.Secondary),
       button('setup:leaderboard:alone', `Ignore time alone: ${onOff(s.ignoreAlone)}`, s.ignoreAlone ? ButtonStyle.Success : ButtonStyle.Secondary)),
   ];
@@ -66,7 +65,7 @@ function viewLeaderboard(guild, user, note) {
     components.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('setup:leaderboard:tierpick').setPlaceholder('Choose the role for a tier')
       .addOptions(s.tiers.map((t, i) => ({ label: `${t.hours} hours`, value: String(i), description: t.roleId && guild.roles.cache.get(t.roleId) ? `Currently ${guild.roles.cache.get(t.roleId).name}` : 'No role chosen' })))));
   }
-  components.push(new ActionRowBuilder().addComponents(backButton()));
+  components.push(bar({ toggle: { id: 'setup:leaderboard:rewards', on: s.rewards }, help: 'leaderboard' }));
   return { embeds: [embed], components };
 }
 

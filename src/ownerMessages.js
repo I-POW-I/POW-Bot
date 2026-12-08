@@ -5,6 +5,7 @@
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle } = require('discord.js');
 const messages = require('./messages');
+const ui = require('./ownerUi');
 const { audit } = require('./diagnostics');
 
 const BLUE = 0x5865F2;
@@ -20,14 +21,14 @@ function stateText(key) {
 
 const areaList = () => [...new Set(messages.REGISTRY.map(m => m.area))];
 
+ui.helpFor('messages', 'The wording of what the bot says. Pick a group, then open a message to choose a preset, change the text or write your own. A message can be locked so servers cannot change it.\n\nWhat servers can reword themselves is shown on each message, with the place in /setup where they do it.');
 function viewList(note) {
-  const embed = new EmbedBuilder().setColor(BLUE).setTitle('Messages').setDescription([note,
-    'The wording of what the bot says. Pick a group, then open a message to choose a preset, change its text or write your own.', '',
-    ...areaList().map(a => { const all = messages.REGISTRY.filter(m => m.area === a), changed = all.filter(m => messages.isChanged(m.key)).length; return `**${a}**: ${all.length} message${all.length === 1 ? '' : 's'}${changed ? `, ${changed} changed` : ''}`; }), '',
-    `**Already here:** ${messages.COVERAGE.on.join(' · ')}`, `**Still worded in the code:** ${messages.COVERAGE.still.join(' · ')}`].filter(x => x !== undefined && x !== null && x !== false).join('\n').slice(0, 4000));
+  const embed = ui.screen({ section: 'Messages', title: 'Messages', note, intro: 'The wording of what the bot says. Pick a group, then open a message to choose a preset, change its text or write your own.',
+    fields: [...areaList().slice(0, 20).map(a => { const all = messages.REGISTRY.filter(m => m.area === a), changed = all.filter(m => messages.isChanged(m.key)).length; return [a, `${all.length} message${all.length === 1 ? '' : 's'}${changed ? `, ${changed} changed` : ''}`]; }),
+      ['Already here', messages.COVERAGE.on.join(' · ')], ['Still worded in the code', messages.COVERAGE.still.join(' · ')]], inline: true });
   const menu = new StringSelectMenuBuilder().setCustomId('owner:msg_area').setPlaceholder('Pick a group of messages…')
     .addOptions(areaList().slice(0, 25).map(a => ({ label: clip(a, 100), value: a })));
-  return { embeds: [embed], components: [row(menu), row(btn('owner:to:grp_bot', 'Back'))] };
+  return { embeds: [embed], components: [row(menu), row(ui.helpButton('messages'), btn('owner:to:grp_bot', 'Back'))] };
 }
 
 function viewArea(area, note) {
