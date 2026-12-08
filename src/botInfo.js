@@ -2,7 +2,7 @@
  * Bot information embeds — one place that builds everything shown by:
  *   • /botinfo (public, short)   • /owner status and the owner part of /botinfo
  *
- * Public view    : status, memory, uptime, version and whether the bot is in voice there
+ * Public view    : name, version, status with ping, uptime, server count, and the time in voice if the bot is connected in that server
  * Owner view     : extra embeds for OWNER_IDS / ADMIN_IDS (Discloud container, event loop,
  *                  global usage, services, alert + safety settings)
  *
@@ -39,8 +39,6 @@ function fileSize(file) {
 
 const DATA = path.join(__dirname, '..', 'data');
 
-// ── Services (what's working, in plain words) ─────────────────────────────────
-
 function servicesSummary() {
   const lines = [];
   try {
@@ -52,39 +50,31 @@ function servicesSummary() {
   return lines.join('\n');
 }
 
-// ── Public status embed (everyone) ────────────────────────────────────────────
-
 /**
- * The short version anyone can see: is the bot up, how much memory it uses, which version, and whether it is in voice here.
- * Anything about the host, memory, errors or other servers is owner-only (see buildOwnerEmbeds).
+ * The small card anyone can see: the bot's name and version, that it is online with its uptime and ping, how many servers it is in, and
+ * (only when it is connected to a voice channel in this server) which channel and for how long. Memory, the host, errors and other
+ * servers are owner-only (see buildOwnerEmbeds). The support and invite links are buttons under the card (src/links.js).
  */
 function buildBotInfoEmbed(guildId, client) {
   const entry     = store.getEntry(guildId);
   const connected = isConnected(guildId);
   const channel   = connected && entry ? client.guilds.cache.get(guildId)?.channels.cache.get(entry.channelId) : null;
-  const inVoice   = channel ? channel.members.filter(m => !m.user.bot).size : 0;
+  const ping      = Math.round(client.ws?.ping);
 
-  const memory  = system.formatMemory();
-  const voice = connected && channel
-    ? `Connected to ${channel}\n${inVoice} ${inVoice === 1 ? 'member' : 'members'} with me, for ${store.formatUptime(entry.joinedAt)}`
-    : 'Not in a voice channel';
-
-  return new EmbedBuilder()
+  const embed = new EmbedBuilder()
     .setColor(0x5865F2)
-    .setTitle('POW-Bot')
+    .setTitle(client.user?.username || 'POW-Bot')
     .setThumbnail(client.user?.displayAvatarURL?.() || null)
     .setDescription('Voice 24/7, stream alerts, game updates, free games and server logs.')
     .addFields(
-      { name: 'Status',  value: '🟢 Online', inline: true },
-      { name: 'Memory',  value: memory, inline: true },
+      { name: 'Status',  value: `🟢 Online${Number.isFinite(ping) && ping >= 0 ? ` · ${ping} ms` : ''}`, inline: true },
       { name: 'Uptime',  value: uptime(process.uptime()), inline: true },
       { name: 'Servers', value: n(client.guilds.cache.size), inline: true },
       { name: 'Version', value: `v${require('../package.json').version}`, inline: true },
-      { name: 'Voice in this server', value: voice, inline: false },
     );
+  if (connected && channel && entry) embed.addFields({ name: 'In voice here', value: `${channel}\nFor ${store.formatUptime(entry.joinedAt)}`, inline: true });
+  return embed;
 }
-
-// ── Global statistics (owner) ─────────────────────────────────────────────────
 
 async function getGlobalStats(client) {
   const day = Date.now() - 86400e3, week = Date.now() - 7 * 86400e3;
@@ -110,8 +100,6 @@ async function getGlobalStats(client) {
     dbSize: await database.sizeText(), configSize: database.name() === 'postgres' ? 'in the database' : fileSize(path.join(DATA, 'guild-config.json')),
   };
 }
-
-// ── Owner embeds ──────────────────────────────────────────────────────────────
 
 /** Three embeds: System · Usage · Services & safety. */
 async function buildOwnerEmbeds(client) {

@@ -20,13 +20,21 @@ const TABLES = [
   { name: 'giveaways',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'prize', 'winners', 'ends_at', 'host_id', 'status', 'start_at', 'req_role', 'req_voice_min', 'req_age_days', 'winner_ids', 'opts', 'claimed_ids', 'claim_until', 'repeat_ms', 'extended'], sum: 'ends_at' },
   { name: 'giveaway_templates',     key: ['id'],   cols: ['id', 'guild_id', 'name', 'opts', 'created_by'], sum: 'id' },
   { name: 'giveaway_entries',       key: ['giveaway_id', 'user_id'], cols: ['giveaway_id', 'user_id', 'at'], sum: 'at' },
-  { name: 'suggestions',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'thread_id', 'author_id', 'text', 'status', 'reason', 'decided_by', 'created_at'], sum: 'created_at' },
+  { name: 'suggestions',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'thread_id', 'author_id', 'text', 'status', 'reason', 'decided_by', 'created_at', 'title', 'anon', 'dup_of', 'decided_at', 'review_channel_id', 'review_message_id'], sum: 'created_at' },
   { name: 'suggestion_votes',       key: ['suggestion_id', 'user_id'], cols: ['suggestion_id', 'user_id', 'vote'], sum: 'vote' },
+  { name: 'event_rsvps',            key: ['event_id', 'user_id'], cols: ['guild_id', 'event_id', 'user_id', 'choice', 'at'], sum: 'at' },
+  { name: 'role_timers',            key: ['guild_id', 'user_id', 'role_id', 'action'], cols: ['guild_id', 'user_id', 'role_id', 'action', 'due_at', 'source'], sum: 'due_at' },
   { name: 'autoposts',              key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'name', 'content', 'embed_title', 'embed_text', 'colour', 'kind', 'time_min', 'weekday', 'monthday', 'once_at', 'next_at', 'last_at', 'paused', 'created_by'], sum: 'next_at' },
   { name: 'custom_replies',         key: ['id'],   cols: ['id', 'guild_id', 'kind', 'trigger', 'reply', 'embed_title', 'cooldown_s', 'role_ids', 'channel_ids', 'uses', 'created_by'], sum: 'uses' },
   { name: 'activity',               key: ['guild_id', 'user_id', 'day', 'hour', 'channel_id'], cols: ['guild_id', 'user_id', 'day', 'hour', 'channel_id', 'messages', 'reactions'], sum: 'messages' },
   { name: 'patch_posts',            key: ['id'],   cols: ['id', 'guild_id', 'channel_id', 'message_id', 'title', 'url', 'pages', 'created_at'], sum: 'created_at' },
   { name: 'feed_subscriptions',     key: ['id'],   cols: ['id', 'guild_id', 'kind', 'target', 'label', 'channel_id', 'role_id', 'include_words', 'exclude_words', 'style', 'enabled', 'seen', 'added_by', 'created_at', 'last_checked', 'last_posted', 'error', 'errors'], sum: 'created_at' },
+  { name: 'tickets',                key: ['id'],   cols: ['id', 'guild_id', 'number', 'category', 'channel_id', 'user_id', 'claimed_by', 'status', 'opened_at', 'closed_at', 'closed_by', 'close_reason', 'rating', 'answers', 'added', 'staff_replied_at', 'pinged', 'panel_id', 'thread'], sum: 'opened_at' },
+  { name: 'ticket_transcripts',     key: ['id'],   cols: ['id', 'guild_id', 'ticket_id', 'format', 'body', 'created_at', 'expires_at'], sum: 'created_at' },
+  { name: 'applications',           key: ['id'],   cols: ['id', 'guild_id', 'position', 'user_id', 'status', 'answers', 'submitted_at', 'decided_by', 'decided_at', 'reason', 'review_channel_id', 'review_message_id', 'thread_id', 'mode', 'took'], sum: 'submitted_at' },
+  { name: 'invite_joins',           key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'inviter_id', 'code', 'kind', 'joined_at', 'left_at', 'fake', 'fake_reason'], sum: 'joined_at' },
+  { name: 'invite_bonus',           key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'amount'], sum: 'amount' },
+  { name: 'invite_links',           key: ['guild_id', 'code'], cols: ['guild_id', 'code', 'user_id', 'created_at'], sum: 'created_at' },
   { name: 'server_templates',       key: ['id'],   cols: ['id', 'guild_id', 'guild_name', 'name', 'description', 'data', 'settings', 'visibility', 'review', 'review_note', 'reviewed_at', 'code', 'credit', 'credit_text', 'uses', 'created_at', 'updated_at'], sum: 'created_at' },
 ];
 
@@ -162,6 +170,61 @@ function migrations(dialect) {
         `CREATE TABLE IF NOT EXISTS server_templates (id ${ID}, guild_id TEXT NOT NULL, guild_name TEXT, name TEXT NOT NULL, description TEXT, data TEXT NOT NULL, settings TEXT, visibility TEXT NOT NULL DEFAULT 'private', review TEXT NOT NULL DEFAULT 'none', review_note TEXT, reviewed_at ${INT}, code TEXT, credit TEXT NOT NULL DEFAULT 'server', credit_text TEXT, uses ${INT} NOT NULL DEFAULT 0, created_at ${INT} NOT NULL, updated_at ${INT} NOT NULL)`,
         'CREATE INDEX IF NOT EXISTS idx_templates_guild ON server_templates (guild_id)',
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_templates_code ON server_templates (code)',
+      ],
+    },
+    {
+      // Suggestions: a title, anonymous ones, "duplicate of", when it was decided, and the staff review post (review mode)
+      id: 11, name: 'suggestion options',
+      sql: [
+        'ALTER TABLE suggestions ADD COLUMN title TEXT',
+        `ALTER TABLE suggestions ADD COLUMN anon ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE suggestions ADD COLUMN dup_of ${INT}`,
+        `ALTER TABLE suggestions ADD COLUMN decided_at ${INT}`,
+        'ALTER TABLE suggestions ADD COLUMN review_channel_id TEXT',
+        'ALTER TABLE suggestions ADD COLUMN review_message_id TEXT',
+      ],
+    },
+    {
+      // Event RSVPs: who pressed Going, Maybe or Can't go on an event post, or is waiting for a place (removed when the event ends)
+      id: 12, name: 'event rsvps',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS event_rsvps (guild_id TEXT NOT NULL, event_id TEXT NOT NULL, user_id TEXT NOT NULL, choice TEXT NOT NULL, at ${INT} NOT NULL, PRIMARY KEY (event_id, user_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_event_rsvps_guild ON event_rsvps (guild_id)',
+      ],
+    },
+    {
+      // Roles that arrive or leave later: a role from a role menu that runs out, or an auto role that waits (removed once done)
+      id: 13, name: 'role timers',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS role_timers (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, role_id TEXT NOT NULL, action TEXT NOT NULL, due_at ${INT} NOT NULL, source TEXT, PRIMARY KEY (guild_id, user_id, role_id, action))`,
+        'CREATE INDEX IF NOT EXISTS idx_role_timers_due ON role_timers (due_at)',
+      ],
+    },
+    {
+      // Tickets (with their transcripts, kept for the number of days the server chose) and applications
+      id: 14, name: 'tickets and applications',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS tickets (id ${ID}, guild_id TEXT NOT NULL, number ${INT} NOT NULL, category TEXT, channel_id TEXT, user_id TEXT NOT NULL, claimed_by TEXT, status TEXT NOT NULL DEFAULT 'open', opened_at ${INT} NOT NULL, closed_at ${INT}, closed_by TEXT, close_reason TEXT, rating ${INT}, answers TEXT, added TEXT, staff_replied_at ${INT}, pinged ${INT} NOT NULL DEFAULT 0, panel_id TEXT, thread ${INT} NOT NULL DEFAULT 0)`,
+        'CREATE INDEX IF NOT EXISTS idx_tickets_guild ON tickets (guild_id, status)',
+        'CREATE INDEX IF NOT EXISTS idx_tickets_channel ON tickets (channel_id)',
+        'CREATE INDEX IF NOT EXISTS idx_tickets_user ON tickets (user_id)',
+        `CREATE TABLE IF NOT EXISTS ticket_transcripts (id ${ID}, guild_id TEXT NOT NULL, ticket_id ${INT} NOT NULL, format TEXT NOT NULL, body TEXT NOT NULL, created_at ${INT} NOT NULL, expires_at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_transcripts_ticket ON ticket_transcripts (ticket_id)',
+        'CREATE INDEX IF NOT EXISTS idx_transcripts_expiry ON ticket_transcripts (expires_at)',
+        `CREATE TABLE IF NOT EXISTS applications (id ${ID}, guild_id TEXT NOT NULL, position TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', answers TEXT, submitted_at ${INT} NOT NULL, decided_by TEXT, decided_at ${INT}, reason TEXT, review_channel_id TEXT, review_message_id TEXT, thread_id TEXT, mode TEXT, took ${INT})`,
+        'CREATE INDEX IF NOT EXISTS idx_applications_guild ON applications (guild_id, status)',
+        'CREATE INDEX IF NOT EXISTS idx_applications_user ON applications (user_id)',
+      ],
+    },
+    {
+      // Invite tracking: one row for each join (who invited them, which link, whether it counts), staff bonus numbers, and personal links the bot made for members
+      id: 15, name: 'invite tracking',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS invite_joins (id ${ID}, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, inviter_id TEXT, code TEXT, kind TEXT NOT NULL DEFAULT 'unknown', joined_at ${INT} NOT NULL, left_at ${INT}, fake ${INT} NOT NULL DEFAULT 0, fake_reason TEXT)`,
+        'CREATE INDEX IF NOT EXISTS idx_invite_joins_inviter ON invite_joins (guild_id, inviter_id)',
+        'CREATE INDEX IF NOT EXISTS idx_invite_joins_user ON invite_joins (guild_id, user_id)',
+        `CREATE TABLE IF NOT EXISTS invite_bonus (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, amount ${INT} NOT NULL, PRIMARY KEY (guild_id, user_id))`,
+        `CREATE TABLE IF NOT EXISTS invite_links (guild_id TEXT NOT NULL, code TEXT NOT NULL, user_id TEXT NOT NULL, created_at ${INT} NOT NULL, PRIMARY KEY (guild_id, code))`,
       ],
     },
   ];

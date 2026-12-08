@@ -28,8 +28,6 @@ const row = (...parts) => new ActionRowBuilder().addComponents(...parts.filter(B
 const clip = (t, n) => (String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// ── What the admin has picked but not done yet ────────────────────────────────
-
 const drafts = new Map();
 const DRAFT_TTL = 30 * 60_000;
 function draftOf(guildId, userId) {
@@ -51,8 +49,6 @@ function tooManyTries(userId) {
   if (list.length >= TRIES) { attempts.set(userId, list); return true; }
   list.push(now); attempts.set(userId, list); return false;
 }
-
-// ── Finding a template by its reference ───────────────────────────────────────
 
 /** → { ref, kind: 'starter' | 'own' | 'shared', name, description, layout, settings, row, credit } or null */
 async function find(guild, ref) {
@@ -78,8 +74,6 @@ const STATE = {
   rejected: (t) => `⚠️ Not approved${t.review_note ? `: ${t.review_note}` : ''}`,
 };
 const stateOf = (t) => (STATE[t.review] || STATE.none)(t);
-
-// ── Pages ─────────────────────────────────────────────────────────────────────
 
 function notAdmin(note) {
   return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Templates').setDescription([note, 'Templates add many roles and channels at once, so only members with the **Administrator** permission can use this page.'].filter(Boolean).join('\n\n'))], components: [row(backButton())] };
@@ -224,8 +218,6 @@ async function viewLibrary(guild, page) {
   return { embeds: [embed], components: comps };
 }
 
-// ── Forms ─────────────────────────────────────────────────────────────────────
-
 const input = (id, label, style, { value = '', max = 100, required = true, placeholder = '' } = {}) => {
   const i = new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max);
   if (value) i.setValue(String(value).slice(0, max));
@@ -235,8 +227,6 @@ const input = (id, label, style, { value = '', max = 100, required = true, place
 const nameModal = (id, title, name = '', description = '') => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
   input('name', 'Name', TextInputStyle.Short, { value: name, max: tpl.NAME_MAX, placeholder: 'e.g. My gaming server' }),
   input('desc', 'What it is for (optional)', TextInputStyle.Paragraph, { value: description, max: tpl.DESC_MAX, required: false }));
-
-// ── Doing things ──────────────────────────────────────────────────────────────
 
 function resultLines(res, settings) {
   const lines = [];

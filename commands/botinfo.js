@@ -7,7 +7,7 @@ const { log } = require('../src/logger');
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('botinfo')
-    .setDescription('Status, memory use and version of the bot.')
+    .setDescription('Version, uptime and ping of the bot, and how long it has been in voice here.')
     .setContexts(InteractionContextType.Guild),
 
   async execute(interaction, client) {

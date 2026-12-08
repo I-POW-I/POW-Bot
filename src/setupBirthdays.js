@@ -24,8 +24,6 @@ const short = (v, n = 40) => (v ? `\`${v.length > n ? v.slice(0, n - 1) + '…' 
 const TYPE = 'birthday';
 const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
 
-// ── Main ──────────────────────────────────────────────────────────────────────
-
 async function viewMain(guild, user, note) {
   const s = b.settings(guild.id), n = await b.count(guild.id), o = cards.options(guild.id, TYPE);
   const lacking = s.channelId ? missingIn(guild.channels.cache.get(s.channelId) || { permissionsFor: () => null }, guild, [...POST_PERMS, 'AttachFiles']) : [];
@@ -48,8 +46,6 @@ async function viewMain(guild, user, note) {
     row(button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`), button('setup:birthdays:pv', 'Preview', ButtonStyle.Success), ...(require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : []), backButton('home', 'Back to setup')),
   ] };
 }
-
-// ── The post ──────────────────────────────────────────────────────────────────
 
 function viewPost(guild, note) {
   const o = cards.options(guild.id, TYPE), hasEmbed = o.format === 'embed' || o.format === 'both';
@@ -81,8 +77,6 @@ const embedModal = (guild) => { const o = cards.options(guild.id, TYPE); return 
 const zoneModal = (guild) => new ModalBuilder().setCustomId('setup:birthdays:tzm').setTitle('Server time zone').addComponents(
   input('zone', 'Time zone (blank = server time zone)', TextInputStyle.Short, b.settings(guild.id).ownTz ? b.settings(guild.id).tz : '', 60, 'Europe/London or America/New_York', false));
 
-// ── Role ──────────────────────────────────────────────────────────────────────
-
 function viewRole(guild, note) {
   const s = b.settings(guild.id), c = require('./guildConfig').getGuildConfig(guild.id);
   const embed = new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Birthdays' }).setTitle('Birthday role').setDescription([note,
@@ -93,8 +87,6 @@ function viewRole(guild, note) {
 }
 
 const VIEWS = { birthdays: (guild, user, note) => viewMain(guild, user, note) };
-
-// ── Actions ───────────────────────────────────────────────────────────────────
 
 async function preview(interaction, guild) {
   await interaction.deferReply({ flags: kit.ephemeral });

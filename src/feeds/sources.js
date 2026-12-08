@@ -5,13 +5,6 @@
  *   rss       any RSS or Atom feed (a page that points to one is followed once)
  *   youtube   a channel's uploads, without Shorts
  *   shorts    a channel's Shorts
- *
- * resolve(kind, input)   what a person typed (a link, @name, r/name) → { kind, target, label, nsfw, note }; throws FeedError with a message fit to show
- * fetchItems(kind, target)   the newest items, newest first: { id, title, url, date, text, image, author, videoId }
- *
- * Every download goes through safeFetch (public addresses only, size and redirect limits).
- * YouTube's own feeds are used (no API quota): a channel's videos and Shorts are the two playlists YouTube keeps for them
- * (UULF… and UUSH… followed by the channel id without its first two letters).
  */
 
 const page = require('../updates/page');
@@ -50,8 +43,6 @@ function cleanAuthor(a) {
   return /@/.test(text) && !/\s/.test(text) ? null : text.slice(0, 80);
 }
 
-// ── Reddit ────────────────────────────────────────────────────────────────────
-
 const SUB_RE = /^[A-Za-z0-9_]{2,21}$/;
 function subredditOf(input) {
   const text = String(input ?? '').trim();
@@ -80,8 +71,6 @@ async function resolveReddit(input) {
   await fetchItems('reddit', name).catch((err) => { throw new FeedError(`I could not read r/${name}: ${friendly(err)}`); });
   return { kind: 'reddit', target: name, label: `r/${name}`, nsfw, note };
 }
-
-// ── RSS ───────────────────────────────────────────────────────────────────────
 
 /** The feed a web page points to, if it points to one. */
 function discover(html, base) {
@@ -112,8 +101,6 @@ async function resolveRss(input) {
   if (url.length > 500) throw new FeedError('That address is too long.');
   return { kind: 'rss', target: url, label: truncate(feed.title || new URL(url).hostname, 80), nsfw: null, note: feed.items.length ? null : 'The feed has no posts in it yet.' };
 }
-
-// ── YouTube ───────────────────────────────────────────────────────────────────
 
 const CHANNEL_RE = /^UC[\w-]{22}$/;
 const ytFeedUrl = (kind, channelId) => {
@@ -150,8 +137,6 @@ async function resolveYoutube(kind, input) {
   catch { note = `YouTube returned nothing for this channel's ${kind === 'shorts' ? 'Shorts' : 'videos'} list. If it has none yet that is normal, and it will be posted when there is one.`; }
   return { kind, target: id, label: truncate(feed.title || id, 80), nsfw: null, note };
 }
-
-// ── Public ────────────────────────────────────────────────────────────────────
 
 const friendly = (err) => {
   const m = /answered (\d{3})/.exec(err?.message || '');

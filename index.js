@@ -32,8 +32,6 @@ alerts.init(client);
 loadCommands(client);
 loadEvents(client);
 
-// ── Discord client problems ───────────────────────────────────────────────────
-
 client.on('error', (error) => {
   log('ERROR', 'Discord client error', { err: toError(error) });
 });
@@ -62,7 +60,6 @@ client.on('invalidated', () => {
   client.login(process.env.BOT_TOKEN);
 })();
 
-// ── Crash safety nets ─────────────────────────────────────────────────────────
 // Catch unhandled errors so the bot doesn't silently die
 
 process.on('unhandledRejection', (error) => {
@@ -73,7 +70,6 @@ process.on('uncaughtException', (error) => {
   log('FATAL', 'Uncaught exception (the bot kept running)', { err: toError(error) });
 });
 
-// ── Graceful shutdown ─────────────────────────────────────────────────────────
 // Discloud stops/restarts the app with SIGTERM. Save the database first so the
 // last couple of seconds of VC activity aren't lost, and tell the alert channel.
 

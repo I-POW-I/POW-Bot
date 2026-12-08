@@ -27,6 +27,15 @@ const stamp = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 /** Said above every preview, so nobody thinks a real post went out. */
 const NOTE = '-# Preview. Only you can see this and nothing was posted or saved.';
 
+const PAGES = {
+  alerts: { label: 'Alerts and feeds', desc: 'Streamers, game updates, free games and feeds, fetched live' },
+  posts: { label: 'Welcome and member posts', desc: 'Welcome, leave, birthday, giveaway and leaderboard, in each look' },
+  safety: { label: 'Safety', desc: 'The Security Check Point post and its stats page' },
+};
+const lookOf = (d) => { const f = require('./cards').FORMATS; return f[d.look] ? { format: d.look } : {}; };
+const lookLabel = (d) => require('./cards').FORMATS[d.look]?.label || 'this server\'s own';
+const styleLabel = (d) => require('./cards').STYLES[d.style]?.label || 'this server\'s own';
+const cpLabel = (d) => { const a = require('./checkpoint').ACTIONS; return (a[d.cpact] || a.softban).label; };
 const PLATFORMS = [['twitch', 'Twitch'], ['kick', 'Kick'], ['youtube', 'YouTube']];
 const NAMES = Object.fromEntries(PLATFORMS);
 const COLOURS = { twitch: 0x9146FF, kick: 0x53FC18, youtube: 0xFF0000 };
@@ -42,34 +51,69 @@ const tooSoon = (userId) => {
 /** Shown in place of a result when the lookup itself failed, in words a person can use. */
 const sorry = (what) => ({ content: `${NOTE}\n${what}`.slice(0, 2000), allowedMentions: { parse: [] } });
 
-// ── The panel ─────────────────────────────────────────────────────────────────
-
 const demo = {
   async view(i, d, note) {
-    const platform = d.platform || 'twitch';
-    const embed = new EmbedBuilder().setColor(BLUE).setTitle('Try the bot').setDescription([note,
-      'Pick something to preview. The bot fetches the real thing and shows you the post a server would get. Only you see it, and nothing is posted or saved.', '',
-      '**Streamer alert** a Twitch, Kick or YouTube channel, by name or link. If they are live you get the live alert. If not, the latest stream or upload where the site gives one',
-      '**Game update** a game\'s newest patch notes: Steam games by name, plus Minecraft, Fortnite, League of Legends, VALORANT and TFT, or any RSS link',
-      '**Free game** what is free right now on Epic, Steam and GOG',
-      '**Feed or link** any RSS link, a YouTube channel or a subreddit',
-      '**Welcome, Birthday, Giveaway, Leaderboard** sample posts with made-up details'].filter(Boolean).join('\n'));
-    const platformMenu = new StringSelectMenuBuilder().setCustomId('pnl:demo:platform').setPlaceholder('Streamer platform (used when you type a name, not a link)')
-      .addOptions(PLATFORMS.map(([value, label]) => ({ label, value, default: value === platform })));
-    return {
-      embeds: [embed],
-      components: [
-        row(platformMenu),
-        row(button('pnl:demo:streamer', 'Streamer alert…', ButtonStyle.Primary), button('pnl:demo:game', 'Game update…', ButtonStyle.Primary), button('pnl:demo:free', 'Free game', ButtonStyle.Primary), button('pnl:demo:feed', 'Feed or link…', ButtonStyle.Primary)),
-        row(button('pnl:demo:welcome', 'Welcome'), button('pnl:demo:birthday', 'Birthday'), button('pnl:demo:giveaway', 'Giveaway'), button('pnl:demo:leaderboard', 'Leaderboard')),
-      ],
-    };
+    const page = PAGES[d.page] ? d.page : 'alerts';
+    const pageMenu = new StringSelectMenuBuilder().setCustomId('pnl:demo:page').setPlaceholder('What do you want to try?')
+      .addOptions(Object.entries(PAGES).map(([value, p]) => ({ label: p.label, description: p.desc, value, default: value === page })));
+    const lines = {
+      alerts: [
+        'Pick something to preview. The bot fetches the real thing and shows you the post a server would get. Only you see it, and nothing is posted or saved.', '',
+        '**Streamer alert** a Twitch, Kick or YouTube channel, by name or link. If they are live you get the live alert. If not, the latest stream or upload where the site gives one',
+        '**Game update** a game\'s newest patch notes: Steam games by name, plus Minecraft, Fortnite, League of Legends, VALORANT and TFT, or any RSS link',
+        '**Free game** what is free right now on Epic, Steam and GOG',
+        '**Feed or link** any RSS link, a YouTube channel or a subreddit'],
+      posts: [
+        'Sample posts with made-up details. Pick a look and a picture style first, then press a button. A server chooses these in `/setup`.', '',
+        '**Welcome and Leave** the post a member gets when they join or leave',
+        '**Birthday** the post on someone\'s birthday',
+        '**Giveaway** a running giveaway, the button does nothing here',
+        '**Leaderboard** the voice leaderboard with made-up names and times',
+        `**Look** ${lookLabel(d)} · **Picture style** ${styleLabel(d)}`],
+      safety: [
+        'The Security Check Point is a channel that catches spam bots and hacked accounts. These are the post and the stats page it shows, with made-up numbers.', '',
+        '**Check Point post** what sits in the trap channel. The button on it opens the stats page',
+        '**Stats page** what the button opens: this server, then every server, and a small joke',
+        `**What happens to them** ${cpLabel(d)}`],
+    }[page];
+    const embed = new EmbedBuilder().setColor(BLUE).setTitle('Try the bot').setDescription([note, ...lines].filter(Boolean).join('\n'));
+    const rows = [row(pageMenu)];
+    if (page === 'alerts') {
+      const platform = d.platform || 'twitch';
+      rows.push(
+        row(new StringSelectMenuBuilder().setCustomId('pnl:demo:platform').setPlaceholder('Streamer platform (used when you type a name, not a link)')
+          .addOptions(PLATFORMS.map(([value, label]) => ({ label, value, default: value === platform })))),
+        row(button('pnl:demo:streamer', 'Streamer alert…', ButtonStyle.Primary), button('pnl:demo:game', 'Game update…', ButtonStyle.Primary), button('pnl:demo:free', 'Free game', ButtonStyle.Primary), button('pnl:demo:feed', 'Feed or link…', ButtonStyle.Primary)));
+    } else if (page === 'posts') {
+      const cards = require('./cards'), look = d.look || 'auto', style = d.style || 'auto';
+      rows.push(
+        row(new StringSelectMenuBuilder().setCustomId('pnl:demo:look').setPlaceholder('How welcome, leave and birthday posts look')
+          .addOptions([{ label: 'This server\'s own look', value: 'auto', description: 'What /setup has chosen here', default: look === 'auto' }, ...Object.entries(cards.FORMATS).map(([value, f]) => ({ label: f.label, description: f.desc, value, default: look === value }))])),
+        row(new StringSelectMenuBuilder().setCustomId('pnl:demo:style').setPlaceholder('Picture style (for the looks with an image)')
+          .addOptions([{ label: 'This server\'s own style', value: 'auto', default: style === 'auto' }, ...Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, description: s.desc, value, default: style === value }))])),
+        row(button('pnl:demo:welcome', 'Welcome'), button('pnl:demo:leave', 'Leave'), button('pnl:demo:birthday', 'Birthday'), button('pnl:demo:giveaway', 'Giveaway'), button('pnl:demo:leaderboard', 'Leaderboard')));
+    } else {
+      const cp = require('./checkpoint'), act = cp.ACTIONS[d.cpact] ? d.cpact : 'softban';
+      rows.push(
+        row(new StringSelectMenuBuilder().setCustomId('pnl:demo:cpact').setPlaceholder('What happens to someone who posts there?')
+          .addOptions(Object.entries(cp.ACTIONS).map(([value, a]) => ({ label: a.label, description: a.desc, value, default: value === act })))),
+        row(button('pnl:demo:cpost', 'Check Point post', ButtonStyle.Primary), button('pnl:demo:cstats', 'Stats page', ButtonStyle.Primary)));
+    }
+    return { embeds: [embed], components: rows };
   },
 
   async handle(i, action, arg, d) {
     const support = require('./supportServer');
     if (!support.isSupport(i.guildId)) { await i.reply({ content: 'This one only works in the POW-Bot support server.', flags: eph }).catch(() => {}); return true; }
     if (i.isStringSelectMenu() && action === 'platform') { d.platform = PLATFORMS.some(p => p[0] === i.values[0]) ? i.values[0] : 'twitch'; await i.update(await this.view(i, d)); return true; }
+    if (i.isStringSelectMenu() && ['page', 'look', 'style', 'cpact'].includes(action)) {
+      const v = i.values[0], cards = require('./cards'), cp = require('./checkpoint');
+      if (action === 'page' && PAGES[v]) d.page = v;
+      else if (action === 'look' && (v === 'auto' || cards.FORMATS[v])) d.look = v;
+      else if (action === 'style' && (v === 'auto' || cards.STYLES[v])) d.style = v;
+      else if (action === 'cpact' && cp.ACTIONS[v]) d.cpact = v;
+      await i.update(await this.view(i, d)); return true;
+    }
 
     // buttons that ask a question first
     if (i.isButton()) {
@@ -89,7 +133,7 @@ const demo = {
       if (!out) { await i.editReply({ content: 'That one is not available.' }); return true; }
       const [first, ...more] = Array.isArray(out) ? out : [out];
       await i.editReply(first);
-      for (const m of more.slice(0, 4)) await i.followUp({ ...m, flags: eph });
+      for (const m of more.slice(0, 4)) await i.followUp({ ...m, flags: (m.flags || 0) | MessageFlags.Ephemeral });
     } catch (err) {
       log('WARN', 'Demo preview failed', { tag: 'DEMO', action, err });
       await i.editReply({ content: 'Something went wrong making that preview. Try again in a moment.' }).catch(() => {});
@@ -104,8 +148,11 @@ const demo = {
       case 'gamem': return game(textOf(i, 'game'));
       case 'feedm': return feed(i, textOf(i, 'link'));
       case 'free': return freeGames();
-      case 'welcome': return welcome(i);
-      case 'birthday': return birthday(i);
+      case 'welcome': return welcome(i, 'welcome', d);
+      case 'leave': return welcome(i, 'leave', d);
+      case 'birthday': return birthday(i, d);
+      case 'cpost': return checkpointPost(i, d);
+      case 'cstats': return checkpointStats(i);
       case 'giveaway': return giveaway(i);
       case 'leaderboard': return leaderboard(i);
     }
@@ -115,8 +162,6 @@ const demo = {
 
 /** The line above a preview: the note, then what this is. */
 const say = (lines, payload = {}) => ({ ...payload, content: [NOTE, ...[].concat(lines || [])].filter(Boolean).join('\n').slice(0, 2000), allowedMentions: { parse: [] } });
-
-// ── Streamer ──────────────────────────────────────────────────────────────────
 
 const NAME_RE = /^[A-Za-z0-9_-]{2,40}$/;
 
@@ -212,8 +257,6 @@ async function lastYoutubeUpload(channelId) {
   } catch (err) { log('WARN', 'Demo: YouTube upload lookup failed', { tag: 'DEMO', err }); return null; }
 }
 
-// ── Game updates ──────────────────────────────────────────────────────────────
-
 /** Names people type for games that are not on Steam's list the usual way. */
 const KNOWN_GAMES = {
   minecraft: ['minecraft', 'java'], 'minecraft java': ['minecraft', 'java'], 'minecraft bedrock': ['minecraft', 'bedrock'], bedrock: ['minecraft', 'bedrock'],
@@ -243,8 +286,6 @@ async function game(text) {
   return say([`The newest update for **${clip(name || update.game || 'that game', 80)}**, the way a server's alert would show it.`, rest.length ? 'A long update is cut here, and the real post gets a "Read the rest" button for the remainder.' : null], { ...card, plainEmbeds: true });
 }
 
-// ── Free games ────────────────────────────────────────────────────────────────
-
 async function freeGames() {
   const { epicEmbed } = require('../commands/free-games');
   const { getFreeGames } = require('./platforms/epicGames');
@@ -261,8 +302,6 @@ async function freeGames() {
   if (!cards.length) return sorry('Nothing is free on Epic, Steam or GOG right now, or the stores did not answer. Try again later.');
   return cards.map(({ embed, row: r }, n) => (n === 0 ? say('What is free right now, the way a server\'s free game alert shows it.', { embeds: [embed], components: [r], showpiece: 'links' }) : { embeds: [embed], components: [r], showpiece: 'links' }));
 }
-
-// ── Feeds ─────────────────────────────────────────────────────────────────────
 
 /** What kind of feed a typed link or name is. */
 function feedKind(text) {
@@ -287,17 +326,27 @@ async function feed(i, text) {
   return withNote(`The newest post from **${clip(found.label, 80)}**, the way a feed alert would show it.`, post);
 }
 
-// ── Sample posts ──────────────────────────────────────────────────────────────
-
-async function welcome(i) {
-  const post = await require('./welcome').buildPost(i.guild, 'welcome', i.member, { count: i.guild.memberCount, mention: false });
-  return withNote('A welcome post, with you as the new member.', post);
+async function welcome(i, type = 'welcome', d = {}) {
+  const cards = require('./cards'), look = { ...lookOf(d), ...(cards.STYLES[d.style] ? { style: d.style } : {}) };
+  const post = await require('./welcome').buildPost(i.guild, type, i.member, { count: i.guild.memberCount, mention: false, look, joinedMs: type === 'leave' ? (i.member.joinedTimestamp || null) : null });
+  return withNote(type === 'leave' ? 'A leave post, with you as the member who left.' : 'A welcome post, with you as the new member.', post);
 }
 
-async function birthday(i) {
+async function birthday(i, d = {}) {
+  const cards = require('./cards'), look = { ...lookOf(d), ...(cards.STYLES[d.style] ? { style: d.style } : {}) };
   const now = new Date();
-  const post = await require('./birthdays').buildPost(i.guild, [{ member: i.member, row: { month: now.getUTCMonth() + 1, day: now.getUTCDate(), year: null } }], { mention: false });
+  const post = await require('./birthdays').buildPost(i.guild, [{ member: i.member, row: { month: now.getUTCMonth() + 1, day: now.getUTCDate(), year: null } }], { mention: false, look });
   return withNote('A birthday post, with you as the birthday person.', post);
+}
+
+/** The Check Point post and its stats page, with made-up numbers. The button on the post is switched off here. */
+async function checkpointPost(i, d = {}) {
+  const cp = require('./checkpoint'), action = cp.ACTIONS[d.cpact] ? d.cpact : 'softban';
+  return [say('The post a Security Check Point channel gets, with a made-up count. The button opens the stats page and is switched off in this preview.'), cp.warningMessage({ ...cp.settings(i.guildId), action, caught: 1234 }, i.guild, { demo: true })];
+}
+async function checkpointStats(i) {
+  const cp = require('./checkpoint');
+  return [say('The page the Check Point button opens, with made-up numbers. The servers count is real.'), await cp.statsCard(i.guild, { caught: 1234, lastWeek: 17, last: Date.now() - 3 * 3_600_000, total: 48_213 })];
 }
 
 async function giveaway(i) {

@@ -1,22 +1,6 @@
 /**
  * The format of a post made by the bot, named the way Discord names them: a message, an embed, an embed with fields, or a container.
  * Used by the support-server posts and by role menus.
- *
- *   message    ordinary message text, like a person would type it
- *   embed      one embed: coloured bar, title, text
- *   fields     an embed with the server's name and icon on top, a banner image with the title, every section as its own
- *              field, and a footer
- *   container  a container (Components V2): one rounded block with the banner image, text, dividers and the buttons inside it
- *
- * A post is first described as a "spec" (title, blocks of text, optional hint and footer, optional rows of buttons), and
- * render() turns that into what Discord needs. parse() makes a spec out of the markdown text the posts are written in:
- *   # Title         the title
- *   ## Section      a section with a heading
- *   **Name**        followed by text on the same or the next lines: one entry (questions, rules)
- *   anything else   plain paragraphs
- *
- * What Discord decides: a message with a container can never be edited into an ordinary one or back. isContainer() says which
- * a message is, and the callers send a new message (and remove the old one) when the look changes between the two.
  */
 
 const { EmbedBuilder, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MediaGalleryBuilder, MediaGalleryItemBuilder, AttachmentBuilder, MessageFlags } = require('discord.js');
@@ -60,8 +44,6 @@ function resolve(...layers) {
   }
   return out;
 }
-
-// ── Reading the markdown ──────────────────────────────────────────────────────
 
 function blocksOf(lines) {
   const out = []; let para = [], entries = null, ent = null;
@@ -110,8 +92,6 @@ function parse(text, extra = {}) {
 function markdown(spec, { title = true, hint = true } = {}) {
   return [title && spec.title ? `# ${spec.title}` : null, hint && spec.hint ? `-# ${spec.hint}` : null, ...spec.blocks.map(b => blockMd(b))].filter(Boolean).join('\n\n');
 }
-
-// ── Making the message ────────────────────────────────────────────────────────
 
 const rowsOf = (spec) => (spec.rows || []).filter(Boolean);
 

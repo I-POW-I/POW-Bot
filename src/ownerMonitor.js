@@ -5,14 +5,6 @@
  *  • Memory watch            (restarts the container through the Discloud API before it is killed)
  *  • Restart orchestration   (one safe path used by /owner restart, alert buttons and auto-restart)
  *  • "Back online" report    (downtime, RAM, servers, voice rejoins — after any restart)
- *
- * Discloud variables (all optional except the API pair for restarts/logs):
- *   DISCLOUD_API_TOKEN, DISCLOUD_APP_ID   enable restart + logs + exact RAM
- *   OWNER_IDS, ADMIN_IDS                  who may restart / read logs (see permissions.js)
- *   LOG_DIGEST_MINUTES        default 60   (0 = off)
- *   MEMORY_RESTART_PERCENT    default 90   (0 = off) restart when RAM stays above this % of the limit
- *   MEMORY_RESTART_MAX_PER_DAY default 3   safety cap so a leak can't cause a restart loop
- *   MEMORY_ALERT_MB           optional absolute limit used only if Discloud's limit is unknown
  */
 
 const {
@@ -74,8 +66,6 @@ function voiceConnectionCount() {
   } catch { return 0; }
 }
 
-// ── Restart orchestration ─────────────────────────────────────────────────────
-
 /**
  * Restart the whole Discloud container.
  * Saves data, records why, then calls the Discloud API. Resolves { ok, error? }.
@@ -134,8 +124,6 @@ function buildRestartConfirm(client) {
   return { embeds: [embed], components: [row] };
 }
 
-// ── Logs ──────────────────────────────────────────────────────────────────────
-
 /** Fetch the console, strip colour codes, scrub secrets. Returns { text, url }. */
 async function fetchConsole() {
   const logs = await discloud.getLogs();
@@ -151,8 +139,6 @@ async function consoleFile(lines = 400) {
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
   return { name: `console-${stamp}.txt`, data: out, total: all.length, shown: Math.min(lines, all.length), url };
 }
-
-// ── Hourly digest ─────────────────────────────────────────────────────────────
 
 // Discloud puts an ISO timestamp in front of every console line; the digest drops it (clutter) and
 // only shows a short [HH:MM] on lines that matter (errors / warnings).
@@ -237,8 +223,6 @@ async function runDigest() {
   });
 }
 
-// ── Memory watch + auto-restart ───────────────────────────────────────────────
-
 async function checkMemory(client) {
   const threshold = getSettings().memoryPercent;
   if (!threshold) return;
@@ -287,8 +271,6 @@ async function checkMemory(client) {
   const res = await requestRestart({ reason: `memory ${Math.round(percent)}% of ${mb(limit)}`, by: 'automatic', auto: true, client });
   if (!res.ok) alerts.notify({ category: 'system', level: 'ERROR', title: 'Automatic restart FAILED', description: res.error, dm: true, buttons: true });
 }
-
-// ── Startup ───────────────────────────────────────────────────────────────────
 
 /** Called once from events/ready.js after the bot is fully ready. */
 async function onReady(client) {
@@ -354,8 +336,6 @@ function reschedule() {
 }
 
 function stop() { clearInterval(digestTimer); clearTimeout(digestStart); clearInterval(memoryTimer); digestTimer = digestStart = memoryTimer = null; clientRef = null; }
-
-// ── Button handling (alert DMs + /owner restart confirmation) ─────────────────
 
 const deny = (interaction) => interaction.reply({ content: 'Only the bot owner or a selected bot admin can use this.', flags: [MessageFlags.Ephemeral] });
 

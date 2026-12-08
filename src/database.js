@@ -3,11 +3,6 @@
  *
  *   SQLite (sql.js)  the original file, data/pow-bot.db. Used until the owner switches, and as the test backend.
  *   PostgreSQL       the managed database on Discloud (DATABASE_URL, private network). Used once /owner > Database has moved the data.
- *
- * Which one runs is decided at startup (see chooseMode). Every function here returns a promise: use `await`.
- * A failed query is logged and returns null / [] instead of throwing, as it always has, so one bad query never takes a command down.
- *
- * Tables are defined in src/db/schema.js.
  */
 
 const path    = require('path');
@@ -122,8 +117,6 @@ async function flush() {
 const flushSync = () => { try { backend?.flush(); } catch { /* best effort */ } };
 process.on('exit', flushSync);
 
-// ── Queries ───────────────────────────────────────────────────────────────────
-
 async function run(sql, params = []) {
   if (gate) await gate;
   if (!backend) return 0;
@@ -148,7 +141,6 @@ async function selectAll(sql, params = []) {
 /** SQL for the calendar day (UTC) of a millisecond column, in whichever dialect is running. */
 const dayOf = (column) => dialect.dayOf(backend?.name === 'sqlite' || !backend ? 'sqlite' : 'postgres', column);
 
-// ── Streak helper ─────────────────────────────────────────────────────────────
 //
 // A "streak" is the number of consecutive days (ending today, or yesterday if the
 // person hasn't been in voice yet today) on which they spent time in voice.
@@ -244,8 +236,6 @@ async function streakInfo(userId, guildId) {
   }
   return { current, longest, from, to, daysActive: days.size };
 }
-
-// ── Public API ────────────────────────────────────────────────────────────────
 
 const formatMs = (ms) => duration(ms);
 

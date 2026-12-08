@@ -5,12 +5,6 @@
  * {
  *   [guildId]: {
  *     logChannels:    { voice, messages },
- *     panelChannelId, panelMessageId, panelRepostMinutes (0 = edit in place),
- *     lastChannelId,
- *     stats:          { joinedAt, reconnectCount },
- *     verifyRoleId,   verifyChannelId,  verifyMessageId,
- *   }
- * }
  */
 
 const fs   = require('fs');

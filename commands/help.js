@@ -12,7 +12,8 @@ const CATEGORIES = [
     text: [
       '**`/setup`**: set up the whole bot in one place: voice panel, logs, welcome and leave posts, verification, streamer, game and free game alerts. It shows a checklist and checks my permissions. *(Manage Server)*',
       '**`/help`**: this guide.',
-      '**`/botinfo`**: status, memory use and version.',
+      '**Switchboard**: **`/setup` > Alerts, feeds, looks & switches > Switchboard** lists every feature with its state and lets you switch it on or off. Switching one off keeps its settings.',
+      '**`/botinfo`**: version, uptime and ping, with links to the support server and invite.',
       '**Fix guides** and **Permission check** in **`/setup`** explain what to do when the bot is missing a permission, and **Command rules** controls who sees which commands and how often members can use them.',
       '',
       'Members don\'t need any commands. The optional **voice panel** gives them voice stats, the leaderboard and their own card in one place.',
@@ -73,7 +74,7 @@ const CATEGORIES = [
     text: [
       '**Verification**: set it up in **`/setup` > Verification**: verified role, human check, optional quarantine role, minimum account age and auto-remove. Staff get a detailed log. Approve and Kick buttons on that log are an option (**Staff buttons**), shown once verification is set up, and they close as soon as the member verifies. **Reset verification** puts everything back to off. Discord\'s own rules screening and onboarding can do this job instead.',
       '**Welcome and leave**: **`/setup` > Welcome & leave**. Choose the channel, then pick how each post looks (image, embed, both or message), an image style, and your own wording with placeholders like `{ordinal}` and `{accountage}`. **Extras** adds a private welcome message and a welcome-back line. **Preview** shows exactly what will be posted.',
-      '**Auto roles**: **`/setup` > Auto roles**. Roles every new member gets, straight away or only after they accept Discord\'s rules screening and finish its onboarding. Roles members pick for themselves go in **Role menus**.',
+      '**Auto roles**: **`/setup` > Auto roles**. Roles every new member gets (and a role for new bots), straight away, after a wait, or only after they accept Discord\'s rules screening, finish its onboarding or pass verification. You can ask for a minimum account age, skip people who come back, and log it. Roles members pick for themselves go in **Role menus**.',
       '**`/members overview | recent | pending | lookup`**: who is in the server and what\'s happening. *(Manage Server)*',
       '**`/purge`**: delete up to 100 messages. *(Manage Messages)*',
       '**Logs**: set in **`/setup` > Logs**. Pick a log, choose its channel, and switch each kind of event on or off. **Server changes** records channels, roles, nicknames, emoji, invites, threads, webhooks, AutoMod and server settings, with who did it. Everything the bot posts can be sent as images or embeds: **`/setup` > Display** picks it for everything or one area. Message logs can ignore channels, roles, people and bots (**Ignore lists**), voice logs can switch each kind of event off, and Server changes can go to a separate channel for each kind (**Route by kind**). To log deleted and edited messages, new messages are kept for 7 days, then deleted automatically.',
@@ -87,8 +88,8 @@ const CATEGORIES = [
       'Set these up in **`/setup` > Community & voice** (Suggestions, Custom replies, Scheduled posts, Stat channels, Events), **Members & roles** (Onboarding, Birthdays). Each one can be switched off by the bot owner for a server.',
       '**Birthdays**: members save theirs with **`/birthday`**, friends can add one there too, and the bot posts on the day (with an optional birthday role). The same panel shows the coming birthdays and lets you lock, remove or set the time zone of yours.',
       '**Giveaways**: **`/giveaway`** opens a panel. Start a giveaway with one prize or several (each with its own winners), a length, a later start and an optional repeat. Pages cover who can enter (role, voice time, account age, time in the server, messages, roles that cannot enter or skip the rules, bonus entries), how the post looks (look A or B, colour, button text and colour, banner, your own wording for the post and the winner message, roles to ping), and extras (a minimum number of entrants, roles for winners, a message to winners, a time to claim with an automatic new winner). The same panel edits a running giveaway, ends it, deletes it without winners, rerolls any number of winners, shows who entered, and keeps templates. *(Manage Server, or a role set in /setup > Who can do what)*',
-      '**Suggestions**: members post with **`/suggest`** and everyone votes with buttons. Staff decide with **`/suggestion`** (a panel with Approved, Denied, Considered and Implemented) and give a reason. Each one can get its own discussion thread.',
-      '**Events**: **`/event`** opens a panel that plans a Discord event (voice, stage or somewhere else). The bot can remind people and make the next one when it repeats. *(Manage Events)*',
+      '**Suggestions**: members post with **`/suggest new`** (a form with a title and details, and anonymous if the server allows it) and everyone votes with buttons. **`/suggest top`** and **`/suggest mine`** show the best and your own. Staff decide with the **Manage** button on each post or **`/suggestion`** (Approved, Considered, Denied, Implemented or Duplicate, with a reason), and the author is told. A server can have staff look at each one before it is posted, set limits and roles, choose the look, and give each one a discussion thread.',
+      '**Events**: **`/event`** opens a panel that plans a Discord event (voice, stage or somewhere else) with an RSVP post (Going, Maybe, Can\'t go), an optional people limit and waiting list, and reminders. The bot makes the next one when it repeats. *(Manage Events)*',
       '**Custom replies**: your own commands and keyword replies. Members run commands with **`/reply`**.',
       '**Scheduled posts**: a message sent once, daily, weekly or monthly. **Stat channels**: locked voice channels whose name shows a number, such as members, people online or people in voice.',
       '**Join to create**: members join a hub channel and get their own voice room. The owner of a room runs it from the message with buttons in the room\'s chat: rename, set a limit, lock, turn chat on or off, or claim it if the creator left. Staff choose the name pattern, the starting limit, room chat, blocked words and the wait between rooms in **`/setup` > Join to create**.',
@@ -96,6 +97,25 @@ const CATEGORIES = [
       '**Onboarding**: a Get started message with optional steps for new members: accept the rules, pick roles, write an intro. It can give a role at the end.',
       '',
       'Staff can change the wording of a few messages where they are set up: the verification message (**`/setup` > Verification > Look and wording**), the Do not post in this channel warning, the welcome and leave text, and temporary voice room names. The rest of the bot\'s wording is set by the bot owner.',
+    ],
+  },
+  {
+    id: 'support', label: 'Tickets and applications',
+    text: [
+      'Set these up in **`/setup` > Tickets & applications**. Both are off until you switch them on, and both keep your settings if you switch them off again.',
+      '',
+      '**Tickets**: members press a button on a panel you post and get a private channel with your staff. You choose the categories (each with its own staff, wording and an optional form), the panel look, who can close or reopen a ticket, a transcript saved when it closes, a rating, and a log of what happens. Staff claim a ticket with a button.',
+      '**`/ticket`**: `mine` lists your own tickets, `close` closes the one you are in, and staff can `add` or `remove` someone or see `stats`.',
+      '',
+      '**Applications**: members press a button on a panel and answer your questions, in a form or in a direct message. Each position has its own questions, rules (waiting time, one at a time, withdraw) and a review post for your team with Accept, Decline and Interview buttons. The member is told what happened.',
+      '**`/apply`**: `new` starts an application and `mine` shows yours and what happened to them.',
+    ],
+  },
+  {
+    id: 'invites', label: 'Invites and message builder',
+    text: [
+      '**Invite tracking**: **`/setup` > Invites**. The bot sees which invite each new member used and keeps counts for who brought them (here, left, fake and bonus), with rules for new accounts, people who leave at once and people who come back. Staff can give roles at set counts and post joins in a log. **`/invites show | leaderboard | link`** are for everyone, and `who`, `adjust` and `reset` are for staff. It needs the **Manage Server** permission.',
+      '**Message builder**: **`/setup` > Message builder**. Write your own post with a title, text, an image, a colour and up to five buttons (a link, a role members can take or drop, or a private reply), and post it in any channel. You can change it later and the posted message updates.',
     ],
   },
   {
@@ -118,7 +138,7 @@ const CATEGORIES = [
       '**`/changelog`**: what changed in the bot, newest first.',
       '**`/privacy`**: see what the bot has stored about you and delete it.',
       '**`/serverinfo`**: details about this server.',
-      '**`/botinfo`**: status, memory use and version. The bot owner also gets the full system details privately.',
+      '**`/botinfo`**: version, uptime and ping, how many servers the bot is in, and how long it has been in voice in this server. Links to the support server and invite are under it. The bot owner also gets the full system details privately.',
     ],
   },
 ];

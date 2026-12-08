@@ -156,8 +156,6 @@ async function apply({ client, by, parsed, onStep = () => {} }) {
   } finally { busy = false; }
 }
 
-// ── One server only ───────────────────────────────────────────────────────────
-
 /**
  * Restoring one server from a backup leaves every other server as it is. The tables that belong to a server are found from the
  * table list itself, so a table added later is covered without anyone remembering to add it here. Two tables have no server column

@@ -5,9 +5,6 @@
  *   watching Discord   every refusal (missing permission, no access) is noted for the server and shown under
  *                      /setup > Permission check > "Seen recently", and the server owner is messaged once a day per problem
  *                      (at most 5 a day per server). Staff can switch the owner message off on that page.
- *
- * It watches Discord's answers, so it also catches problems a feature handled quietly. Nothing a member wrote is ever included.
- * Stored only in memory: it starts empty when the bot restarts.
  */
 
 const { EmbedBuilder } = require('discord.js');
@@ -22,8 +19,6 @@ expiry.track('serverProblems.sentBy', sentBy, { stale: (s, _k, now) => !s.at.len
 
 /** Is the message to the server owner on? (On unless staff switch it off.) */
 const notifyOn = (guildId) => getGuildConfig(guildId).problemNotify !== false;
-
-// ── What Discord refused, in plain words ──────────────────────────────────────
 
 /**
  * [method, path pattern, what the bot was doing, what it needs]. Ids in the path are replaced by :id before matching.
@@ -88,8 +83,6 @@ function guildOf(path) {
 const FIX_PERMISSION = "Give the bot that permission (in the channel's own permissions too, if it has any) and make sure the bot's role is above any role it has to manage. `/setup` > Permission check lists what is missing.";
 const FIX_ACCESS = "Give the bot **View Channel** there (check the channel's own permissions, not just its role), or choose another channel in `/setup`.";
 
-// ── For a member whose command failed ─────────────────────────────────────────
-
 /**
  * What to tell the member when a command failed because of a Discord error that staff can fix, or null for any other failure.
  * It never includes the error text itself.
@@ -110,8 +103,6 @@ function explain(err) {
   } catch { /* fall through to the general message */ }
   return null;
 }
-
-// ── Noting what Discord refused ───────────────────────────────────────────────
 
 /** Add to the server's list of recent problems. Returns the entry. */
 function note(guildId, entry) {

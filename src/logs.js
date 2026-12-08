@@ -3,14 +3,6 @@
  *
  * A log is on when a channel is chosen for it (src/guildConfig.js: logChannels). Every log is made of kinds of event,
  * and staff can switch each kind off or send it to a channel of its own.
- *
- * Every entry passes through dest(): it says where an entry goes, or null when it should not be written. It checks, in order:
- * the kind is on, it has a channel, who caused it is allowed (members, staff, other bots, this bot), and the person,
- * their roles or the channel are not on the ignore lists.
- *
- * Stored in the server's config:  logOff: ['roles', ...]  ·  logRoutes: { kind: channelId }  ·  logWhoOff: ['bots', ...]
- *                                 logIgnoreChannelIds / logIgnoreRoleIds / logIgnoreUserIds  ·  logOffBefore (for Undo)
- * Stored for the whole bot (the owner): globalConfig logLocks { all, guilds: { id: true } }
  */
 
 const { AuditLogEvent: A } = require('discord.js');
@@ -186,8 +178,6 @@ function authorIgnored(guild, userId, member = null) {
   return !!m?.roles?.cache && roles.some(r => m.roles.cache.has(r));
 }
 
-
-// ── The gate every entry passes ───────────────────────────────────────────────
 
 /** Which log a kind of event belongs to. */
 const KIND_TYPE = {};

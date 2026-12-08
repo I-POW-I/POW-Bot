@@ -1,16 +1,6 @@
 /**
  * Feeds: a server follows a subreddit, an RSS or Atom feed, or a YouTube channel (its videos or its Shorts), and the bot posts
  * what is new in a channel of the server. (What can be followed and how it is read: src/feeds/sources.js. The /setup page: src/setupFeeds.js.)
- *
- * How a round goes (every 5 minutes):
- *   - every followed source is read once, however many servers follow it, when its own time is up (Reddit and YouTube 10 minutes, RSS 15)
- *   - rounds never overlap, and at most four sources are read at once
- *   - a feed only posts what appeared after it was added; items older than a week are never posted as new
- *   - at most five posts per feed per round
- *   - a source the bot owner has switched off, or a server the owner has switched feeds off for, is skipped
- *
- * Stored in feed_subscriptions: one row per server, source and channel. `seen` is the ids of the latest items, so a post that
- * is deleted at the source or moves in the list is not posted again.
  */
 
 const { EmbedBuilder } = require('discord.js');
@@ -30,8 +20,6 @@ const now = () => Date.now();
 const words = (text) => String(text || '').split(/[\n,]+/).map(w => w.trim()).filter(Boolean).slice(0, 30);
 const parseSeen = (s) => { try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } };
 
-// ── The owner's switches ──────────────────────────────────────────────────────
-
 const featureOn = (guildId) => globalConfig.featureEnabled('feeds', guildId);
 /** Is this kind of source switched on? The bot owner can stop one (Reddit blocking the host, say) without touching the rest. */
 const sourceOn = (kind) => globalConfig.get().feedSources?.[kind] !== false;
@@ -40,8 +28,6 @@ function setSource(kind, on) {
   globalConfig.update((c) => { c.feedSources = { ...(c.feedSources || {}), [kind]: !!on }; if (on) delete c.feedSources[kind]; });
   return true;
 }
-
-// ── Rows ──────────────────────────────────────────────────────────────────────
 
 const all = (guildId) => selectAll('SELECT * FROM feed_subscriptions WHERE guild_id = ? ORDER BY id', [guildId]);
 const one = (id, guildId) => selectOne('SELECT * FROM feed_subscriptions WHERE id = ?' + (guildId ? ' AND guild_id = ?' : ''), guildId ? [id, guildId] : [id]);
@@ -75,8 +61,6 @@ async function update(id, patch) {
 const remove = (id) => run('DELETE FROM feed_subscriptions WHERE id = ?', [id]);
 /** Switch a paused feed back on and forget its old errors. */
 const resume = (id) => run('UPDATE feed_subscriptions SET enabled = 1, errors = 0, error = NULL WHERE id = ?', [id]);
-
-// ── What gets posted ──────────────────────────────────────────────────────────
 
 /** Does the item pass this feed's word filters? Words are matched like AutoMod's (whole words, * is a wildcard). */
 function passes(item, sub) {
@@ -135,8 +119,6 @@ async function sendLatest(client, sub) {
   await channel.send(build(sub, items[0], { test: true }));
   return items[0];
 }
-
-// ── A round ───────────────────────────────────────────────────────────────────
 
 const lastFetch = new Map();   // "kind:target" → when it was last read
 expiry.track('feeds.lastFetch', lastFetch, { stale: expiry.olderThan(2 * 3_600_000) });

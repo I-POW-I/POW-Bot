@@ -25,8 +25,6 @@ const modal = (id, title, ...rows) => new ModalBuilder().setCustomId(id).setTitl
 const textOf = (i, id) => { try { return i.fields.getTextInputValue(id).trim(); } catch { return ''; } };
 const wholeNumber = (t) => /^\d{1,6}$/.test(t) ? Number(t) : null;
 
-// ── What a person has picked but not saved yet ────────────────────────────────
-
 const drafts = new Map();
 function draftOf(feature, i) {
   const now = Date.now();
@@ -46,8 +44,6 @@ async function show(i, view) {
 const say = (guild, key, vars = {}) => messages.plain(key, guild.id, vars);
 const withNote = (note, text) => [note, text].filter(Boolean).join('\n\n') || null;
 const good = (t) => `✅ ${t}`, bad = (t) => `⚠️ ${t}`;
-
-// ── Giveaways ─────────────────────────────────────────────────────────────────
 
 const STYLE_NAMES = { primary: 'Blue', secondary: 'Grey', success: 'Green', danger: 'Red' };
 const hexOf = (t) => { const m = String(t || '').trim().match(/^#?([0-9a-f]{6})$/i); return m ? parseInt(m[1], 16) : null; };
@@ -295,8 +291,6 @@ const gw = {
   },
 };
 
-// ── Birthdays ─────────────────────────────────────────────────────────────────
-
 const monthOf = (t) => {
   const b = require('./birthdays'), n = wholeNumber(t);
   if (n) return n >= 1 && n <= 12 ? n : null;
@@ -368,37 +362,88 @@ const bd = {
       if (!allowed.ok) return reply(bad(allowed.why === 'locked' ? say(guild, 'birthday.locked', { user: nameOf(target) }) : b.WHY[allowed.why]));
       await b.upsert({ guildId: guild.id, userId: target.id, month: v.month, day: v.day, year: v.year, tz: v.zone, setBy: i.user.id });
       const date = b.dateText(v.month, v.day);
-      if (target.id !== i.user.id) { target.send({ content: say(guild, 'birthday.notice', { by: nameOf(i.member), date }) }).catch(() => {}); return reply(good(say(guild, 'birthday.addedFor', { user: nameOf(target), date }))); }
+      if (target.id !== i.user.id) { target.send({ content: say(guild, 'birthday.notice', { by: nameOf(i.member), date }), components: require('./serverButton').sentFrom(guild) }).catch(() => {}); return reply(good(say(guild, 'birthday.addedFor', { user: nameOf(target), date }))); }
       return reply(good(say(guild, 'birthday.saved', { date })));
     }
     return false;
   },
 };
 
-// ── Events ────────────────────────────────────────────────────────────────────
-
+const EV_PAGES = ['post', 'list', 'templates'];
 const ev = {
   need: P.ManageEvents, needText: 'Manage Events',
+  /** What the next event will be, as lines of text. */
+  summary(d, guild, evs) {
+    const type = d.type || 'voice', st = evs.settings(guild.id), post = d.post ?? st.rsvp, lines = [];
+    lines.push(`Where: ${{ voice: 'a voice channel', stage: 'a stage channel', external: 'somewhere else' }[type]}${type !== 'external' ? (d.channelId ? ` (<#${d.channelId}>)` : ' (pick the channel below)') : ''}`, `Repeats: ${evs.REPEATS[d.repeat || 'none']}`);
+    if (d.description) lines.push(`Description: ${clip(d.description, 80)}`);
+    if (d.location) lines.push(`Place: ${clip(d.location, 60)}`);
+    if (d.remind) lines.push(`Reminder: ${d.remind} minutes before${d.remindDm ? ', also by direct message' : ''}`);
+    if (!post) { lines.push('RSVP post: off'); return lines.join('\n'); }
+    lines.push(`RSVP post: on, in ${d.postChannelId || st.channelId ? `<#${d.postChannelId || st.channelId}>` : 'this channel'}`);
+    if (d.cap > 0) lines.push(`Limit: ${d.cap} people${d.wait ? ', with a waiting list' : ''}`);
+    if (d.closeMin > 0) lines.push(`Replies close ${d.closeMin} minutes before the start`);
+    if (d.pingRoleIds?.length) lines.push(`Pings: ${mentionList(d.pingRoleIds)}`);
+    if (d.attendeeRoleId) lines.push(`Role while going: <@&${d.attendeeRoleId}>`);
+    if (d.restrictRoleId) lines.push(`Only for: <@&${d.restrictRoleId}>`);
+    if (d.thread) lines.push('A thread is started under the post');
+    return lines.join('\n');
+  },
   async view(i, d, note) {
-    const evs = require('./serverEvents'), list = [...(await i.guild.scheduledEvents.fetch().catch(() => new Map())).values()].slice(0, 25);
+    const evs = require('./serverEvents'), guild = i.guild, page = EV_PAGES.includes(d.page) ? d.page : 'main';
+    const field = [{ name: 'The next event you plan', value: clip(this.summary(d, guild, evs), 1000) }], back = button('pnl:ev:page:main', 'Back');
+    const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+    if (page === 'post') {
+      const post = d.post ?? evs.settings(guild.id).rsvp;
+      const chan = new ChannelSelectMenuBuilder().setCustomId('pnl:ev:postch').setPlaceholder('Post the RSVP message in… (default: the events channel, or here)').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1);
+      if (d.postChannelId) chan.setDefaultChannels(d.postChannelId);
+      return { embeds: [frame('Events: the RSVP post', 0x9B59B6, withNote(note, 'A message with Going, Maybe and Can\'t go buttons. Times show in each person\'s own time zone. People who are going can get a role, and it is taken away again when the event is over. Replies are deleted when the event ends.'), field)],
+        components: [roleMenu('pnl:ev:ping', 'Roles to ping when it is posted (optional)', d.pingRoleIds, guild, evs.MAX_PING_ROLES), roleMenu('pnl:ev:attendee', 'Role for people who are going (optional)', d.attendeeRoleId, guild, 1), roleMenu('pnl:ev:restrict', 'Only people with this role can reply (optional)', d.restrictRoleId, guild, 1), row(chan),
+          row(toggle('pnl:ev:post', 'RSVP post', post), button('pnl:ev:limits', 'Limit and closing time…'), toggle('pnl:ev:thread', 'Thread', !!d.thread), toggle('pnl:ev:dm', 'Direct message reminder', !!d.remindDm), back)] };
+    }
+    if (page === 'list') {
+      const planned = Object.entries(evs.plans(guild.id)), all = [...(await guild.scheduledEvents.fetch().catch(() => new Map())).values()].slice(0, 25);
+      const counts = {}; for (const [id, p] of planned) if (p.post) { const rows = await require('./database').selectAll('SELECT choice FROM event_rsvps WHERE event_id = ?', [id]); counts[id] = rows.filter(r => r.choice === 'going').length; }
+      const lines = all.map(e => `**${clip(e.name, 60)}** · <t:${Math.floor(e.scheduledStartTimestamp / 1000)}:R>${counts[e.id] != null ? ` · ${counts[e.id]} going` : ''}`);
+      const comps = [];
+      const picked = d.pick && evs.plans(guild.id)[d.pick] ? d.pick : null;
+      const withPost = planned.filter(([, p]) => p.post).slice(0, 25);
+      if (withPost.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:ev:pick').setPlaceholder('Manage an event with an RSVP post…').addOptions(withPost.map(([id, p]) => ({ label: clip(p.name, 100), value: id, default: id === picked })))));
+      if (picked) comps.push(...evs.manageRows(picked, evs.plans(guild.id)[picked]));
+      if (all.length) comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:ev:cancel').setPlaceholder('Cancel an event…').addOptions(all.map(e => ({ label: clip(e.name, 100), value: e.id })))));
+      comps.push(row(back));
+      return { embeds: [frame('Events: planned events', 0x9B59B6, withNote(note, all.length ? lines.join('\n') : 'No events planned.'))], components: comps };
+    }
+    if (page === 'templates') {
+      const tpls = Object.keys(evs.templates(guild.id)), opt = (n) => ({ label: clip(n, 100), value: n }), comps = [];
+      if (tpls.length) { comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:ev:tload').setPlaceholder('Load a template…').addOptions(tpls.slice(0, 25).map(opt)))); comps.push(row(new StringSelectMenuBuilder().setCustomId('pnl:ev:tdel').setPlaceholder('Delete a template…').addOptions(tpls.slice(0, 25).map(opt)))); }
+      comps.push(row(button('pnl:ev:tsave', 'Save these settings…', ButtonStyle.Success), back));
+      return { embeds: [frame('Events: templates', 0x9B59B6, withNote(note, tpls.length ? `Saved: ${tpls.map(t => `**${clip(t, 40)}**`).join(', ')}.\nLoading one fills in the place, repeat, details and RSVP settings below. Then press Plan an event.` : 'No templates yet. Set an event up the way you like it, then press Save these settings. The name and the time are not saved.'), field)], components: comps };
+    }
     const type = d.type || 'voice', repeat = d.repeat || 'none';
-    const lines = list.map(e => `**${clip(e.name, 60)}** · <t:${Math.floor(e.scheduledStartTimestamp / 1000)}:R>`);
-    const sum = [`Where: ${{ voice: 'a voice channel', stage: 'a stage channel', external: 'somewhere else' }[type]}${type !== 'external' ? (d.channelId ? ` (<#${d.channelId}>)` : ' (pick the channel below)') : ''}`, `Repeats: ${evs.REPEATS[repeat]}`,
-      d.description ? `Description: ${clip(d.description, 80)}` : null, d.location ? `Place: ${clip(d.location, 60)}` : null, d.remind ? `Reminder: ${d.remind} minutes before` : null].filter(Boolean).join('\n');
     const typeSel = new StringSelectMenuBuilder().setCustomId('pnl:ev:type').setPlaceholder('Where it happens').addOptions([['voice', 'A voice channel'], ['stage', 'A stage channel'], ['external', 'Somewhere else']].map(([value, label]) => ({ label, value, default: value === type })));
     const chan = new ChannelSelectMenuBuilder().setCustomId('pnl:ev:ch').setPlaceholder('The voice or stage channel').setChannelTypes(ChannelType.GuildVoice, ChannelType.GuildStageVoice).setMinValues(0).setMaxValues(1);
     if (d.channelId) chan.setDefaultChannels(d.channelId);
     const rep = new StringSelectMenuBuilder().setCustomId('pnl:ev:repeat').setPlaceholder('Repeat').addOptions(Object.entries(evs.REPEATS).map(([value, label]) => ({ label, value, default: value === repeat })));
-    const rows = [row(typeSel), row(chan), row(rep), row(button('pnl:ev:plan', 'Plan an event', ButtonStyle.Success), button('pnl:ev:details', 'Details…'))];
-    if (list.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('pnl:ev:cancel').setPlaceholder('Cancel a planned event…').addOptions(list.map(e => ({ label: clip(e.name, 100), value: e.id })))));
-    return { embeds: [frame('Events', 0x9B59B6, withNote(note, list.length ? lines.join('\n') : 'No events planned.'), [{ name: 'The next event you plan', value: sum }])], components: rows };
+    const rows = [row(typeSel), row(chan), row(rep), row(button('pnl:ev:plan', 'Plan an event', ButtonStyle.Success), button('pnl:ev:details', 'Details…'), button('pnl:ev:page:post', 'RSVP post…'), button('pnl:ev:page:list', 'Planned events…'), button('pnl:ev:page:templates', 'Templates…'))];
+    return { embeds: [frame('Events', 0x9B59B6, withNote(note, 'Plan an event: pick where it happens and how it repeats, press Details if you want a description or a reminder, then Plan an event. Each event gets an RSVP post unless you switch that off under RSVP post.'), field)], components: rows };
   },
   async handle(i, action, arg, d) {
     const { guild } = i, evs = require('./serverEvents'), mod = require('./moderation'), { duration } = require('./duration');
     const reply = async (t) => show(i, await this.view(i, d, t));
+    const picked = () => [...(i.values || [])];
+    if (action === 'page') { d.page = EV_PAGES.includes(arg) ? arg : 'main'; return reply(); }
     if (action === 'type') { d.type = i.values[0]; return reply(); }
     if (action === 'ch') { d.channelId = i.values?.[0] || null; return reply(); }
     if (action === 'repeat') { d.repeat = i.values[0]; return reply(); }
+    if (action === 'postch') { d.postChannelId = i.values?.[0] || null; return reply(); }
+    if (action === 'ping') { d.pingRoleIds = picked().slice(0, evs.MAX_PING_ROLES); return reply(); }
+    if (action === 'attendee') { d.attendeeRoleId = i.values?.[0] || null; return reply(); }
+    if (action === 'restrict') { d.restrictRoleId = i.values?.[0] || null; return reply(); }
+    if (action === 'post') { d.post = !(d.post ?? evs.settings(guild.id).rsvp); return reply(); }
+    if (action === 'thread') { d.thread = !d.thread; return reply(); }
+    if (action === 'dm') { d.remindDm = !d.remindDm; return reply(); }
+    if (action === 'pick') { d.pick = i.values[0]; return reply(); }
     if (action === 'plan') return i.showModal(modal('pnl:ev:planm', 'Plan an event', input('name', 'What it is called', { required: true }), input('starts', 'Starts in (like 2h, 1d or 3d12h)', { required: true, max: 20 }), input('length', 'How long it lasts (default 1 hour)', { max: 20 })));
     if (action === 'details') return i.showModal(modal('pnl:ev:detailsm', 'Event details', input('description', 'What to expect (optional)', { long: true }), input('location', 'For "somewhere else": the place or link', { value: d.location || '' }), input('remind', 'Remind people N minutes before (5 to 1440)', { max: 4, value: d.remind ? String(d.remind) : '' })));
     if (action === 'detailsm') {
@@ -407,9 +452,29 @@ const ev = {
       d.description = textOf(i, 'description') || null; d.location = textOf(i, 'location') || null; d.remind = n || 0;
       return reply(good('Details saved for the next event.'));
     }
+    if (action === 'limits') return i.showModal(modal('pnl:ev:limitsm', 'Limit and closing time', input('cap', 'Most people going (empty = no limit)', { max: 3, value: d.cap > 0 ? String(d.cap) : '' }), input('wait', 'Waiting list when it is full? (yes or no)', { max: 3, value: d.wait ? 'yes' : 'no' }), input('close', 'Close replies N min before (0 = at start)', { max: 5, value: d.closeMin ? String(d.closeMin) : '' })));
+    if (action === 'limitsm') {
+      const c = textOf(i, 'cap'), w = textOf(i, 'wait').toLowerCase(), x = textOf(i, 'close');
+      const cap = c ? wholeNumber(c) : 0, close = x ? wholeNumber(x) : 0;
+      if ((c && (cap === null || cap < 1 || cap > evs.MAX_CAP)) || (x && (close === null || close > evs.MAX_CLOSE))) return reply(bad(`The limit has to be between 1 and ${evs.MAX_CAP}, and the closing time between 0 and ${evs.MAX_CLOSE} minutes.`));
+      d.cap = cap || 0; d.wait = ['yes', 'y', 'on', 'true'].includes(w); d.closeMin = close || 0;
+      return reply(good('Saved for the next event.'));
+    }
+    if (action === 'tsave') return i.showModal(modal('pnl:ev:tsavem', 'Save a template', input('name', 'The template name', { required: true, max: 40 })));
+    if (action === 'tsavem') {
+      try { const name = evs.saveTemplate(guild.id, textOf(i, 'name'), d); return reply(good(`Saved the template **${clip(name, 40)}**.`)); } catch (err) { return reply(bad(err.message)); }
+    }
+    if (action === 'tload') {
+      const t = evs.templates(guild.id)[i.values[0]]; if (!t) return reply(bad('That template is gone.'));
+      for (const k of evs.TEMPLATE_KEYS) delete d[k];
+      Object.assign(d, JSON.parse(JSON.stringify(t)));
+      return reply(good(`Loaded **${clip(i.values[0], 40)}**.`));
+    }
+    if (action === 'tdel') { evs.deleteTemplate(guild.id, i.values[0]); return reply(good('Template deleted.')); }
     if (action === 'cancel') {
       const e = await guild.scheduledEvents.fetch(i.values[0]).catch(() => null); if (!e) return reply(bad(say(guild, 'event.cmdNotFound')));
-      await e.delete().catch(() => {}); evs.forget?.(guild.id, e.id);
+      await e.delete().catch(() => {});
+      const plan = evs.plans(guild.id)[e.id]; if (plan) await evs.wrapUp(guild, e.id, plan, 'cancelled');
       return reply(good(say(guild, 'event.cmdCancelled', { name: e.name })));
     }
     if (action === 'planm') {
@@ -419,16 +484,17 @@ const ev = {
       if (!start) return fail(say(guild, 'event.cmdBadStart'));
       if (type !== 'external' && !d.channelId) return fail(say(guild, 'event.cmdNeedChannel'));
       if (!guild.members.me.permissions.has(P.ManageEvents)) return fail(say(guild, 'event.cmdNeedPerm'));
+      const post = d.post ?? evs.settings(guild.id).rsvp;
       try {
-        const e = await evs.create(guild, { name: textOf(i, 'name'), startMs: Date.now() + start, type, channelId: type !== 'external' ? d.channelId : undefined, location: d.location, description: d.description, durationMs: len, repeat: d.repeat || 'none', remind: d.remind || 0 });
-        return i.editReply(await this.view(i, d, good(say(guild, 'event.cmdPlanned', { name: e.name, time: duration(start), link: e.url, note: !evs.settings(guild.id).channelId && d.remind ? say(guild, 'event.cmdNeedRemindChannel') : '' }))));
+        const { event: e, note: postNote } = await evs.create(guild, { name: textOf(i, 'name'), startMs: Date.now() + start, type, channelId: type !== 'external' ? d.channelId : undefined, location: d.location, description: d.description, durationMs: len, repeat: d.repeat || 'none', remind: d.remind || 0,
+          post, postChannelId: d.postChannelId || evs.settings(guild.id).channelId || i.channelId, cap: d.cap, wait: d.wait, closeMin: d.closeMin, pingRoleIds: d.pingRoleIds, attendeeRoleId: d.attendeeRoleId, restrictRoleId: d.restrictRoleId, thread: d.thread, remindDm: d.remindDm });
+        const warn = [postNote, d.remind && !post && !evs.settings(guild.id).channelId && !d.remindDm ? say(guild, 'event.cmdNeedRemindChannel') : ''].filter(Boolean).join('\n');
+        return i.editReply(await this.view(i, d, good(say(guild, 'event.cmdPlanned', { name: e.name, time: duration(start), link: e.url, note: warn }))));
       } catch (err) { return fail(err.message); }
     }
     return false;
   },
 };
-
-// ── Polls ─────────────────────────────────────────────────────────────────────
 
 const LENGTHS = [['1 hour', 1], ['4 hours', 4], ['8 hours', 8], ['24 hours', 24], ['3 days', 72], ['1 week', 168]];
 const poll = {
@@ -464,31 +530,29 @@ const poll = {
   },
 };
 
-// ── Suggestions (staff decisions) ─────────────────────────────────────────────
-
 const sug = {
   need: P.ManageGuild, needText: 'Manage Server',
   async view(i, d, note) {
-    const sg = require('./suggestions');
+    const sg = require('./suggestions'), waiting = sg.settings(i.guild.id).review ? await sg.waitingCount(i.guild.id) : 0;
     return {
-      embeds: [frame('Suggestions', BLUE, withNote(note, 'Press the decision you want to make, then write the suggestion number and, if you like, a reason. The reason is shown on the suggestion and sent to its author.'),
-        [{ name: 'Decisions', value: Object.entries(sg.STATUS).map(([, s]) => `**${s.label}**`).join(' · ') }])],
-      components: [row(...Object.entries(sg.STATUS).map(([key, s]) => button(`pnl:sg:pick:${key}`, s.label, key === 'approved' || key === 'implemented' ? ButtonStyle.Success : key === 'denied' ? ButtonStyle.Danger : ButtonStyle.Secondary)))],
+      embeds: [frame('Suggestions', BLUE, withNote(note, 'Press the decision you want to make, then write the suggestion number and, if you like, a reason. The reason is shown on the suggestion and sent to its author. You can also decide with the **Manage** button under each suggestion.'),
+        [{ name: 'Decisions', value: sg.DECISIONS.map(k => `**${sg.STATUS[k].label}**`).join(' · ') }, ...(waiting ? [{ name: 'Waiting for review', value: `${waiting} in the review channel` }] : [])])],
+      components: [row(...sg.DECISIONS.map(key => button(`pnl:sg:pick:${key}`, sg.STATUS[key].label, key === 'approved' || key === 'implemented' ? ButtonStyle.Success : key === 'denied' ? ButtonStyle.Danger : ButtonStyle.Secondary))),
+        row(button('pnl:sg:pick:open', 'Reopen one', ButtonStyle.Primary))],
     };
   },
   async handle(i, action, arg) {
-    const sg = require('./suggestions');
-    if (action === 'pick') return sg.STATUS[arg] ? i.showModal(modal(`pnl:sg:decide:${arg}`, `Mark a suggestion: ${sg.STATUS[arg].label}`, input('number', 'The suggestion number', { required: true, max: 8 }), input('reason', 'Why (optional)', { long: true, max: 500 }))) : false;
-    if (action === 'decide' && sg.STATUS[arg]) {
-      const n = wholeNumber(textOf(i, 'number')); await i.deferUpdate();
-      const r = n ? await sg.decide(i.guild, n, arg, textOf(i, 'reason') || null, i.user) : { ok: false, text: 'Write the suggestion number as a whole number.' };
+    const sg = require('./suggestions'), allowed = [...sg.DECISIONS, 'open'];
+    if (action === 'pick') return allowed.includes(arg) ? i.showModal(modal(`pnl:sg:decide:${arg}`, `${arg === 'open' ? 'Reopen a suggestion' : `Mark a suggestion: ${sg.STATUS[arg].label}`}`, input('number', 'The suggestion number', { required: true, max: 8 }),
+      ...(arg === 'duplicate' ? [input('dup', 'The number of the suggestion it repeats', { required: true, max: 8 })] : []), ...(arg === 'open' ? [] : [input('reason', 'Why (optional)', { long: true, max: 500 })]))) : false;
+    if (action === 'decide' && allowed.includes(arg)) {
+      const n = wholeNumber(textOf(i, 'number')), dup = arg === 'duplicate' ? wholeNumber(textOf(i, 'dup')) : null; await i.deferUpdate();
+      const r = n ? await sg.decide(i.guild, n, arg, arg === 'open' ? null : textOf(i, 'reason') || null, i.user, { dupOf: dup }) : { ok: false, text: 'Write the suggestion number as a whole number.' };
       return i.editReply(await this.view(i, {}, r.ok ? good(r.text) : bad(r.text)));
     }
     return false;
   },
 };
-
-// ── Routing ───────────────────────────────────────────────────────────────────
 
 const FEATURES = { gw, bd, ev, poll, sg: sug, demo: require('./demoPanel'), stats: require('./statsPanel') };
 const ACCESS = { gw: 'giveaway', ev: 'event', poll: 'poll', sg: 'suggestion' };   // the "Who can do what" name of each panel (src/access.js)

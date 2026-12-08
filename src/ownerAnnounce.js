@@ -36,8 +36,6 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const row = (...components) => new ActionRowBuilder().addComponents(...components);
 const backToSection = () => btn('owner:to:announce', 'Back');
 
-// ── Drafts (in memory, 30 minutes) ────────────────────────────────────────────
-
 const drafts = new Map();
 function newDraft(userId, style, values) {
   const now = Date.now();
@@ -52,8 +50,6 @@ function draftOf(id, userId) {
   d.expires = Date.now() + TTL;
   return d;
 }
-
-// ── Servers and channels ──────────────────────────────────────────────────────
 
 const guildsOf = (client) => [...client.guilds.cache.values()].filter(g => !globalConfig.isGuildBanned(g.id)).sort((a, b) => b.memberCount - a.memberCount);
 
@@ -91,8 +87,6 @@ function targetFor(guild, d) {
   if (canPost(guild, guild.systemChannel)) return { channel: guild.systemChannel, how: `fallback: system channel, ${a.state === 'none' ? 'no announcement channel set' : 'announcement channel unusable'}` };
   return null;
 }
-
-// ── Screens ───────────────────────────────────────────────────────────────────
 
 function viewHome(note) {
   const select = new StringSelectMenuBuilder().setCustomId('owner:ann_style').setPlaceholder('Choose a style to start')
@@ -257,8 +251,6 @@ async function viewHistory() {
   };
 }
 
-// ── Sending ───────────────────────────────────────────────────────────────────
-
 /**
  * Post one announcement. `plan` is { style, values, format, guilds: [guild], overrides: Map(guildId -> channelId) }.
  * Used by "Send now" and by the scheduled task, so both behave the same way.
@@ -292,8 +284,6 @@ async function deliverScheduled(client, data) {
   if (!r.sent) throw new Error(`Nobody received it${notes.length ? ` (${notes.join(', ')})` : ''}`);
   return `Posted in ${r.sent} server(s)${notes.length ? `; ${notes.join(', ')}` : ''}`;
 }
-
-// ── Interaction routing ───────────────────────────────────────────────────────
 
 async function respond(interaction, view) {
   if (interaction.deferred || interaction.replied) return interaction.editReply(view);

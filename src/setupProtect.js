@@ -28,9 +28,7 @@ const toggle = (id, label, on, disabled = false) => button(id, `${label}: ${onOf
 const lines = (text) => String(text || '').split(/[\n,]/).map(v => v.trim()).filter(Boolean).slice(0, 60);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-// ═════════════════════════════════════════════════════════════════════════════
 // Raid protection
-// ═════════════════════════════════════════════════════════════════════════════
 
 function viewRaid(guild, user, note) {
   const s = raid.settings(guild.id);
@@ -159,9 +157,7 @@ async function handleRaid(interaction, { guild, by, action }) {
   return false;
 }
 
-// ═════════════════════════════════════════════════════════════════════════════
 // AutoMod
-// ═════════════════════════════════════════════════════════════════════════════
 
 function viewAutomod(guild, user, note) {
   const s = automod.settings(guild.id);

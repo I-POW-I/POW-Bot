@@ -5,14 +5,6 @@
  *   1. Go to your Kick account settings → Developer, and create an app.
  *   2. Copy the Client ID and Client Secret.
  *   3. Set KICK_CLIENT_ID and KICK_CLIENT_SECRET in your Discloud variables.
- *
- * Uses an app access token (client-credentials grant) and
- *   GET https://api.kick.com/public/v1/channels?slug=<channel>
- *
- * The old unofficial kick.com/api endpoints sit behind Cloudflare, which blocks
- * most cloud/hosting IPs (403, or an HTML challenge page that looks like "no
- * data") — that's why notifications silently stopped. Without credentials this
- * module still falls back to them so nothing breaks, but expect it to fail.
  */
 
 const { log } = require('../logger');
@@ -21,8 +13,6 @@ const apiUrl   = () => process.env.KICK_API_URL   || 'https://api.kick.com';
 const oauthUrl = () => process.env.KICK_OAUTH_URL || 'https://id.kick.com';
 
 const hasCredentials = () => !!(process.env.KICK_CLIENT_ID && process.env.KICK_CLIENT_SECRET);
-
-// ── App access token ──────────────────────────────────────────────────────────
 
 let accessToken    = null;
 let tokenExpiresAt = 0;
@@ -62,8 +52,6 @@ async function getToken(force = false) {
   if (!tokenPromise) tokenPromise = fetchToken().finally(() => { tokenPromise = null; });
   return tokenPromise;
 }
-
-// ── Official API ──────────────────────────────────────────────────────────────
 
 async function officialGet(path) {
   const request = (token) => fetch(`${apiUrl()}${path}`, {
@@ -118,8 +106,6 @@ async function getStreamStatusOfficial(username) {
   }
 }
 
-// ── Legacy unofficial API (fallback when no credentials are configured) ───────
-
 const LEGACY_HEADERS = {
   'User-Agent':       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
   'Accept':           'application/json, text/plain, */*',
@@ -168,8 +154,6 @@ async function getStreamStatusLegacy(username) {
 
   return { error: 'Kick returned no usable data (blocked by Cloudflare?) — set KICK_CLIENT_ID and KICK_CLIENT_SECRET to use the official API' };
 }
-
-// ── Public API ────────────────────────────────────────────────────────────────
 
 async function getStreamStatus(username) {
   return hasCredentials() ? getStreamStatusOfficial(username) : getStreamStatusLegacy(username);

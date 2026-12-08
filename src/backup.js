@@ -3,17 +3,6 @@
  *
  * Included: the code, package.json and the data folder (database and settings).
  * Left out: .env files (secrets), node_modules (reinstalled from package.json), .git, logs and old backups.
- *
- * Discord limits how big a file can be, so a backup that is too big is made smaller in steps, and says so:
- *   1. the whole application
- *   2. the data on its own (the code is on GitHub)
- *   3. the data without the stored message text (kept 7 days, so it is the biggest and the least needed)
- *   4. the data without message text and without the activity statistics
- * Settings, giveaways, cases, birthdays, snapshots and every other server setup are never left out.
- * If even the smallest does not fit, nothing is sent and the owner is told how big the data is.
- *
- * The zip is written here directly (no extra dependency): files are deflated and listed in the standard ZIP layout.
- * Nothing is read or compressed in one go: the bot keeps answering while a backup is made.
  */
 
 const fs = require('fs');

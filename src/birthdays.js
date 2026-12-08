@@ -22,8 +22,6 @@ const DEFAULT_TZ = 'Europe/London';
 const WHO = { anyone: 'Anyone can add one for a friend', staff: 'Only staff (Manage Server) can add for others', self: 'Members only add their own' };
 const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : fallback);
 
-// ── Settings ──────────────────────────────────────────────────────────────────
-
 function settings(guildId) {
   const c = getGuildConfig(guildId);
   return {
@@ -41,8 +39,6 @@ function settings(guildId) {
 const save = (guildId, patch) => setGuildConfig(guildId, patch);
 const SETTING_KEYS = ['birthdayEnabled', 'birthdayChannelId', 'birthdayHour', 'birthdayTz', 'birthdayWho', 'birthdayShowAge', 'birthdayRoleId', 'birthdayRoleOn'];
 
-// ── Dates and time zones ──────────────────────────────────────────────────────
-
 function validZone(tz) { if (!tz || typeof tz !== 'string') return false; try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return true; } catch { return false; } }
 const validDate = (month, day) => Number.isInteger(month) && Number.isInteger(day) && month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN[month - 1];
 const isLeap = (y) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -57,8 +53,6 @@ function localParts(ts, tz) {
 /** Does this row's birthday fall on that local date? 29 February is celebrated on 28 February in years that have no 29th. */
 const fallsOn = (row, l) => (row.month === l.m && row.day === l.d) || (row.month === 2 && row.day === 29 && l.m === 2 && l.d === 28 && !isLeap(l.y));
 const ordinalOf = (n) => cards.ordinal(n);
-
-// ── Data ──────────────────────────────────────────────────────────────────────
 
 const get = (guildId, userId) => database.selectOne('SELECT * FROM birthdays WHERE guild_id = ? AND user_id = ?', [String(guildId), String(userId)]);
 
@@ -82,8 +76,6 @@ async function upcoming(guildId, limit = 10, now = Date.now()) {
   const todayIndex = (m, d) => { const date = Date.UTC(2001, m - 1, Math.min(d, DAYS_IN[m - 1] === 29 ? 28 : d)); return Math.round((date - Date.UTC(2001, l.m - 1, l.d)) / 86_400_000); };
   return rows.map(r => { const idx = todayIndex(r.month, r.day); return { ...r, in: idx < 0 ? idx + 365 : idx }; }).sort((a, b) => a.in - b.in || a.user_id.localeCompare(b.user_id)).slice(0, limit);
 }
-
-// ── Who may change what ───────────────────────────────────────────────────────
 
 const isStaff = (member) => !!member?.permissions?.has(PermissionFlagsBits.ManageGuild);
 const adds = new Map();   // adder → timestamps, to stop a flood of adds
@@ -109,12 +101,10 @@ const WHY = {
   own: 'They set their own birthday, so only they (or staff) can change it.', rate: 'That is a lot of birthdays in an hour. Try again later.',
 };
 
-// ── The post ──────────────────────────────────────────────────────────────────
-
 const joinNames = (list) => list.length <= 1 ? (list[0] || '') : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 
 /** The message for one or more people sharing a day. `people` = [{ member, row }]. */
-async function buildPost(guild, people, { mention = true } = {}) {
+async function buildPost(guild, people, { mention = true, look = null } = {}) {
   const s = settings(guild.id), first = people[0], row = first.row, year = new Date().getFullYear();
   const age = people.length === 1 && s.showAge && row.year ? year - row.year : null;
   const names = people.map(p => p.member.displayName || p.member.user.username);
@@ -123,7 +113,7 @@ async function buildPost(guild, people, { mention = true } = {}) {
     count: people.length, ordinal: ordinalOf(people.length), accountage: '', joined: '', rules: '',
     age: age != null ? String(age) : '', agenth: age != null ? ordinalOf(age) : '', date: dateText(row.month, row.day),
   };
-  const post = cards.compose(guild.id, 'birthday', ctx);
+  const post = cards.compose(guild.id, 'birthday', ctx, look);
   const avatar = first.member.user.displayAvatarURL({ extension: 'png', size: 512 });
   const payload = { allowedMentions: mention ? { users: people.map(p => p.member.id) } : { parse: [] } };
   if (post.text) payload.content = post.text;
@@ -141,8 +131,6 @@ async function buildPost(guild, people, { mention = true } = {}) {
   }
   return payload;
 }
-
-// ── A channel the bot makes ───────────────────────────────────────────────────
 
 const NEEDS = ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles'];
 const CHANNEL_TOPIC = 'Birthdays of the people here. Add yours with /birthday.';
@@ -162,8 +150,6 @@ async function createChannel(guild, by) {
     permissionOverwrites: channelOverwrites(guild),
   });
 }
-
-// ── The daily check ───────────────────────────────────────────────────────────
 
 /** Everyone whose birthday it is now in a server and who has not been posted for this year. */
 async function dueNow(guildId, now = Date.now()) {

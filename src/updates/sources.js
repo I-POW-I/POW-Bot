@@ -2,14 +2,6 @@
  * Game update sources — every source returns the same "update" shape:
  *   { id, title, url, body, bodyKind, image, icon, date, version, game, source, buttons }
  * which src/updates/format.js turns into the readable card.
- *
- * A subscription row (game_subscriptions) keeps its source in app_id:
- *   "570"                → Steam app 570 (unchanged from before, so existing alerts keep working)
- *   "minecraft:bedrock"  → source:game
- *   "rss:https://…"      → any RSS / Atom feed
- *
- * Confirmed sources (documented / verified feeds): steam, minecraft, rss
- * Beta sources (read the publisher's news page; may need tweaking if a site changes): riot, fortnite
  */
 
 const steam = require('../platforms/steam');
@@ -96,8 +88,6 @@ async function fortniteLatest(value, name) {
   return { id: url, title, url, body: page.mainContent(art), bodyKind: 'html', image: m.image || null, icon: null, date: Date.parse(m.published || '') || null, version: verFrom(title), game: name || 'Fortnite', source: 'Fortnite', buttons: [{ label: 'Read on fortnite.com', url }] };
 }
 
-// ── Keys ──────────────────────────────────────────────────────────────────────
-
 const FREE_KEYS = new Set(require('../freeGames').IDS);
 
 /** app_id stored in the database → { source, value } (source null = a free-games row). */
@@ -114,8 +104,6 @@ const isUpdateKey = (appId) => !!parseKey(appId).source;
 const absolute = (u, base) => { try { return new URL(u, base).toString(); } catch { return null; } };
 const firstImage = (html) => (toBlocks(html, 'html').images.find(x => /^https?:\/\//.test(x)) || null);
 const verFrom = (s) => (/(\d+(?:\.\d+){1,3}[a-z]?|\d{2}w\d{2}[a-z])/i.exec(String(s)) || [])[1] || null;
-
-// ── Adapters ──────────────────────────────────────────────────────────────────
 
 const iconCache = new Map();
 
@@ -244,8 +232,6 @@ async function rssLatest(url, name) {
     date: it.date, version: null, game: name || feed.title || new URL(url).hostname, source: 'RSS', buttons: [],
   };
 }
-
-// ── Public ────────────────────────────────────────────────────────────────────
 
 /** Newest update for a source → update object, or null if there is none yet. Throws a readable Error on failure. */
 async function fetchLatestFor(source, value, name) {

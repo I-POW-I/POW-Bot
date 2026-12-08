@@ -31,8 +31,6 @@ const png = (buf, name) => new AttachmentBuilder(buf, { name });
 /** The chart gets its own card: Discord shows each picture at most ~400 high, so one tall card would be shrunk and hard to read. */
 const chartCard = (colour, name) => new EmbedBuilder().setColor(colour).setImage(`attachment://${name}`);
 
-// ── Wrapped: the numbers ──────────────────────────────────────────────────────
-
 async function voiceRows(guildId, userId, from, to, afk) {
   return await selectAll(
     `SELECT user_id, channel_id, channel_name, joined_at, duration_ms FROM vc_sessions
@@ -130,8 +128,6 @@ async function mostTimeWith(guild, userId, from, to) {
   return null;
 }
 
-// ── Wrapped: the cards ────────────────────────────────────────────────────────
-
 const countedNote = (guild) => {
   const s = activity.settings(guild.id);
   return s.counting && s.countingSince ? `Messages and reactions counted since ${longDate(s.countingSince)}` : null;
@@ -208,8 +204,6 @@ async function serverWrapped(guild, year = new Date().getUTCFullYear()) {
 
 const wrappedButtons = () => [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('bot_mywrapped').setLabel('My Server Time Wrapped').setStyle(ButtonStyle.Primary))];
 
-// ── Busy times ────────────────────────────────────────────────────────────────
-
 /** Minutes of voice per UTC day and hour over the last `days` days, from the voice sessions. */
 async function hourlyMinutes(guild, days = 28, now = Date.now(), zone = 'UTC') {
   const from = now - days * DAY;
@@ -269,8 +263,6 @@ async function busyTimes(guild, now = Date.now()) {
   return { embeds: [embed, chartCard(BLUE, 'busy-times.png')], files: [png(chart, 'busy-times.png')] };
 }
 
-// ── Weekly recap ──────────────────────────────────────────────────────────────
-
 async function weeklyRecap(guild, viewerId = null, now = Date.now()) {
   const from = now - 7 * DAY;
   const sessions = await selectAll(
@@ -314,8 +306,6 @@ async function weeklyRecap(guild, viewerId = null, now = Date.now()) {
   }
   return { embeds: [embed.addFields(fields)], files: [] };
 }
-
-// ── December auto-post ────────────────────────────────────────────────────────
 
 const POST_HOUR_UTC = 9;
 

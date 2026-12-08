@@ -11,7 +11,7 @@ module.exports = {
     const removals  = require('../src/removal');
     const lookup    = removals.lookup(guild, member.id);   // starts now, answers in a second or two (the audit log is written a moment late)
 
-    // ── 1. Leave post (see src/welcome.js) ────────────────────────────────────
+    require('../src/inviteTracker').onLeave(member).catch(err => log('WARN', 'Invite tracking failed', { guild: guild.name, err }));
     await require('../src/welcome').onLeave(member);
 
     // Was it a kick or a ban, and by whom? (Also tells the verification card how they went.)
@@ -22,7 +22,6 @@ module.exports = {
     try { await require('../src/verification').onMemberLeave(member, removals.describe(removal, guild.client.user.id)); }
     catch (err) { log('WARN', 'Could not record member leave', { guild: guild.name, err }); }
 
-    // ── 2. Admin log embed ────────────────────────────────────────────────────
     const logChannelId = require('../src/logs').dest(guild, kick ? ({ kicked: 'memberKick', banned: 'memberBan', softbanned: 'memberSoftban' })[kick.how] : 'memberLeave', { userId: member.id, member, user: member.user });
     if (!logChannelId) return;
 

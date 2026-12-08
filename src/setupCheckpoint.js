@@ -100,8 +100,6 @@ function viewMore(guild, user, note) {
 }
 
 
-// ── The warning message: preset, own wording, colour ──────────────────────────
-
 const WARNING = 'checkpoint.warning';
 const RED = 0xED4245;
 const hex = (n) => `#${Number(n).toString(16).padStart(6, '0').toUpperCase()}`;

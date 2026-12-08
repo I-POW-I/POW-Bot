@@ -4,14 +4,6 @@
  * Discord does not tell a bot what a deleted message said, and discord.js only remembers the last
  * 200 messages per channel in memory (gone after every restart). So, in servers that have a
  * "Message logs" channel set in /setup, new messages are kept in the database for 7 days.
- *
- *  • only servers with a Message log channel set (nothing is stored anywhere else)
- *  • never webhooks, and never ordinary messages in the log channel itself
- *  • messages from other bots only when the server turns on "Log deleted bot messages" in /setup
- *  • this bot's own messages only inside the server's log channels, so a deleted log entry is noticed
- *  • a message is removed as soon as its deletion has been logged
- *  • everything older than 7 days is deleted automatically (hourly), plus a hard row cap
- *  • clearing the Message log channel in /setup (or the bot leaving) deletes that server's rows
  */
 
 const { run, selectOne } = require('./database');

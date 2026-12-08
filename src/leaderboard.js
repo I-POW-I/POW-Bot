@@ -5,9 +5,6 @@
  * Settings live in the server config (src/guildConfig.js) under `leaderboard`:
  *   { rewards: boolean, autoRoles: boolean, tiers: [{ hours, name, roleId }],
  *     post: { frequency: 'off' | 'weekly' | 'monthly', channelId, lastKey } }
- *
- * Rewards work as a ladder: a member holds the role of the highest tier they have reached,
- * and lower tier roles managed here are removed when they move up.
  */
 
 const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, PermissionFlagsBits } = require('discord.js');
@@ -33,8 +30,6 @@ const MEDALS = ['🥇', '🥈', '🥉'];
 
 /** One entry per block, with space between them so a long list stays readable. */
 const rankLines = (ranking) => ranking.map((r, i) => `${MEDALS[i] || `**${i + 1}.**`} ${r.name ?? `<@${r.id}>`}\n${duration(r.ms)}`).join('\n\n');
-
-// ── Settings ──────────────────────────────────────────────────────────────────
 
 const FREQUENCIES = { weekly: { label: 'Weekly', period: 'week' }, monthly: { label: 'Monthly', period: 'month' } };
 
@@ -80,8 +75,6 @@ function parseLadder(guildId, text) {
   }
   return { ok: true, tiers: ladder(guildId, entries) };
 }
-
-// ── Voice time ────────────────────────────────────────────────────────────────
 
 const afkOf = (guild) => guild.afkChannelId || '';
 
@@ -143,8 +136,6 @@ async function board(guild, period) {
   return rows.filter(r => present.get(r.user_id) && !present.get(r.user_id).user.bot).map(r => ({ id: r.user_id, ms: Number(r.ms) }));
 }
 
-// ── The leaderboard message ───────────────────────────────────────────────────
-
 async function view(guild, period = 'all', viewerId = null) {
   if (!PERIODS[period]) period = 'all';
   const ranking = await board(guild, period);
@@ -160,8 +151,6 @@ async function view(guild, period = 'all', viewerId = null) {
     .addOptions(Object.entries(PERIODS).map(([value, p]) => ({ label: p.label, value, default: value === period })));
   return { embeds: [embed], components: [new ActionRowBuilder().addComponents(select)], showpiece: true };
 }
-
-// ── Scheduled post ────────────────────────────────────────────────────────────
 
 const POST_HOUR_UTC = 9;
 
@@ -216,8 +205,6 @@ async function postDue(client, now = new Date()) {
   }
   return sent;
 }
-
-// ── Roles ─────────────────────────────────────────────────────────────────────
 
 const canManageRoles = (guild) => !!guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles);
 

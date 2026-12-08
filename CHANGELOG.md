@@ -1,5 +1,30 @@
 # Changelog
 
+## 5.20.0
+
+Tickets, applications, invite tracking and a message builder arrive, and every page in `/setup` and `/owner` now reads the same way. Turn on **Server Members** under Privileged Gateway Intents in the Developer Portal if it is not on already (invite tracking needs it), and use Update permissions once so the bot has the new permissions.
+
+**New**
+
+- **Tickets.** `/ticket` and a panel members press to open a private ticket. Choose the categories, the questions asked, who can see them, which buttons are inside a ticket, and how transcripts and ratings work. Staff can claim, close and reopen from the ticket itself.
+- **Applications.** `/apply` and a panel for staff roles, events or anything else you run. Each form has its own questions and its own reviewers, and the applicant is told the result by direct message.
+- **Invite tracking.** The bot now sees which invite each member used, who invited them and whether they stayed. `/invites` shows your own count, a leaderboard and your personal link. Staff can see who invited someone, adjust a count or reset it. Brand-new accounts, people who leave within minutes and people who come back through the same link can be left out of the count, and you choose each of those rules, plus whether members who left still count. It needs Manage Server, and personal links need Create Invite.
+- **Message builder.** Write a post once and send or edit it as an embed, a container or plain text, with buttons that give a role, open a link or reply privately. Everything is previewed before it is sent.
+- **Switchboard.** `/setup` > Switchboard lists every feature with its state (on, off, needs setup or locked by the owner) and an on/off switch for each, so nothing has to be hunted down.
+
+**Setup and owner**
+
+- **One look everywhere.** Every `/setup` and `/owner` page now carries the same section line, so you always know which page you are on, and the wording has been tidied to match.
+- **Shared channel step.** Anywhere the bot creates channels (log channels, stat channels, tickets and the rest) it first asks you to pick existing ones or name new ones, and nothing is created before you confirm.
+- **Quick-start tips.** Pages that are still empty, such as Community tools and Custom replies, now say where to begin. The tip disappears once something is set up.
+
+**Smaller changes**
+
+- Suggestions, events, role menus and auto roles have more options, and `/botinfo` and `/demo` have been refreshed.
+- Direct messages that come from a server now have a "Sent from [server]" button that jumps back to the message.
+- The `/setup` panel post can be pinned with one button.
+- Tidier code behind the scenes: about a thousand lines of leftover comments and notes were removed. Nothing about how the bot looks or behaves changed.
+
 ## 5.19.3
 
 - **Invite permissions.** The invite and the Update permissions button now ask for the same list as the Developer Portal. It adds Add Reactions (reaction role menus need it) and the permissions the coming ticket and application features use, plus what lets staff roles from templates keep their powers. A server that leaves any of these off only loses that one thing.

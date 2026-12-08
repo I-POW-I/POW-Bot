@@ -26,8 +26,6 @@ const FEED_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const PAGES = ['feeds'];
 const owns = (page) => PAGES.includes(page);
 
-// ── What the admin has picked but not saved yet ───────────────────────────────
-
 const drafts = new Map();
 const DRAFT_TTL = 20 * 60_000;
 function draftOf(guildId, userId) {
@@ -50,8 +48,6 @@ function state(sub) {
   if (sub.enabled) return sub.error ? `Working, but the last check failed: ${sub.error}` : 'Working';
   return `Paused${sub.error ? `: ${sub.error}` : ''}`;
 }
-
-// ── Main page: the add form and the list ──────────────────────────────────────
 
 async function viewFeeds(guild, user, note) {
   const d = draftOf(guild.id, user.id);
@@ -100,8 +96,6 @@ function sourceModal(kind) {
       .setPlaceholder(kind === 'reddit' ? 'r/pcgaming or a reddit.com link' : kind === 'rss' ? 'https://example.com/feed.xml' : '@name or a youtube.com channel link')));
 }
 
-// ── The list and the page for one feed ────────────────────────────────────────
-
 async function viewList(guild) {
   const subs = (await feeds.all(guild.id)).slice(0, 25);
   const menu = new StringSelectMenuBuilder().setCustomId('setup:feeds:pick').setPlaceholder('Pick a feed to change…')
@@ -149,8 +143,6 @@ function filterModal(sub) {
     input('exc', 'Never post if the title or text has…', sub.exclude_words));
 }
 
-// ── Adding ────────────────────────────────────────────────────────────────────
-
 async function addFeed(guild, by, d) {
   const fail = (text) => ({ ok: false, text });
   const channel = guild.channels.cache.get(d.channelId);
@@ -163,8 +155,6 @@ async function addFeed(guild, by, d) {
   audit({ action: 'Feed added', actor: by, guild, details: `${res.sub.label} (${KINDS[res.sub.kind].label}) → #${channel.name}` });
   return { ok: true, sub: res.sub, text: `Now following **${res.sub.label}** in ${channel}${d.roleId ? `, pinging ${role(d.roleId)}` : ''}.${res.latest ? ` Latest right now: *${res.latest.title}*. Only newer posts will be sent.` : ' Only posts made from now on will be sent.'}` };
 }
-
-// ── Buttons, menus and forms ──────────────────────────────────────────────────
 
 async function handle(interaction, { guild, by, action, arg, client }) {
   const d = draftOf(guild.id, by.id);

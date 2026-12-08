@@ -87,8 +87,6 @@ const visibleSections = (group, userId) => SECTIONS.filter(s => s.group === grou
 const groupOf = (sectionKey) => { const g = SECTIONS.find(s => s.key === sectionKey)?.group; return g && SECTIONS.filter(s => s.group === g).length > 1 ? `grp_${g}` : 'home'; };
 
 
-// ── Pending confirmations ─────────────────────────────────────────────────────
-
 const pending = new Map();
 const PENDING_TTL = 10 * 60_000;
 function remember(data) {
@@ -108,6 +106,31 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const row = (...components) => new ActionRowBuilder().addComponents(...components);
 const back = (to = 'home', label = 'Back') => btn(to === 'home' ? 'owner:home' : `owner:to:${to}`, label);
 
+/** What each kind of owner button belongs to, for the "Owner · Section" line at the top of a screen. */
+const PREFIX_SECTION = {
+  ann_: 'Announcements', x_: 'Owner tools', db_: 'Database', acc_: 'Access', sp_: 'Support', fx_: 'Features', ap_: 'Features', tk_: 'Scheduled tasks', lm_: 'Limits',
+  lg_: 'Logs', msg_: 'Messages', tp_: 'Templates', kit_: 'Support server', fd_: 'Feeds', ss_: 'Settings', mb_: 'Members', au_: 'Recent changes',
+  mt_: 'Maintenance and features', blk_: 'Blocked users and servers', st_: 'Bot status',
+};
+function sectionLabel(parts) {
+  const action = parts[1];
+  if (action === 'to') return SECTIONS.find(s => s.key === parts[2])?.label || GROUPS.find(g => `grp_${g.key}` === parts[2])?.label || null;
+  const p = Object.keys(PREFIX_SECTION).find(k => action.startsWith(k));
+  return p ? PREFIX_SECTION[p] : null;
+}
+/** Every owner screen starts with "Owner · Section". Screens that already have an author line keep it. */
+function stampSection(interaction, label) {
+  if (!label) return;
+  const stamp = (v) => {
+    try { const e = v?.embeds?.[0], d = e && (e.data || e); if (d && !d.author?.name) { if (e.setAuthor) e.setAuthor({ name: `Owner · ${label}` }); else d.author = { name: `Owner · ${label}` }; } } catch { /* shown as it is */ }
+    return v;
+  };
+  for (const m of ['update', 'editReply', 'reply']) {
+    const f = interaction[m];
+    if (typeof f === 'function') interaction[m] = (v, ...rest) => f.call(interaction, stamp(v), ...rest);
+  }
+}
+
 /** Edit the screen in place (or open it fresh from the slash command). */
 async function show(interaction, view) {
   if (!('content' in view)) view = { ...view, content: null };   // a screen that came after one with text must not keep that text
@@ -116,8 +139,6 @@ async function show(interaction, view) {
   return interaction.reply({ ...view, flags: ephemeral });
 }
 const say = (interaction, content) => interaction.reply({ content, flags: ephemeral });
-
-// ── Home ──────────────────────────────────────────────────────────────────────
 
 const uptimeText = (sec) => duration(sec * 1000);
 
@@ -147,13 +168,9 @@ function viewHome(client, userId, note) {
   return { embeds: [embed], components: [row(menu), row(btn('owner:op_restart', 'Restart bot', ButtonStyle.Danger, !access.can(userId, 'restart')), btn('owner:op_logs', 'Console logs', ButtonStyle.Secondary, !access.can(userId, 'logs')), btn('owner:op_digest', 'Send digest', ButtonStyle.Secondary, !access.can(userId, 'digest')), btn('owner:x_stats', 'Usage', ButtonStyle.Secondary, !access.can(userId, 'usage')), btn('owner:home', 'Refresh'))] };
 }
 
-// ── Overview ──────────────────────────────────────────────────────────────────
-
 async function viewOverview(client) {
   return { embeds: await buildOwnerEmbeds(client), components: [row(back(groupOf('overview')))] };
 }
-
-// ── Servers ───────────────────────────────────────────────────────────────────
 
 const PER_PAGE = 10;
 const sortedGuilds = (client) => [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount);
@@ -229,8 +246,6 @@ function serverConfirmView(guild, kind, nonce) {
     components,
   };
 }
-
-// ── Alerts ────────────────────────────────────────────────────────────────────
 
 const LEVEL_PRESETS = [
   { value: 'ERROR',                  label: 'Errors only',                       levels: ['ERROR'] },
@@ -310,8 +325,6 @@ function viewAlertsTiming(note) {
   const pick = (id, ph, opts, cur) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(opts.map(([value, label]) => ({ label, value, default: cur === value }))));
   return { embeds: [embed], components: [pick('owner:al_trep', 'Repeats…', REPEAT_OPTIONS, rep), pick('owner:al_tping', 'Pings…', PING_OPTIONS, ping), pick('owner:al_tmax', 'Flood cap…', MAX_OPTIONS, max), row(btn('owner:al_more', 'Back'))] };
 }
-
-// ── Alert rules and quiet hours ───────────────────────────────────────────────
 
 const ruleSel = new Map();   // owner id → the category being edited
 
@@ -482,8 +495,6 @@ async function handleAlerts(interaction) {
   return false;
 }
 
-// ── Bot status (presence) ─────────────────────────────────────────────────────
-
 const typeLabel = (t) => presence.TYPES[t]?.label || 'Custom';
 const entryText = (e) => (e.type === 'custom' ? e.text : `${typeLabel(e.type)} ${e.text}`);
 
@@ -555,8 +566,6 @@ async function viewStatusOne(client, id, note) {
 const statusTextModal = (customId, title, value = '') => new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(
   row(new TextInputBuilder().setCustomId('text').setLabel('Status text').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(presence.MAX_TEXT).setValue(String(value).slice(0, presence.MAX_TEXT)).setPlaceholder('{servers} servers')));
 
-// ── Maintenance and features ──────────────────────────────────────────────────
-
 function backupLine(b) {
   if (!b?.lastAt && !b?.error) return 'weekly, none sent yet';
   const sent = b.lastAt ? `last sent ${ts(b.lastAt)} (${(b.size / 1048576).toFixed(1)} MB, ${b.scope})` : 'none sent yet';
@@ -584,8 +593,6 @@ function viewControl(note) {
 
 const maintenanceModal = () => new ModalBuilder().setCustomId('owner:mt_modal').setTitle('Maintenance mode').addComponents(
   row(new TextInputBuilder().setCustomId('message').setLabel('Message shown to users (optional)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(300).setPlaceholder('The bot is being updated and will be back shortly.')));
-
-// ── Blocked users and servers ─────────────────────────────────────────────────
 
 const untilText = (v) => (v.until ? `, ends ${ts(v.until)}` : '');
 function viewBlocks(note) {
@@ -626,15 +633,11 @@ function blockLength(text) {
 }
 const LENGTH_CHOICES = [['0', 'Until I unblock it'], ['3600000', '1 hour'], ['86400000', '1 day'], ['604800000', '7 days'], ['2592000000', '30 days']];
 
-// ── Recent changes ────────────────────────────────────────────────────────────
-
 function viewAudit() {
   const rows = globalConfig.get().audit.slice(-15).reverse();
   const lines = rows.map(r => `${ts(r.at)} **${r.action}**${r.actor ? ` · ${r.actor}` : ''}${r.guild ? ` · ${r.guild}` : ''}${r.details ? `\n└ ${r.details}` : ''}`);
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Recent changes').setDescription(lines.join('\n').slice(0, 3900) || 'Nothing recorded yet.')], components: [row(btn('owner:au_export', 'Export all as a file (CSV)'), back(groupOf('audit')))] };
 }
-
-// ── Operations ────────────────────────────────────────────────────────────────
 
 async function runReregister(client, by) {
   const rest = new REST({ version: '10' }).setToken(process.env.BOT_TOKEN);
@@ -669,8 +672,6 @@ async function refreshPanels(interaction, client) {
   audit({ action: 'Panels refreshed everywhere', actor: interaction.user });
   return interaction.editReply(viewServers(client, 0, 'Refreshed the control panel in every server.'));
 }
-
-// ── Section router ────────────────────────────────────────────────────────────
 
 function viewGroup(userId, key) {
   const g = GROUPS.find(x => x.key === key), list = visibleSections(key, userId);
@@ -716,8 +717,6 @@ async function openSection(interaction, client, key) {
   }
 }
 
-// ── The slash command ─────────────────────────────────────────────────────────
-
 async function open(interaction, client) {
   const uid = interaction.user.id;
   if (!isBotAdmin(uid)) {
@@ -726,8 +725,6 @@ async function open(interaction, client) {
   }
   return interaction.reply({ ...viewHome(client, uid), flags: ephemeral });
 }
-
-// ── Components, modals and confirmations ──────────────────────────────────────
 
 /** Returns true when the interaction belonged to /owner. */
 async function handleComponent(interaction, client) {
@@ -740,6 +737,7 @@ async function handleComponent(interaction, client) {
   if (!access.allows(uid, id) || (/^owner:(yes|no):/.test(id) && !access.can(uid, pending.get(id.split(':')[2])?.cap || '__none'))) { await say(interaction, 'The bot owner has not given you access to this. They can change it in /owner > Access.'); return true; }
 
   const parts = id.split(':'), action = parts[1];
+  stampSection(interaction, sectionLabel(parts));
 
   if (action.startsWith('ann_')) return ownerAnnounce.handle(interaction, client);
   if (action.startsWith('x_')) return require('./ownerExtra').handle(interaction, client);
@@ -758,7 +756,6 @@ async function handleComponent(interaction, client) {
   if (action.startsWith('mb_')) return require('./ownerMember').handle(interaction, client);
   if (action.startsWith('au_')) return require('./ownerAudit').handle(interaction);
 
-  // ── Modals ──
   if (interaction.isModalSubmit()) {
     if (action === 'mt_modal') {
       const message = interaction.fields.getTextInputValue('message').trim();
@@ -795,7 +792,6 @@ async function handleComponent(interaction, client) {
     return false;
   }
 
-  // ── Select menus ──
   if (interaction.isStringSelectMenu() || interaction.isChannelSelectMenu()) {
     if (/^owner:al_/.test(id)) return handleAlerts(interaction);
     if (!interaction.isStringSelectMenu()) return false;

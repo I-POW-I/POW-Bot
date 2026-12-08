@@ -5,10 +5,6 @@
  * That always works. On top of it a server can name roles that may use a feature without that permission:
  *   - Bot managers: one role that may use every feature below (the old "Bot control role")
  *   - per feature: up to 5 roles for just that feature
- * Roles only ever add access. Nothing here takes away what Discord permissions already give.
- *
- * Stored in the server's settings: botControlRoleId (Bot managers) and access: { <feature>: [roleId, ...] }.
- * Only an Administrator can change them (checked in /setup).
  */
 
 const { PermissionFlagsBits: P } = require('discord.js');

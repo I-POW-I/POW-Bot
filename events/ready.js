@@ -23,10 +23,8 @@ module.exports = {
     // Missing permissions are noted per server and the server owner is told (see src/serverProblems.js)
     try { require('../src/serverProblems').init(client); } catch (err) { log('WARN', 'Could not start the permission watcher', { err }); }
 
-    // ── Database ──────────────────────────────────────────────────────────────
     await initDatabase();
 
-    // ── Slash commands ────────────────────────────────────────────────────────
     try {
       const support = require('../src/supportServer');
       const count = await support.registerGlobal(client);
@@ -37,7 +35,6 @@ module.exports = {
       log('ERROR', 'Failed to register slash commands', { err });
     }
 
-    // ── Auto-rejoin ───────────────────────────────────────────────────────────
     try { require('../src/callCard').attach(client); } catch { /* the call card is optional */ }
     log('INFO', 'Checking for channels to auto-rejoin...');
     let rejoined = 0;
@@ -93,7 +90,6 @@ module.exports = {
 
     log('INFO', rejoined > 0 ? `Auto-rejoined ${rejoined} channel(s)` : 'No channels to auto-rejoin');
 
-    // ── Background tasks ──────────────────────────────────────────────────────
     startHeartbeat(client);
     startStatusUpdater(client);
     startStreamerPoller(client);
@@ -109,7 +105,10 @@ module.exports = {
     require('../src/tempVoice').sweep(client).catch(() => {});
     require('../src/wrapped').start(client);                // posts Server Wrapped in December where a server asked for it
     await require('../src/messageStore').start();                 // deletes stored messages after 7 days
-    for (const m of ['giveaways', 'autoposts', 'statChannels', 'serverEvents']) require(`../src/${m}`).start(client);   // community tools
+    for (const m of ['giveaways', 'autoposts', 'statChannels', 'serverEvents', 'roleTimers']) require(`../src/${m}`).start(client);   // community tools
+    require('../src/applications').startTicker(client);     // deletes decided application posts after the delay a server chose
+    require('../src/inviteTracker').warmAll(client).catch(() => {});   // reads each tracking server's invite links once, so the first join can be placed
+    require('../src/tickets').startTicker(client);          // remembers open tickets, pings staff when nobody has answered (/setup > Tickets)
     require('../src/health').start(client);                  // the weekly staff digest
     require('../src/snapshots').start(client);               // scheduled snapshots for anti-nuke servers
     require('../src/birthdays').start(client);               // posts today's birthdays (/setup > Birthdays)

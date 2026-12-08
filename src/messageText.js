@@ -17,10 +17,9 @@ const post = (key, area, label, desc, vars, presets, o = {}) => ({
   presets: presets.map(([id, name, title, body]) => ({ id, label: name, title, body })),
 });
 
-const G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages', TV = 'Join to create', FD = 'Feeds';
+const AR = 'Auto roles', G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages', TV = 'Join to create', FD = 'Feeds';
 
 module.exports = [
-  // ── Giveaways ───────────────────────────────────────────────────────────────
   post('giveaway.post', G, 'The giveaway post', 'The post members press Enter on. {rules} is the list of entry rules, if there are any.', ['prize', 'time', 'host', 'count', 'rules'], [
     ['standard', 'Standard', '🎁 {prize}', 'Press **Enter** to join. Ends {time}.\nHosted by {host} · {count}\n{rules}'],
     ['short', 'Short', '🎁 {prize}', 'Press **Enter**. Ends {time}.\n{rules}'],
@@ -65,7 +64,6 @@ module.exports = [
   say('giveaway.cmdLive', G, '/giveaway start: it is live', 'Shown to staff when a giveaway starts straight away.', ['id', 'channel'], '✅ Giveaway **{id}** is live in {channel}.', '✅ **{id}** is live in {channel}.', { colour: GOLD }),
   say('giveaway.cmdScheduled', G, '/giveaway start: it will start later', 'Shown to staff when a giveaway is set to start later.', ['id', 'time', 'channel'], '✅ Giveaway **{id}** will start {time} in {channel}.', '✅ **{id}** starts {time} in {channel}.', { colour: GOLD }),
 
-  // ── Suggestions ─────────────────────────────────────────────────────────────
   post('suggest.post', S, 'The suggestion post', 'The top of every suggestion. The status, votes and author are added under it.', ['id', 'text', 'status'], [
     ['standard', 'Standard', 'Suggestion #{id}', '{text}'],
     ['short', 'Short', '💡 #{id}', '{text}'],
@@ -81,8 +79,28 @@ module.exports = [
   say('suggest.cmdNotFound', S, '/suggestion: no such suggestion', 'Shown to staff when the number does not match.', [], 'I could not find that suggestion.', 'No such suggestion.'),
   say('suggest.cmdBadStatus', S, '/suggestion: status not known', 'Shown to staff when the status is not one the bot knows.', [], 'That is not a status I know.', 'Unknown status.'),
   say('suggest.cmdDone', S, '/suggestion: decision saved', 'Shown to staff after a decision.', ['id', 'status'], '✅ Suggestion {id} is now {status}.', '✅ {id}: {status}.'),
+  say('suggest.needRole', S, 'A role is needed to suggest', 'Sent to someone without the role the server asks for before posting a suggestion.', ['role'], 'You need the {role} role to post suggestions here.', 'Needs the {role} role.'),
+  say('suggest.voteNeedRole', S, 'A role is needed to vote', 'Sent to someone without the role the server asks for before voting on suggestions.', ['role'], 'You need the {role} role to vote on suggestions.', 'Needs the {role} role to vote.'),
+  say('suggest.anonOff', S, 'Anonymous suggestions are off', 'Sent when someone tries to post anonymously and the server has not allowed it.', [], 'This server does not allow anonymous suggestions.', 'No anonymous suggestions here.'),
+  say('suggest.cooldown', S, 'Wait before the next suggestion', 'Sent when a member posts another suggestion before the waiting time is over.', ['minutes'], 'Please wait about {minutes} more minute(s) before your next suggestion.', 'Wait {minutes} min.'),
+  say('suggest.tooMany', S, 'Too many suggestions waiting', 'Sent when a member already has the most suggestions the server allows waiting for a decision.', ['limit'], 'You already have {limit} suggestion(s) waiting. Wait for a decision, or withdraw one with its Manage button.', 'You have {limit} waiting already.'),
+  say('suggest.sentToReview', S, '/suggest: sent to staff first', 'Shown to the member when the server has staff look at each suggestion before it is posted.', ['id'], '✅ Thanks! Suggestion #{id} was sent to the staff. It will be posted once they have looked at it.', '✅ #{id} sent to the staff.'),
+  say('suggest.noManage', S, 'Only staff or the author can manage it', 'Sent when someone else presses Manage on a suggestion.', [], 'Only the staff, or the person who wrote this suggestion, can change it.', 'Only staff or the author can do that.'),
+  say('suggest.notOpen', S, 'The suggestion can no longer be changed', 'Sent when someone tries to change or withdraw a suggestion that has been decided.', [], 'This suggestion is not open any more, so it cannot be changed.', 'It is not open any more.'),
+  say('suggest.edited', S, 'The author edited their suggestion', 'Shown to the author after they save a change.', ['id'], '✅ Suggestion #{id} was updated.', '✅ #{id} updated.'),
+  say('suggest.withdrawn', S, 'The author withdrew their suggestion', 'Shown to the author after they withdraw a suggestion.', ['id'], '✅ Suggestion #{id} was withdrawn.', '✅ #{id} withdrawn.'),
+  say('suggest.deleted', S, 'Staff deleted a suggestion', 'Shown to staff after they delete a suggestion.', ['id'], '✅ Suggestion #{id} was deleted.', '✅ #{id} deleted.'),
+  say('suggest.badDuplicate', S, 'Duplicate: no such suggestion', 'Shown to staff when the number they gave for a duplicate is not another suggestion from this server.', [], 'Write the number of a different suggestion from this server, like 12.', 'Not a suggestion number.'),
+  say('suggest.dmPosted', S, 'Message to the author: it was posted', 'Sent privately when staff approve a suggestion for posting (only in servers where staff look first), if the server has that switched on.', ['id', 'server'], 'Your suggestion #{id} in **{server}** was looked at by the staff and is now posted.', 'Your suggestion #{id} in **{server}** is now posted.'),
+  post('suggest.decided', S, 'The decision, posted in the decisions channel', 'Posted in the decisions channel (if the server set one) when staff decide on a suggestion. {reason} is empty when staff gave none.', ['id', 'status', 'text', 'reason', 'by', 'user'], [
+    ['standard', 'Standard', 'Suggestion #{id}: {status}', '{text}\n\n**From:** {user} · **Decided by:** {by}\n{reason}'],
+    ['short', 'Short', '#{id}: {status}', '{text}\n{reason}'],
+  ]),
+  post('suggest.review', S, 'The suggestion in the staff review channel', 'Posted for staff when the server has them look at each suggestion before it is posted. The Post and Reject buttons are added under it.', ['id', 'text', 'user'], [
+    ['standard', 'Standard', 'Suggestion #{id} to look at', '{text}'],
+    ['short', 'Short', '#{id} to review', '{text}'],
+  ]),
 
-  // ── Anti-nuke and lockdown ──────────────────────────────────────────────────
   post('antinuke.alert', P, 'Anti-nuke alert', 'Posted to staff and sent to the server owner when someone passes a limit. {restored} is empty when nothing was put back.', ['user', 'count', 'what', 'limit', 'did', 'restored'], [
     ['standard', 'Standard', 'Anti-nuke: limit passed', '{user} did **{count}** of "{what}" in a minute (limit {limit}).\nI {did}.\n{restored}\nIf this is a mistake, add them to the trusted list in /setup > Anti-nuke. In a real attack, use `/lockdown on`.'],
     ['short', 'Short', 'Anti-nuke', '{user}: {count} x "{what}" in a minute (limit {limit}). I {did}.\n{restored}'],
@@ -92,14 +110,12 @@ module.exports = [
   say('lockdown.already', P, '/lockdown on: already on', 'Shown to staff when lockdown is already on.', [], 'The server is already in lockdown.', 'Already in lockdown.', { colour: RED }),
   say('lockdown.notOn', P, '/lockdown off: not on', 'Shown to staff when lockdown is not on.', [], 'The server is not in lockdown.', 'Not in lockdown.', { colour: RED }),
 
-  // ── Snapshots ───────────────────────────────────────────────────────────────
   say('snapshot.saved', SN, '/snapshot take: saved', 'Shown to staff after a snapshot is saved.', ['roles', 'channels', 'keep'], '✅ Saved: {roles} roles and {channels} channels. I keep the newest {keep}.', '✅ Saved: {roles} roles, {channels} channels.'),
   say('snapshot.none', SN, 'No such snapshot', 'Shown to staff when the snapshot number does not match.', [], '⚠️ I could not find that snapshot.', '⚠️ No such snapshot.'),
   say('snapshot.preview', SN, '/snapshot preview', 'Shown to staff to say what a restore would add back. {roles} and {channels} already include the count and names.', ['id', 'time', 'roles', 'channels'], 'Snapshot {id} ({time}) would add back {roles} and {channels}.', 'Snapshot {id}: {roles}, {channels}.'),
   say('snapshot.needPerms', SN, '/snapshot restore: missing permissions', 'Shown to staff when the bot cannot restore.', [], '⚠️ I need **Manage Channels** and **Manage Roles** to restore.', '⚠️ Missing Manage Channels or Manage Roles.'),
   say('snapshot.restored', SN, '/snapshot restore: done', 'Shown to staff after a restore. {failed} is empty when everything worked.', ['roles', 'channels', 'failed'], '✅ Added back {roles} and {channels}.{failed}', '✅ Added back {roles}, {channels}.{failed}'),
 
-  // ── Digest and health ───────────────────────────────────────────────────────
   post('digest.post', D, 'The weekly staff digest', 'The top of the weekly digest. The numbers are added under it.', ['server', 'days'], [
     ['standard', 'Standard', '{server}: the last {days} days', 'Joins, leaves, moderation and voice for the last {days} days.'],
     ['short', 'Short', '{server}: {days} days', 'The numbers for the last {days} days.'],
@@ -109,7 +125,6 @@ module.exports = [
     ['short', 'Short', 'Health: {server}', '{members} members.'],
   ]),
 
-  // ── Staff log posts ─────────────────────────────────────────────────────────
   post('staff.raidOn', L, 'Staff log: raid mode started', 'Posted to staff when raid mode starts. Empty lines are left out.', ['reason', 'mode', 'ends', 'invites', 'note'], [
     ['standard', 'Standard', '🚨 Raid mode is ON', '**Why:** {reason}\n**What I am doing:** {mode}\n**Ends:** {ends}\n{invites}\n{note}'],
     ['short', 'Short', '🚨 Raid mode on', '{reason}. {mode}.\nEnds: {ends}\n{note}'],
@@ -139,7 +154,6 @@ module.exports = [
     ['short', 'Short', '⏳ Needs approval', '{user}: account {age} old (minimum {days} day(s)).'],
   ], { colour: AMBER }),
 
-  // ── Verification posts ──────────────────────────────────────────────────────
   post('verify.prompt', V, 'The verification message', 'The message with the Verify button. Servers can also change the button text and colour in /setup > Verification.', ['server'], [
     ['standard', 'Standard', 'Verify to join', 'Press **Verify** to get access to **{server}**. It only takes a few seconds.'],
     ['short', 'Short', 'Verify', 'Press the button to get into **{server}**.'],
@@ -154,7 +168,6 @@ module.exports = [
     ['short', 'Short', 'Enter the code', 'Type the 5 characters in the picture.'],
   ]),
 
-  // ── Onboarding ──────────────────────────────────────────────────────────────
   post('onboarding.prompt', O, 'The onboarding message', 'The message with the Get started button. Every step after it is optional and switched on in /setup > Onboarding.', ['server'], [
     ['standard', 'Standard', 'Welcome to {server}', 'Take a minute to get set up: read the rules, pick your roles and say hello. Press **Get started**.'],
     ['short', 'Short', 'Get started', 'Press **Get started** to finish joining **{server}**.'],
@@ -180,9 +193,26 @@ module.exports = [
   say('onboarding.already', O, 'Already done', 'Shown when a member who has finished presses Get started again.', [], 'You have already finished this.', 'Already done.'),
   say('onboarding.notSetUp', O, 'Onboarding is not set up', 'Shown when Get started is pressed in a server that has switched onboarding off.', [], 'Onboarding is not switched on here.', 'Onboarding is off.'),
 
-  // ── Events ──────────────────────────────────────────────────────────────────
-  say('event.reminder', E, 'Event reminder', 'Posted before an event starts. {people} mentions those who pressed Interested, and is empty if nobody did.', ['name', 'time', 'people', 'link'], '⏰ **{name}** starts {time}.\n{people}\n{link}', '⏰ **{name}** {time}.\n{link}'),
+  say('autorole.gave', AR, 'Auto roles: given', 'A line in the auto roles log channel when roles are given. {why} is a short note in brackets, only when there is one.', ['user', 'role', 'why'], '✅ Gave {role} to {user}{why}.', '✅ {user} got {role}.'),
+  say('autorole.waiting', AR, 'Auto roles: waiting', 'A line in the auto roles log channel when a member has to wait for their roles.', ['user', 'role', 'time'], '⏳ {user} gets {role} {time}.', '⏳ {user}: {role} {time}.'),
+  say('autorole.skipped', AR, 'Auto roles: skipped', 'A line in the auto roles log channel when a member does not get the roles.', ['user', 'why'], '⏭️ {user} did not get the auto roles: {why}.', '⏭️ {user}: {why}.'),
+  say('autorole.failed', AR, 'Auto roles: could not give', 'A line in the auto roles log channel when Discord refused to give the roles.', ['user', 'role'], '⚠️ I could not give {role} to {user}. Check that my role is above it.', '⚠️ Could not give {role} to {user}.'),
 
+  say('event.reminder', E, 'Event reminder', 'Posted before an event starts. {people} mentions those who said Going or Maybe, or pressed Interested, and is empty if nobody did.', ['name', 'time', 'people', 'link'], '⏰ **{name}** starts {time}.\n{people}\n{link}', '⏰ **{name}** {time}.\n{link}'),
+
+  say('event.reminderDm', E, 'Event reminder (direct message)', 'Sent to those who said Going or Maybe, when the server turned direct message reminders on for the event.', ['name', 'time', 'server'], '⏰ **{name}** in **{server}** starts {time}.', '⏰ **{name}** starts {time}.'),
+  say('event.rsvpGoing', E, 'Event reply: Going', 'Sent to a member who presses Going.', ['name'], "✅ You are going to **{name}**.", '✅ You are going.'),
+  say('event.rsvpMaybe', E, 'Event reply: Maybe', 'Sent to a member who presses Maybe.', ['name'], "❔ You might come to **{name}**.", '❔ Maybe noted.'),
+  say('event.rsvpNo', E, "Event reply: Can't go", "Sent to a member who presses Can't go.", ['name'], "❌ Noted, you can't go to **{name}**.", "❌ Noted, you can't go."),
+  say('event.rsvpWait', E, 'Event reply: on the waiting list', 'Sent when the event is full and the member is put on the waiting list. {count} is their place in the line.', ['name', 'count'], '⏳ **{name}** is full, so you are on the waiting list (place {count}). You get a place if someone drops out.', '⏳ Full. You are on the waiting list (place {count}).'),
+  say('event.rsvpCleared', E, 'Event reply: taken back', 'Sent to a member who presses the same button again and takes their reply back.', ['name'], 'Your reply to **{name}** was taken back.', 'Reply taken back.'),
+  say('event.rsvpFull', E, 'Event reply: the event is full', 'Sent when the event is full and there is no waiting list.', ['name', 'limit'], '**{name}** is full ({limit} places).', 'Full ({limit} places).'),
+  say('event.rsvpClosed', E, 'Event reply: replies are closed', 'Sent when someone presses a button after replies closed.', ['name'], 'Replies for **{name}** are closed.', 'Replies are closed.'),
+  say('event.rsvpNeedRole', E, 'Event reply: a role is needed', 'Sent to someone without the role this event asks for.', ['role'], 'Only members with the {role} role can take part in this event.', 'Needs the {role} role.'),
+  say('event.rsvpGone', E, 'Event reply: the event is over', 'Sent when someone presses a button on the post of an event that has ended or was cancelled.', [], 'This event is over.', 'Over.'),
+  say('event.promotedDm', E, 'Event: a place opened up (direct message)', 'Sent to the first person on the waiting list when a place opens.', ['name', 'time', 'server'], '🎉 A place opened up for **{name}** in **{server}**, so you are now going. It starts {time}.', '🎉 You are now going to **{name}**.'),
+  say('event.cancelledDm', E, 'Event cancelled (direct message)', 'Sent to those who said Going or Maybe when the event is cancelled, if direct message reminders are on for it.', ['name', 'server'], '**{name}** in **{server}** was cancelled.', '**{name}** was cancelled.'),
+  say('event.noManage', E, 'Event: staff only', 'Sent to a member who presses Manage on an event post without access.', [], 'Only event staff can do that.', 'Staff only.'),
   say('event.cmdNone', E, '/event list: nothing planned', 'Shown to staff when no events are planned.', [], 'No events planned.', 'Nothing planned.'),
   say('event.cmdNotFound', E, '/event cancel: no such event', 'Shown to staff when the event cannot be found.', [], '⚠️ I could not find that event.', '⚠️ No such event.'),
   say('event.cmdCancelled', E, '/event cancel: done', 'Shown to staff after an event is cancelled.', ['name'], '✅ Cancelled **{name}**.', '✅ Cancelled.'),
@@ -195,7 +225,6 @@ module.exports = [
   say('reply.none', 'Custom replies', 'No custom command with that name', 'Shown when /reply gets a name that does not exist.', [], '⚠️ There is no custom command with that name.', '⚠️ No such command.'),
   say('reply.notHere', 'Custom replies', 'Not allowed here', 'Shown when a custom command is limited to other roles or channels, or is cooling down.', [], '⚠️ You cannot use that here right now.', '⚠️ Not here, not now.'),
 
-  // ── Join to create ─────────────────────────────────────────────────────────
   post('tempvoice.card', TV, 'The embed in a new room', 'Posted in the chat of a room made by Join to create. The buttons under it are the creator\'s controls.', ['user'], [
     ['standard', 'Standard', '{user}\'s room', 'This room is yours. Use the buttons to name it, set a limit, lock it or switch its chat on or off.\nIt is deleted when everyone has left.'],
     ['short', 'Short', '{user}\'s room', 'Name it, limit it or lock it with the buttons. It goes when everyone leaves.'],
@@ -206,18 +235,15 @@ module.exports = [
   say('tempvoice.claimNo', TV, 'The creator is still in the room', 'Shown when someone tries to take over a room whose creator is still in it.', ['user'], '⚠️ {user} is still in this room, so it cannot be taken over.', '⚠️ {user} is still here.'),
   say('tempvoice.claimed', TV, 'A room was taken over', 'Shown in the room when its creator had left and someone else took it over. {user} is the new owner.', ['user'], '✅ {user} now runs this room.', '✅ {user} has it now.'),
 
-  // ── Feeds ──────────────────────────────────────────────────────────────────
   say('feed.video', FD, 'A new YouTube video (link style)', 'The line above the link when a followed channel uploads a video and the feed is set to plain links, so Discord shows the player.', ['label', 'title', 'url'], '**{label}** uploaded a new video:\n{url}', '{label}: {url}'),
   say('feed.short', FD, 'A new YouTube Short (link style)', 'The line above the link when a followed channel posts a Short and the feed is set to plain links.', ['label', 'title', 'url'], '**{label}** posted a new Short:\n{url}', '{label}: {url}'),
   say('feed.link', FD, 'A new Reddit or RSS post (link style)', 'The line above the link when a Reddit or RSS feed is set to plain links.', ['label', 'title', 'url'], '**{label}**: {title}\n{url}', '{label}: {url}'),
 
-  // ── Messages from the bot to a new server ───────────────────────────────────
   post('join.thanks', SV, 'Thanks for adding the bot', 'Posted in a new server when the bot joins, so its admins know where to start.', ['server'], [
     ['standard', 'Standard', '👋 Thanks for adding POW-Bot!', 'A server admin can set everything up in one place:\n\n**`/setup`**: voice panel, logs, welcome messages, verification, alerts and more, with a checklist and permission checks.\n**`/help`**: what every command does.\n\nMembers need nothing. The voice panel is optional: post it if you want a live place for voice stats.\n\n**Tip:** drag my role near the top of the role list (Server Settings, Roles) and do not block it in channel settings, so I can manage roles and post everywhere I need to.'],
     ['short', 'Short', '👋 Thanks for adding POW-Bot!', 'Admins: run **`/setup`** to get started, and **`/help`** to see the commands. Keep my role near the top of the role list.'],
   ]),
 
-  // ── Notices to the bot owner ────────────────────────────────────────────────
   post('owner.newServer', OW, 'A new server wants the bot', 'Sent to you when a server adds the bot while approval is on.', ['server', 'id', 'members', 'owner'], [
     ['standard', 'Standard', 'A new server wants the bot', '**{server}**\n`{id}` · {members} members · owner {owner}\n\nIt can\'t use the bot until you approve it.'],
     ['short', 'Short', 'New server', '**{server}** · {members} members · owner {owner}'],

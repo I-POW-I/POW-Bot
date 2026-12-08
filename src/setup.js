@@ -47,9 +47,14 @@ const autoRoleKit = require('./setupAutoRole');
 const fixesKit = require('./setupFixes');
 const commandsKit = require('./setupCommands');
 const voiceKit = require('./setupVoice');
+const ticketsKit = require('./setupTickets');
+const applicationsKit = require('./setupApplications');
+const invitesKit = require('./setupInvites');
+const builderKit = require('./setupBuilder');
+const switchesKit = require('./setupSwitches');
 const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   BLUE, GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood, backButton,
@@ -90,6 +95,15 @@ const PAGES = [
   { value: 'autopost',  label: 'Scheduled posts',            emoji: '📣', desc: 'Announcements once, daily, weekly or monthly', group: 'community' },
   { value: 'statchan',  label: 'Stat channels',              emoji: '📊', desc: 'Channels that show member counts and more', group: 'community' },
   { value: 'events',    label: 'Events',                     emoji: '📅', desc: 'Where event reminders are posted', group: 'community' },
+  { value: 'builder',   label: 'Message builder',            emoji: '✏️', desc: 'Design your own messages with buttons and post them', group: 'community' },
+  { value: 'invites',   label: 'Invites',                    emoji: '💌', desc: 'Who invited whom, invite counts, rewards and personal links', group: 'community' },
+  { value: 'tickets',   label: 'Tickets',                    emoji: '🎫', desc: 'Ticket panels, private channels, transcripts, ratings', group: 'support' },
+  { value: 'applications', label: 'Applications',            emoji: '📝', desc: 'Staff and role applications, reviewed by your team', group: 'support' },
+  { value: 'switches',  label: 'Switchboard',                emoji: '🎚️', desc: 'Every feature on one page: switch it on or off', group: 'alerts' },
+  { value: 'check',     label: 'Permission check',           emoji: '🔍', desc: 'What the bot is missing, and how to fix it', group: 'safety' },
+  { value: 'protection', label: 'Protection levels',         emoji: '🧱', desc: 'Pick how strict the safety settings are in one go', group: 'safety' },
+  { value: 'fixes',     label: 'Fix guides',                 emoji: '🧰', desc: 'Step by step help for common problems', group: 'safety' },
+  { value: 'templates', label: 'Templates',                  emoji: '📋', desc: 'Save this server\'s layout, or add a ready-made one', group: 'alerts' },
   { value: 'commands',  label: 'Command rules',              emoji: '⌨️', desc: 'Which commands people can use, and cooldowns', group: 'safety' },
 ];
 
@@ -98,11 +112,10 @@ const GROUPS = [
   { id: 'members',   label: 'Members & roles',        emoji: '👋' },
   { id: 'safety',    label: 'Safety & moderation',    emoji: '🛡️' },
   { id: 'community', label: 'Community & voice',      emoji: '💬' },
-  { id: 'alerts',    label: 'Alerts, feeds & looks',  emoji: '📣' },
+  { id: 'support',   label: 'Tickets & applications', emoji: '🎫' },
+  { id: 'alerts',    label: 'Alerts, feeds, looks & switches', emoji: '📣' },
 ];
 
-
-// ── Status ────────────────────────────────────────────────────────────────────
 
 const FREE_IDS = require('./freeGames').SQL_IDS;
 
@@ -120,6 +133,10 @@ async function summary(guild) {
   const ams       = require('./automod').settings(guild.id);
   const amFilters = Object.values(ams.filters).filter(f => f.on).length;
   const sg = require('./suggestions'), cr = require('./customReplies'), sc = require('./statChannels');
+  const tkSet = require('./tickets').settings(guild.id), tkDone = tkSet.on && tkSet.staffRoleIds.length > 0 && tkSet.categories.length > 0 && tkSet.panels.some(p => p.messageId);
+  const mbCount = require('./messageBuilder').items(guild.id).length;
+  const ivSet = require('./inviteTracker').settings(guild.id);
+  const apSet = require('./applications').settings(guild.id), apPosted = apSet.panels.filter(p => p.messageId).length, apDone = apSet.on && apSet.staffRoleIds.length > 0 && apSet.positions.length > 0 && exists(apSet.reviewChannelId) && apPosted > 0;
   const logsSet   = LOG_TYPES.filter(t => getLogChannel(guild.id, t.key)).length;
 
   return [
@@ -139,6 +156,10 @@ async function summary(guild) {
     { key: 'raid', core: false, done: rds.enabled || rds.gateEnabled, text: rds.active ? '🔴 Raid mode is ON' : rds.enabled ? `On · ${rds.joins} joins in ${rds.seconds}s` : rds.gateEnabled ? 'Age gate on' : 'Off. Protects against join floods' },
     { key: 'automod', core: false, done: ams.enabled && amFilters > 0, text: ams.enabled ? `On · ${amFilters} filter${amFilters === 1 ? '' : 's'}` : 'Off. Invite, scam, spam and word filters' },
     { key: 'roles', core: false, done: require('./roleMenus').menus(guild.id).length > 0, text: require('./roleMenus').menus(guild.id).length ? `${require('./roleMenus').menus(guild.id).length} role menu${require('./roleMenus').menus(guild.id).length === 1 ? '' : 's'}` : 'No role menus yet' },
+    { key: 'tickets', core: false, done: tkDone, text: tkSet.on ? `On · ${tkSet.categories.length} categor${tkSet.categories.length === 1 ? 'y' : 'ies'} · ${tkSet.panels.filter(p => p.messageId).length} panel${tkSet.panels.filter(p => p.messageId).length === 1 ? '' : 's'} posted` : 'Off. Private tickets with your team' },
+    { key: 'builder', core: false, done: mbCount > 0, text: mbCount ? `${mbCount} saved message${mbCount === 1 ? '' : 's'}` : 'None yet. Design your own messages with buttons' },
+    { key: 'invites', core: false, done: ivSet.on, text: ivSet.on ? `On · ${ivSet.minAgeDays || ivSet.quickLeaveMin ? 'new accounts and quick leavers left out' : 'everything counts'}${ivSet.rewards.on ? ` · ${ivSet.rewards.tiers.length} reward${ivSet.rewards.tiers.length === 1 ? '' : 's'}` : ''}` : 'Off. See who invited whom' },
+    { key: 'applications', core: false, done: apDone, text: apSet.on ? `On · ${apSet.positions.length} position${apSet.positions.length === 1 ? '' : 's'} · ${apPosted} panel${apPosted === 1 ? '' : 's'} posted` : 'Off. Let members apply for staff and other roles' },
     { key: 'feeds', core: false, done: feedCount > 0, text: feedCount ? `Following ${feedCount} feed${feedCount === 1 ? '' : 's'}` : 'Off. Reddit, RSS and YouTube posts' },
     { key: 'tempvoice', core: false, done: !!require('./tempVoice').settings(guild.id).hubId, text: require('./tempVoice').settings(guild.id).hubId ? 'Join to create is on' : 'Off' },
     { key: 'birthdays', core: false, done: !!c.birthdayChannelId && c.birthdayEnabled !== false, text: c.birthdayChannelId ? `On · ${chan(c.birthdayChannelId)}` : 'Off. Birthday posts and a birthday role' },
@@ -216,8 +237,6 @@ function serverTips(guild) {
   return tips;
 }
 
-// ── Views ─────────────────────────────────────────────────────────────────────
-
 /** Splits lines into groups that fit an embed field (1024 characters). */
 function chunk(lines, max = 1000) {
   const out = [];
@@ -240,7 +259,7 @@ async function viewHome(guild, note) {
       coreDone === 0 ? ['**Start here** — two quick steps, pick each from the menu below:',
         '1. **Logs** — choose where logs are posted',
         '2. **Welcome & leave** — choose a welcome channel',
-        '_Everything saves the moment you pick it. Press **Permission check** at any time to see what is missing. Keep my role near the top of the role list so I can manage roles and members._'].join('\n') : null,
+        '_Everything saves the moment you pick it. Open **Permission check** under Safety & moderation at any time to see what is missing. Keep my role near the top of the role list so I can manage roles and members._'].join('\n') : null,
     ].filter(Boolean).join('\n\n'))
     .addFields(
       { name: 'Core', value: core.map(line).join('\n') },
@@ -254,13 +273,6 @@ async function viewHome(guild, note) {
     embeds: [embed],
     components: [
       ...menus,
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('setup:check').setLabel('Permission check').setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('setup:protection').setLabel('Protection levels').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('setup:fixes').setLabel('Fix guides').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('setup:templates').setLabel('Templates').setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('setup:home').setLabel('Refresh').setStyle(ButtonStyle.Secondary),
-      ),
     ],
   };
 }
@@ -309,10 +321,11 @@ function viewPanel(guild, note) {
     embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Voice panel').setDescription([note,
       `Current panel: ${c.panelChannelId ? chan(c.panelChannelId) : '*not posted*'}`,
       `Refresh: ${refreshLabel(c.panelRepostMinutes)}`,
+      `Pinned: ${c.panelPin ? (c.panelRepostMinutes ? 'on, but only while it edits in place (it is posted again here, which would pin a new message every time)' : 'on') : 'off'}`,
       '', 'Pick a channel and I\'ll post the live control panel there (an old panel is replaced). Members use its buttons to make me join/leave and look up voice stats.',
       '', 'The panel updates every minute. It can edit itself in place, or delete and post again every few minutes so its sent time stays fresh.'].filter(Boolean).join('\n'))],
     components: [channelSelect('setup:panel:set', 'Post the control panel in…', c.panelChannelId),
-      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panelstyle').setLabel('Buttons and look').setStyle(ButtonStyle.Primary), backButton())],
+      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:panel:refresh').setLabel('Change refresh').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panelstyle').setLabel('Buttons and look').setStyle(ButtonStyle.Primary), new ButtonBuilder().setCustomId('setup:panel:pin').setLabel(`Pin it: ${c.panelPin ? 'On' : 'Off'}`).setStyle(c.panelPin ? ButtonStyle.Success : ButtonStyle.Secondary), backButton())],
   };
 }
 
@@ -390,8 +403,6 @@ function viewAnnounce(guild, note) {
 
 const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, control: viewControl, announce: viewAnnounce, check: viewCheck };
 
-// ── Actions ───────────────────────────────────────────────────────────────────
-
 async function postPanel(guild, channel, client, by) {
   const { buildPanelMessage } = require('./statusUpdater');
   const existing = getGuildConfig(guild.id);
@@ -400,6 +411,7 @@ async function postPanel(guild, channel, client, by) {
   }
   const message = await channel.send(await buildPanelMessage(guild));
   setGuildConfig(guild.id, { panelChannelId: channel.id, panelMessageId: message.id });
+  if (existing.panelPin && !existing.panelRepostMinutes) await message.pin().catch(() => {});
   log('INFO', 'Control panel deployed', { guild: guild.name, channel: channel.name, by: by.tag });
 }
 
@@ -447,13 +459,24 @@ async function handleInteraction(interaction, client) {
   if (kitFor(page)) return await kitFor(page).handle(interaction, { guild, by, client, page, action, arg }), true;
   if (['panel', 'verify', 'control', 'announce'].includes(page) && !action) return await show(page), true;
 
-  // ── panel ──
   if (page === 'panel' && action === 'refresh') {
     const now = getGuildConfig(guild.id).panelRepostMinutes || 0;
     const next = REFRESH[(Math.max(0, REFRESH.indexOf(now)) + 1) % REFRESH.length];
     setGuildConfig(guild.id, { panelRepostMinutes: next });
     done('panel refresh changed', refreshLabel(next));
     return await show('panel', noteGood(`Panel will ${refreshLabel(next)}.`)), true;
+  }
+  if (page === 'panel' && action === 'pin') {
+    const c = getGuildConfig(guild.id), now = !c.panelPin;
+    setGuildConfig(guild.id, { panelPin: now });
+    done(`panel pin ${now ? 'on' : 'off'}`);
+    let note = now ? 'The panel will be pinned.' : 'The panel will not be pinned. If it is pinned now, unpin it yourself or post it again.';
+    if (c.panelChannelId && c.panelMessageId) {
+      const ch = await guild.channels.fetch(c.panelChannelId).catch(() => null), msg = await ch?.messages?.fetch(c.panelMessageId).catch(() => null);
+      if (msg) { const r = await (now ? msg.pin() : msg.unpin()).then(() => true, () => false); note = r ? (now ? 'The panel is pinned.' : 'The panel is unpinned.') : `I could not ${now ? 'pin' : 'unpin'} it. I need **Pin Messages** (or Manage Messages) in ${ch}.`; }
+    }
+    if (now && c.panelRepostMinutes) note += ' It is set to delete and post again, which would pin a new message every time, so it will only stay pinned if you set it to edit in place.';
+    return await show('panel', note.startsWith('I could not') ? noteBad(note) : noteGood(note)), true;
   }
   if (page === 'panel' && action === 'set') {
     const channel = interaction.channels.first();
@@ -464,7 +487,6 @@ async function handleInteraction(interaction, client) {
     return await show('panel', noteGood(`Panel posted in ${channel}.`)), true;
   }
 
-  // ── verify ──
   if (page === 'verify') {
     const s = verification.settings(guild.id);
     if (action === 'role' || action === 'unv') {
@@ -526,7 +548,6 @@ async function handleInteraction(interaction, client) {
     }
   }
 
-  // ── control ──
   if (page === 'control') {
     if (!interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) return await show('control', noteBad('Only **Administrators** can change this.')), true;
     const access = require('./featureAccess'), c0 = getGuildConfig(guild.id);
@@ -547,7 +568,6 @@ async function handleInteraction(interaction, client) {
     if (action === 'reset') { setGuildConfig(guild.id, { botControlRoleId: null, access: {} }); done('who can do what reset'); return await show('control', noteGood('Reset. Only people with the Discord permission shown can use each feature.')), true; }
   }
 
-  // ── announce ──
   if (page === 'announce') {
     if (action === 'set') { const ch = interaction.channels.first(); const missing = missingIn(ch, guild); if (missing.length) return await show('announce', noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)), true; setGuildConfig(guild.id, { announceChannelId: ch.id }); done('announcement channel set', `→ #${ch.name}`); return await show('announce', noteGood(`Announcements go to ${ch}.`)), true; }
     if (action === 'clear') { setGuildConfig(guild.id, { announceChannelId: null }); done('announcement channel cleared'); return await show('announce', noteGood('Cleared.')), true; }

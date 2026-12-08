@@ -40,8 +40,6 @@ function summaryOf(guildId, type) {
   return parts.join(' · ');
 }
 
-// ── Main page ─────────────────────────────────────────────────────────────────
-
 function viewMain(guild, user, note) {
   const c = getGuildConfig(guild.id);
   const wOn = c.welcomeEnabled !== false, lOn = c.leaveEnabled !== false;
@@ -70,8 +68,6 @@ function viewMain(guild, user, note) {
   };
 }
 
-// ── One post ──────────────────────────────────────────────────────────────────
-
 function viewPost(guild, type, note) {
   const o = cards.options(guild.id, type), L = letter(type);
   const hasEmbed = o.format === 'embed' || o.format === 'both';
@@ -81,7 +77,7 @@ function viewPost(guild, type, note) {
     `**Message above:** ${short(o.message, 60)}`,
     hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
     '',
-    '**Placeholders:** `{user}` name · `{username}` · `{mention}` · `{server}` · `{count}` · `{ordinal}` (1,204th) · `{accountage}`' + (type === 'leave' ? ' · `{joined}` (how long they were here)' : '') + ' · `{rules}`',
+    '**Placeholders:** `{user}` name · `{username}` · `{mention}` · `{server}` · `{count}` · `{ordinal}` (1,204th) · `{accountage}`' + (type === 'leave' ? ' · `{joined}` (how long they were here)' : '') + ' · `{rules}`' + (type === 'welcome' ? ' · `{inviter}` (who invited them) · `{invites}` (how many invites that person has). These two need invite tracking in /setup > Invites' : ''),
   ];
 
   const formatMenu = new StringSelectMenuBuilder().setCustomId(`setup:welcome:fmt:${L}`).setPlaceholder('How should it look?')
@@ -127,8 +123,6 @@ function embedModal(guild, type) {
   );
 }
 
-// ── Extras ────────────────────────────────────────────────────────────────────
-
 function viewExtras(guild, note) {
   const c = getGuildConfig(guild.id);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Welcome extras').setDescription([note,
@@ -156,8 +150,6 @@ const backModal = (guild) => new ModalBuilder().setCustomId('setup:welcome:bkm')
     .setMaxLength(cards.LIMITS.embedText).setPlaceholder('Welcome back, {mention}! Good to see you again.').setValue(String(getGuildConfig(guild.id).welcomeBackText || '').slice(0, cards.LIMITS.embedText))));
 
 const VIEWS = { welcome: (guild, user, note) => viewMain(guild, user, note) };
-
-// ── Actions ───────────────────────────────────────────────────────────────────
 
 async function preview(interaction, guild, type) {
   await interaction.deferReply({ flags: kit.ephemeral });

@@ -18,8 +18,6 @@ const HEALTHY = [
   VoiceConnectionStatus.Connecting,
 ];
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
 function isConnected(guildId) {
   const conn = getVoiceConnection(guildId);
   return conn && HEALTHY.includes(conn.state.status);
@@ -29,7 +27,6 @@ function isConnected(guildId) {
 /** Format ms with seconds — for live session durations. */
 const formatLive = (ms) => duration(ms, { seconds: true });
 
-// ── Presence ──────────────────────────────────────────────────────────────────
 // The rotating status is owned by presence.js (managed by the bot owner in /owner).
 
 function startStatusUpdater(client) {
@@ -39,8 +36,6 @@ function startStatusUpdater(client) {
   setInterval(panelUpdate, PRESENCE_INTERVAL);
   log('INFO', 'Panel updater started (60s)');
 }
-
-// ── Panel embed ───────────────────────────────────────────────────────────────
 
 /**
  * The live panel. The title is the channel the bot is in, under a small "Bot is in" label.
@@ -120,8 +115,6 @@ async function topThisWeek(guild) {
     .map(r => ({ member: r.member, text: duration(r.ms) }));
 }
 
-// ── Member card ───────────────────────────────────────────────────────────────
-
 const dayText = (ms) => `<t:${Math.floor(ms / 1000)}:D>`;
 
 /** A member's card: voice numbers, how long they have been around, and where they are now. `kicker` is the small label above the name. */
@@ -168,8 +161,6 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
   if (roles.size) fields.push({ name: `Roles (${roles.size})`, value: `${roles.first(4).map(r => `<@&${r.id}>`).join(' ')}${roles.size > 4 ? ` +${roles.size - 4} more` : ''}`, inline: false });
   return embed.addFields(fields);
 }
-
-// ── Panel buttons ─────────────────────────────────────────────────────────────
 
 /** The buttons a server can add to the panel. Join, Move and Leave are always there. */
 const OPTIONAL_BUTTONS = [
@@ -246,8 +237,6 @@ async function buildPanelMessage(guild) {
   return look === 'embed' ? { embeds: [embed], components: rows, plainEmbeds: true } : { embeds: [embed], components: rows, liveStamp: true };
 }
 
-// ── Update panel ──────────────────────────────────────────────────────────────
-
 /** Bring one server's panel up to date (edit it, or post it again when it is due or its look changed). */
 async function updateGuildPanel(client, guild) {
   const config = getGuildConfig(guild.id);
@@ -270,6 +259,7 @@ async function updateGuildPanel(client, guild) {
       // staff chose to delete and post again: the new message's sent time is the freshness stamp
       const fresh = await channel.send(payload);
       setGuildConfig(guild.id, { panelMessageId: fresh.id });
+      if (config.panelPin && !repostMs) await fresh.pin().catch(() => {});
       await message.delete().catch(() => {});
       return;
     }

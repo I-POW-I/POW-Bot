@@ -5,18 +5,6 @@
  *   Member join and leave history                           90 days
  *   Voice and live stream stats                             kept until the bot leaves the server, unless the
  *                                                           server opts in to a yearly reset (/setup > Voice
- *                                                           leaderboard): on 1 January everything from before
- *                                                           the new year is deleted
- *   Message and reaction counts (only if the server turned     kept until the bot leaves the server, or the server
- *   on Wrapped counting; numbers only, never text)               erases them in /setup > Wrapped. A server with the yearly
- *                                                           reset loses the previous years' counts on 1 January too
- *   Patch notes held for the "Read the rest" button           30 days (public game notes, not about any person)
- *   Moderation cases (/case, /history)                      kept until the bot leaves the server; they are the
- *                                                           server's own record, so /privacy does not remove them
- *   Everything about a server                               deleted when the bot is removed from it
- *   Everything about a person                               deleted on request with /privacy
- *
- * The same numbers are described in docs/PRIVACY.md. Change them in both places.
  */
 
 const { run, selectAll, selectOne } = require('./database');
@@ -26,11 +14,9 @@ const globalConfig = require('./globalConfig');
 const { log } = require('./logger');
 
 const DAY = 86_400_000;
-const KEEP = { memberEvents: 90 * DAY, patchPosts: 30 * DAY };
+const KEEP = { memberEvents: 90 * DAY, patchPosts: 30 * DAY, inviteLeft: 365 * DAY };
 const EVERY = 6 * 3_600_000;
-const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates'];
-
-// ── Removal ───────────────────────────────────────────────────────────────────
+const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'event_rsvps', 'role_timers', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates', 'tickets', 'ticket_transcripts', 'applications', 'invite_joins', 'invite_bonus', 'invite_links'];
 
 /** Everything stored for one server. Called when the bot is removed from it. */
 async function purgeGuild(guildId) {
@@ -63,6 +49,17 @@ async function forgetUser(userId, guildId = null) {
   // other people's votes on this person's suggestions go with the suggestions, so no vote is left pointing at nothing
   await run(`DELETE FROM suggestion_votes WHERE suggestion_id IN (SELECT id FROM suggestions WHERE author_id = ?${g})`, p(id));
   await run(`DELETE FROM suggestions WHERE author_id = ?${g}`, p(id));
+  await run(`DELETE FROM event_rsvps WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM role_timers WHERE user_id = ?${g}`, p(id));
+  // tickets and applications are the person's own words: they go, with the transcripts of their tickets
+  await run(`DELETE FROM ticket_transcripts WHERE ticket_id IN (SELECT id FROM tickets WHERE user_id = ?${g})`, p(id));
+  await run(`DELETE FROM tickets WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM applications WHERE user_id = ?${g}`, p(id));
+  // invite tracking: their own join record goes; people they invited stay in the server's counts, without a name on them
+  await run(`DELETE FROM invite_joins WHERE user_id = ?${g}`, p(id));
+  await run(`UPDATE invite_joins SET inviter_id = NULL WHERE inviter_id = ?${g}`, p(id));
+  await run(`DELETE FROM invite_bonus WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM invite_links WHERE user_id = ?${g}`, p(id));
   // a feed belongs to its server, so only the record of who added it goes
   await run(`UPDATE feed_subscriptions SET added_by = NULL WHERE added_by = ?${g}`, p(id));
 }
@@ -82,6 +79,11 @@ async function userData(userId, guildId = null) {
     entries:  await n('giveaway_entries', 'user_id', gid ? ' AND giveaway_id IN (SELECT id FROM giveaways WHERE guild_id = ?)' : ''),
     suggestions: await n('suggestions', 'author_id', g),
     votes:    await n('suggestion_votes', 'user_id', gid ? ' AND suggestion_id IN (SELECT id FROM suggestions WHERE guild_id = ?)' : ''),
+    rsvps:    await n('event_rsvps', 'user_id', g),
+    timers:   await n('role_timers', 'user_id', g),
+    tickets:  await n('tickets', 'user_id', g),
+    applications: await n('applications', 'user_id', g),
+    invites:  await n('invite_joins', 'user_id', g),
   };
 }
 
@@ -89,8 +91,6 @@ async function userData(userId, guildId = null) {
 async function caseCount(userId, guildId = null) {
   return Number((await selectOne(`SELECT COUNT(*) AS n FROM mod_cases WHERE user_id = ?${guildId ? ' AND guild_id = ?' : ''}`, guildId ? [String(userId), String(guildId)] : [String(userId)]))?.n || 0);
 }
-
-// ── Ageing out ────────────────────────────────────────────────────────────────
 
 /**
  * Servers that chose a yearly reset: on 1 January (UTC) the voice and live stats from before the new year are
@@ -115,10 +115,10 @@ async function yearlyReset(now = Date.now(), ids = null) {
 async function ageOut(now = Date.now()) {
   await run('DELETE FROM member_events WHERE at < ?', [now - KEEP.memberEvents]);
   await run('DELETE FROM patch_posts WHERE created_at < ?', [now - KEEP.patchPosts]);
+  await run('DELETE FROM ticket_transcripts WHERE expires_at < ?', [now]);   // each transcript carries the end date its server chose (90 days unless changed)
+  await run('DELETE FROM invite_joins WHERE left_at IS NOT NULL AND left_at < ?', [now - KEEP.inviteLeft]);   // who left more than a year ago is no longer counted
   await yearlyReset(now);
 }
-
-// ── Servers the bot is no longer in ───────────────────────────────────────────
 
 let missingBefore = new Set();
 

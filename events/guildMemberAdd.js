@@ -8,15 +8,15 @@ module.exports = {
     const { guild } = member;
     const user      = member.user;
 
-    // ── 0. Raid protection: a member removed here gets no welcome post and no verification (see src/raid.js) ──
+    const tracked = require('../src/inviteTracker').onJoin(member).catch(err => log('WARN', 'Invite tracking failed', { guild: guild.name, err }));   // starts now; the welcome waits for it a moment so {inviter} is known
+
     try { if (await require('../src/raid').onJoin(member)) return; }
     catch (err) { log('WARN', 'Raid protection failed', { guild: guild.name, err }); }
 
-    // ── 1. Welcome post, welcome message to the member and join roles (see src/welcome.js) ──
+    await Promise.race([tracked, new Promise(r => setTimeout(r, 3000).unref?.())]);
     try { await require('../src/welcome').onJoin(member); }
     catch (err) { log('WARN', 'Welcome handling failed', { guild: guild.name, err }); }
 
-    // ── 2. Member join log + verification (see src/verification.js) ──────────
     try {
       await require('../src/verification').onMemberJoin(member);
     } catch (err) {

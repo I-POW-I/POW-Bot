@@ -2,22 +2,6 @@
  * Private alerts — errors, crashes, changes, restarts and log digests delivered ONLY to you.
  *
  * Destinations (Discloud variables — set any combination; nothing is sent if none are set):
- *
- *   ERROR_ALERT_WEBHOOK_URL   Private-channel webhook. Works even if the bot can't connect to Discord.
- *   ERROR_ALERT_CHANNEL_ID    OR a private channel the bot can post in (can carry buttons).
- *   ERROR_ALERT_DM            "true" → also DM every user in OWNER_IDS (with Restart / Logs / Mute buttons).
- *
- *   ERROR_ALERT_PING_USER_ID  Optional — pinged on ERROR alerts (max once per 15 minutes).
- *   ERROR_ALERT_LEVELS        Levels to alert on. Default: ERROR,AUDIT   (also: WARN, GHOST)
- *   ERROR_ALERT_STARTUP       "false" to skip the "Bot online" notice.
- *
- * What gets sent: anything logged with log('ERROR' | 'AUDIT' …), plus crashes, restarts,
- * memory events and the hourly console digest (see ownerMonitor.js). Error alerts include
- * the plain-English cause, where in the code it happened, what triggered it and the
- * activity leading up to it (see diagnostics.js).
- *
- * Safety: identical alerts collapse for 10 minutes, at most 6 per minute, secrets are
- * scrubbed, and this module never calls log() — a failing alert can't cause more alerts.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder, Routes } = require('discord.js');
@@ -53,8 +37,6 @@ let droppedCount = 0;
 let mutedUntil   = 0;
 const recentSends = [];
 const seen        = new Map();
-
-// ── Config (read lazily so Discloud variables are always loaded first) ────────
 
 function saved() { try { return require('./globalConfig').get().alerts || {}; } catch { return {}; } }
 const envSet = (name) => process.env[name] !== undefined && String(process.env[name]).trim() !== '';
@@ -134,8 +116,6 @@ function isEnabled() {
 
 function ownerIds() { try { return require('./permissions').ownerIds(); } catch { return []; } }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
 const SECRET_ENV = /(TOKEN|SECRET|API_KEY|WEBHOOK_URL|PASSWORD|SERVICE_KEY|DATABASE_URL)/i;   // DATABASE_URL holds the database password
 
 /** Remove anything that looks like a credential before text leaves the process. */
@@ -177,8 +157,6 @@ function allowedByRateLimit() {
   return true;
 }
 
-// ── Buttons (only on messages the BOT sends — DMs and bot channel posts) ─────
-
 /** [View logs] [Restart bot] [Mute 1 hour] — handled in ownerMonitor.handleAlertButton */
 function alertButtons() {
   return new ActionRowBuilder().addComponents(
@@ -187,8 +165,6 @@ function alertButtons() {
     new ButtonBuilder().setCustomId('alert_mute').setLabel('Mute 1 hour').setStyle(ButtonStyle.Secondary),
   );
 }
-
-// ── Building ──────────────────────────────────────────────────────────────────
 
 function buildEmbed({ level, title, description, fields = [], codeBlocks = [] }) {
   const embed = new EmbedBuilder()
@@ -259,8 +235,6 @@ function buildFromLog(level, message, context) {
 
   return { level, title: message, description: lines.join('\n'), fields, codeBlocks };
 }
-
-// ── Delivery ──────────────────────────────────────────────────────────────────
 
 function toRestFiles(files) { return (files || []).map(f => ({ name: f.name, data: Buffer.from(f.data) })); }
 
@@ -345,8 +319,6 @@ function enqueue(embed, opts) {
     });
   return queue;
 }
-
-// ── Public API ────────────────────────────────────────────────────────────────
 
 /** Called by logger.js for every log line. Cheap no-op unless alerts are configured. */
 function capture(level, message, context = {}) {

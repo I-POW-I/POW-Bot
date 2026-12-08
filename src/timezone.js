@@ -29,4 +29,9 @@ function offsetMs(zone, ms = Date.now()) {
 /** The moment shifted so its UTC clock reads as the zone's local clock: read it with getUTCHours() and friends. */
 const local = (zone, ms) => ms + offsetMs(zone, ms);
 
-module.exports = { ZONES, DEFAULT, zoneOf, clockOf, hourLabel, labelOf, offsetMs, local };
+/** A moment as the server's clock shows it: "8 Dec 2026, 5:19 AM" (or 17:19 when the server chose the 24 hour clock). */
+function stamp(guildId, ms = Date.now()) {
+  return new Date(ms).toLocaleString('en-GB', { timeZone: zoneOf(guildId), hour12: clockOf(guildId) === '12', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).replace(/\b(am|pm)\b/, m => m.toUpperCase());
+}
+
+module.exports = { stamp, ZONES, DEFAULT, zoneOf, clockOf, hourLabel, labelOf, offsetMs, local };

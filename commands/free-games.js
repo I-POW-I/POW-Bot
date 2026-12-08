@@ -90,13 +90,11 @@ async function showCurrent(interaction) {
     }
   };
 
-  // ── Epic free games ───────────────────────────────────────────────────────
   for (const game of epicCurrent) {
     const { embed, row } = epicEmbed(game);
     await send(embed, row);
   }
 
-  // ── Epic upcoming ─────────────────────────────────────────────────────────
   if (epicUpcoming.length > 0) {
     const upEmbed = new EmbedBuilder()
       .setColor(EPIC_COLOUR)
@@ -119,13 +117,11 @@ async function showCurrent(interaction) {
     }
   }
 
-  // ── Steam free games ──────────────────────────────────────────────────────
   for (const game of steamGames) {
     const { embed, row } = buildSteamFreeEmbed(game);
     await send(embed, row);
   }
 
-  // ── GOG free games ────────────────────────────────────────────────────────
   for (const game of gogGames) {
     const { embed, row } = buildGiveawayEmbed(game, 'GOG');
     await send(embed, row);

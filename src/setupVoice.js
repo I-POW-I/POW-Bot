@@ -20,8 +20,6 @@ const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
-// ── /stats ────────────────────────────────────────────────────────────────────
-
 const MODES = {
   anywhere: { label: 'Anywhere, private answers', desc: 'Works in any channel. Only the person who asked sees the answer' },
   channel:  { label: 'One channel only',          desc: 'Works only in the channel you pick. People choose to keep it private or post it for everyone' },
@@ -71,8 +69,6 @@ async function handleStats(interaction, { guild, by, action }) {
   }
   return false;
 }
-
-// ── The voice panel's buttons and look ────────────────────────────────────────
 
 const LOOKS = {
   auto:      { label: 'Follow Display',  desc: 'A drawn card or a classic embed, as chosen in Display' },
@@ -134,8 +130,6 @@ async function handlePanelStyle(interaction, { guild, by, client, action }) {
   return false;
 }
 
-
-// ── The call card ─────────────────────────────────────────────────────────────
 
 const callCard = () => require('./callCard');
 const SWATCH = { blurple: 'blurple', grey: 'grey', green: 'green', red: 'red' };

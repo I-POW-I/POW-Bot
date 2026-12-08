@@ -69,8 +69,6 @@ function filterSummary(f, key) {
   return bits.join(' · ');
 }
 
-// ── Detection ─────────────────────────────────────────────────────────────────
-
 // A link is a web address with a scheme or www., or a bare name.tld with a tld that is really used for links. A bare name is only counted
 // when the tld ends there (so "end.Tomorrow" is not "end.to"), when it does not sit inside an email address, and, for the tlds that are also
 // ordinary words (.to .me .co ...), only when a path follows ("go.to" is not a link, "t.co/abc" is).
@@ -225,8 +223,6 @@ function check(message, s, edited = false) {
   return null;
 }
 
-// ── Who is never touched ──────────────────────────────────────────────────────
-
 function isExempt(member, channelId, s) {
   if (s.exemptChannelIds.includes(channelId)) return true;
   if (!member) return false;
@@ -234,8 +230,6 @@ function isExempt(member, channelId, s) {
   if (require('./staff').isStaff(member)) return true;
   return s.exemptRoleIds.some(id => member.roles.cache.has(id));
 }
-
-// ── Acting ────────────────────────────────────────────────────────────────────
 
 const strikeLog = new Map();   // guild:user -> [timestamps]
 expiry.track('automod.strikeLog', strikeLog, { stale: expiry.olderThan(125 * 60_000) });          // the longest strike window is 120 minutes
@@ -314,8 +308,6 @@ const NOTICE = {
   spam: 'slow down, you are sending messages too fast.', mentions: 'please do not mass mention people.', caps: 'please do not shout.',
   emoji: 'please do not spam emoji.', words: 'that message went against the server rules.',
 };
-
-// ── Discord's built-in AutoMod ────────────────────────────────────────────────
 
 const NATIVE = {
   keywords: { label: 'Profanity, sexual content and slurs', name: 'POW-Bot · Bad language' },

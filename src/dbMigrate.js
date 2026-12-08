@@ -5,10 +5,6 @@
  *   dryRun()              what a move would copy. Reads only: nothing is written anywhere
  *   testImport()          copy everything into PostgreSQL and compare, without switching (the bot stays on the file)
  *   switchToPostgres()    backup, then hold the bot still for a moment, copy, compare, and only if identical start using PostgreSQL
- *   switchToFile()        the same the other way, so there is always a way back
- *
- * Nothing is ever deleted from the storage being left: the file keeps its copy (and a dated extra copy is made), and
- * PostgreSQL keeps its tables. If anything does not match, the bot stays exactly where it was.
  */
 const fs   = require('fs');
 const path = require('path');
@@ -55,8 +51,6 @@ async function exclusive(name, fn) {
   finally { busy = null; }
 }
 
-// ── What the screen shows ─────────────────────────────────────────────────────
-
 async function status() {
   const b = database.active();
   let fp = null, size = null;
@@ -67,8 +61,6 @@ async function status() {
   } catch { /* no file yet */ }
   return { backend: database.name(), configured: configured(), switched: database.switched(), rows: fp ? total(fp) : null, tables: fp ? rowsText(fp) : [], size, busy, last };
 }
-
-// ── Check and dry run ─────────────────────────────────────────────────────────
 
 async function check() {
   return exclusive('check', async () => {
@@ -109,8 +101,6 @@ async function dryRun() {
   });
 }
 
-// ── Test import (no switch) ───────────────────────────────────────────────────
-
 async function testImport(onStep = () => {}) {
   return exclusive('test import', async () => {
     const from = database.active();
@@ -133,8 +123,6 @@ async function testImport(onStep = () => {}) {
     } finally { await pg.close(); }
   });
 }
-
-// ── The switch ────────────────────────────────────────────────────────────────
 
 async function switchToPostgres({ client, by, onStep = () => {} }) {
   return exclusive('switch to PostgreSQL', async () => {

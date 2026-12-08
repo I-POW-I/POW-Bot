@@ -29,7 +29,6 @@ function formatTagLine(tags) {
   return tags.map((t) => `**${t}**`).join('  ');
 }
 
-// ── Reliable channel fetch ─────────────────────────────────────────────────────
 // guild.channels.fetch() can return inconsistent objects — use client.channels.fetch() instead
 async function fetchChannel(client, channelId) {
   try {
@@ -39,7 +38,6 @@ async function fetchChannel(client, channelId) {
   } catch { return null; }
 }
 
-// ── Steam game update embed ────────────────────────────────────────────────────
 function buildEpicGameEmbed(game) {
   const endsAt    = game.endsAt
     ? `<t:${Math.floor(new Date(game.endsAt).getTime() / 1000)}:D>`
@@ -78,9 +76,6 @@ function buildEpicGameEmbed(game) {
   );
   return { embed, row };
 }
-
-// ── Check a Steam game subscription ───────────────────────────────────────────
-// ── Game updates (every source) ────────────────────────────────────────────────
 
 /** Post one update card to a subscription's channel. */
 async function postUpdate(client, sub, update) {
@@ -230,7 +225,6 @@ async function checkEpicGames(client) {
   }
 }
 
-// ── Steam and GOG free games ───────────────────────────────────────────────────
 /** Post new free-to-keep games for one store ('steam_free' or 'gog_free') to every server that follows it. */
 async function checkGiveaways(client, appId) {
   if (!require('./globalConfig').featureEnabled('gameAlerts')) return;   // global switch (/owner features)
@@ -277,7 +271,6 @@ async function checkGiveaways(client, appId) {
   }
 }
 
-// ── Start ──────────────────────────────────────────────────────────────────────
 function startGamePoller(client) {
   log('INFO', 'Game poller started');
 

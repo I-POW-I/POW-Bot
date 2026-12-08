@@ -7,7 +7,7 @@ const BLUE = 0x5865F2, RED = 0xED4245;
 const n = (v) => v.toLocaleString('en-GB');
 
 async function viewHome(userId) {
-  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes);
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes || d.rsvps || d.timers || d.tickets || d.applications || d.invites);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -27,6 +27,16 @@ async function viewHome(userId) {
     '*Which giveaways you entered. Kept until the bot leaves the server.*',
     `**Suggestions and votes:** ${n(d.suggestions)} suggestions, ${n(d.votes)} votes`,
     '*The suggestions you posted and your votes on others. Deleting your data also removes everyone\'s votes on your suggestions. The messages already posted in the server stay there: ask staff to remove them.*',
+    `**Event replies:** ${n(d.rsvps)}`,
+    '*Whether you pressed Going, Maybe or Can\'t go on a server\'s event post. Removed when the event ends or is cancelled.*',
+    `**Waiting roles:** ${n(d.timers)}`,
+    '*A role that is waiting to be given to you or taken away from you, for example a role from a role menu that runs out. Removed once it is done.*',
+    `**Tickets:** ${n(d.tickets)}`,
+    '*The tickets you opened: the form answers, and a transcript of the chat if the server keeps them. A server keeps transcripts for the number of days it chose (90 unless changed), then they are deleted. The messages in the server\'s own channels stay there until staff remove them.*',
+    `**Applications:** ${n(d.applications)}`,
+    '*The applications you sent and your answers. Kept until you delete them here or the bot leaves the server.*',
+    `**Invite records:** ${n(d.invites)}`,
+    '*Only in servers that use invite tracking: which invite link you joined with, when, and who made it. If you leave, the record is deleted a year later. If you made links, the people who joined with them stay counted, without your name.*',
     '',
     '**Not listed here:** moderation cases about you. They are the server\'s own record, so ask that server\'s staff.',
   ].join('\n'));

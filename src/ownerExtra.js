@@ -29,8 +29,6 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const n = (v) => Number(v || 0).toLocaleString('en-GB');
 const ts = (t, f = 'R') => `<t:${Math.floor(t / 1000)}:${f}>`;
 
-// ── One server, closely ────────────────────────────────────────────────────────
-
 async function serverTools(guild, note) {
   const g = getGuildConfig(guild.id), cfg = globalConfig.get();
   const look = cfg.uiOverrides?.[guild.id] || null, locks = cfg.serverLocks?.[guild.id] || [];
@@ -72,8 +70,6 @@ async function exportServer(guild) {
   for (const t of GUILD_TABLES) data.tables[t] = await selectAll(`SELECT * FROM ${t} WHERE guild_id = ? LIMIT 10000`, [guild.id]);
   return Buffer.from(JSON.stringify(data, redact, 2));
 }
-
-// ── Owner tools: stat check, health, update-source test, commands off, save now ─────────────────────────
 
 const days = (v) => `${v} ${v === 1 ? 'day' : 'days'}`;
 const dayName = (n) => new Date(n * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -193,8 +189,6 @@ async function testSources() {
   }));
 }
 
-// ── Usage and errors ───────────────────────────────────────────────────────────
-
 const PERIODS = [7, 30, 90, 365];
 const periodText = (d) => d === 365 ? 'year' : `${d} days`;
 const pct = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`;
@@ -237,8 +231,6 @@ function errorsView() {
     .setFooter({ text: 'The last 25 are kept in memory and cleared on restart. The full detail is in the console logs.' });
   return { embeds: [embed], components: [row(btn('owner:x_stats:30', 'Back to usage'), btn('owner:op_logs', 'Console logs'), btn('owner:home', 'Home'))] };
 }
-
-// ── Routing ────────────────────────────────────────────────────────────────────
 
 async function handle(interaction, client) {
   const parts = interaction.customId.split(':'), action = parts[1], gid = parts[2];

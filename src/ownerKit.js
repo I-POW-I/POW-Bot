@@ -1,13 +1,6 @@
 /**
  * /owner > Support server: builds the POW-Bot support server in the server you open it in. Owner only, and nowhere else:
  * no server is ever offered this, and it is not one of the templates.
- *
- *   Roles and channels   adds what is missing (by name), sets permissions and places right on what is there, never deletes
- *   Set up the bot       every log kind to its channel, welcome posts, join-to-create, suggestions, rank roles, role headings
- *   Posts                the start-here, rules, FAQ and other posts. Reword any of them and the posted message changes in place
- *   Discord settings     onboarding questions, the rules and updates channels, verification level, AFK channel
- *
- * The layout and the texts live in ./templates/supportKit.js and ./templates/supportPosts.js.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType: T, GuildVerificationLevel, MessageFlags } = require('discord.js');
@@ -15,10 +8,12 @@ const looks = require('./ui/looks');
 const tpl = require('./templates');
 const kit = require('./templates/supportKit');
 const { POSTS, fill, RULES_SCREENING } = require('./templates/supportPosts');
+const review = require('./ownerKitReview');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { isOwner } = require('./permissions');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
+const features = require('./features');
 
 const BLUE = 0x5865F2, GREEN = 0x57F287, AMBER = 0xFAA61A;
 const row = (...c) => new ActionRowBuilder().addComponents(...c.filter(Boolean));
@@ -33,15 +28,13 @@ const roleOf = (guild, name) => guild.roles.cache.find(r => r.name === name && !
 const state = (guildId) => getGuildConfig(guildId).supportKit || {};
 const saveState = (guildId, patch) => setGuildConfig(guildId, { supportKit: { ...state(guildId), ...patch } });
 
-// ── Home ──────────────────────────────────────────────────────────────────────
-
 function viewHome(guild, note) {
   const s = state(guild.id), posted = Object.keys(s.posts || {}).filter(k => s.posts[k]?.messageId).length;
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Support server').setDescription([
     note,
-    `This builds **${guild.name}** into the POW-Bot support server. Steps 1 to 4 never delete anything. Only step 0 can, and only what it lists, after you have seen the list.`,
+    `This builds **${guild.name}** into the POW-Bot support server. Steps 1 to 4 never delete anything and step 1 changes nothing until you press Apply. Only step 0 can delete, and only what it lists, after you have seen the list.`,
     '',
-    '**0. Tidy up**  renames old roles and channels to the new names (keeping their messages) and deletes the ones that are no longer wanted. Shows the list first\n**1. Roles and channels**  adds what is missing, puts what is here right (permissions, order, topics, forum tags)',
+    '**0. Tidy up**  renames old roles and channels to the new names (keeping their messages) and deletes the ones that are no longer wanted. Shows the list first\n**1. Roles and channels**  shows what matches, what you edited and what is missing. You choose per item: keep mine, use new or skip. Only add mode and the Member role are in here too',
     '**2. Set up the bot**  all 51 log events to their 16 channels, welcome posts, join-to-create, suggestions, rank roles, role headings',
     `**3. Posts**  ${posted} of ${POSTS.length} are posted. Reword any of them and the message changes in place`,
     '**4. Discord settings**  onboarding questions, rules channel, verification level',
@@ -52,14 +45,12 @@ function viewHome(guild, note) {
   ] };
 }
 
-// ── Preview and build ─────────────────────────────────────────────────────────
-
 function viewPreview(guild) {
   let body;
   try {
     const plan = tpl.prepare(guild, kit.layout());
     body = [
-      `Adds **${plan.add.roles}** role${plan.add.roles === 1 ? '' : 's'} and **${plan.add.channels}** channel${plan.add.channels === 1 ? '' : 's'}. **${plan.have.roles}** roles and **${plan.have.channels}** channels here already match by name and get their permissions and place put right.`,
+      `Adds **${plan.add.roles}** role${plan.add.roles === 1 ? '' : 's'} and **${plan.add.channels}** channel${plan.add.channels === 1 ? '' : 's'}. **${plan.have.roles}** roles and **${plan.have.channels}** channels here already have these names. Step 1 shows what differs on each and lets you keep yours.`,
       ...plan.notes.map(n => `• ${n}`), ...plan.blockers.map(b => `⚠️ ${b}`), '',
       tpl.outline(kit.layout(), 2800),
     ];
@@ -67,34 +58,11 @@ function viewPreview(guild) {
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('Preview').setDescription(body.join('\n').slice(0, 4000))], components: [row(back())] };
 }
 
-function viewBuildConfirm(guild) {
-  const plan = tpl.prepare(guild, kit.layout());
-  const text = plan.blockers.length ? plan.blockers.map(b => `⚠️ ${b}`).join('\n') : [
-    `This adds **${plan.add.roles}** roles and **${plan.add.channels}** channels.`,
-    `**${plan.have.roles}** roles and **${plan.have.channels}** channels already have these names. Their permissions, colours, topics, who can see them and their order are set to match. A role's Administrator permission is left as it is.`,
-    'Nothing is deleted. The old channels and roles that are not in this list stay where they are, so you can clear them out once you have looked.',
-    ...plan.notes.map(n => `• ${n}`),
-  ].join('\n\n');
-  return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Build roles and channels').setDescription(text.slice(0, 4000))],
-    components: [row(btn('owner:kit_build_go', 'Do it', ButtonStyle.Success, !!plan.blockers.length), back())] };
-}
-
-async function build(guild, by) {
-  const res = await tpl.apply(guild, kit.layout(), { by, label: LABEL, sync: true, order: true });
-  if (!res.ok) return viewHome(guild, `⚠️ ${res.error}`);
-  const m = res.made;
-  audit({ action: 'Support server built', actor: by, guild, details: `${m.roles} roles and ${m.channels} channels added, ${m.changed || 0} put right${m.failed ? `, ${m.failed} failed` : ''}` });
-  return viewHome(guild, [`Done: ${m.roles} roles and ${m.channels} channels added, ${m.changed || 0} existing ones put right${m.failed ? `, **${m.failed}** could not be changed (see the bot's log)` : ''}.`, ...(m.notes || []).map(n => `• ${n}`)].join('\n'));
-}
-
-
-// ── Tidy up: rename and remove what the new layout replaces ───────────────────
-
 const norm = (s) => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 /** Old names are matched with every symbol and space left out, so "┃rules" and "Rules" are the same. */
 const TIDY = {
   renameRoles: { friends: 'OG' },
-  deleteRoles: ['verified', 'member'],
+  deleteRoles: ['verified'],
   renameChannels: [   // [old name, new name, kind]: renamed in place, so the messages stay
     ['rules', kit.NAMES.rules, 'text'], ['faq', kit.NAMES.faq, 'text'], ['announcements', kit.NAMES.announcements, 'news'], ['statusupdates', kit.NAMES.status, 'news'],
     ['suggestions', kit.NAMES.suggestions, 'text'], ['commands', kit.NAMES.tryit, 'text'], ['roles', kit.NAMES.roles, 'text'], ['newpeople', kit.NAMES.welcome, 'text'], ['giveaways', kit.NAMES.giveaways, 'text'], ['general', kit.NAMES.chat, 'text'],
@@ -163,8 +131,6 @@ async function tidy(guild, by) {
   return viewTidy(guild, `Done: ${done.length} change${done.length === 1 ? '' : 's'}.${failed.length ? ` Not done: ${failed.join('; ')}.` : ''} A snapshot was taken first.`);
 }
 
-// ── Set up the bot ────────────────────────────────────────────────────────────
-
 const ref = (name) => ({ $c: `${T.GuildText}:${name}` });
 
 function settingsBlock() {
@@ -173,6 +139,9 @@ function settingsBlock() {
   for (const [type, home] of Object.entries(kit.LOG_TYPE_HOME)) logChannels[type] = ref(`${'〉'}${home}`);
   return { v: 1, groups: { logs: { logRoutes, logChannels }, welcome: { welcomeEnabled: true, welcomeChannelId: ref(kit.NAMES.welcome) } } };
 }
+
+/** Features nobody will set up in the support server. /demo still previews them. */
+const NOT_HERE = ['leaderboard', 'birthdays', 'streamerAlerts', 'gameAlerts'];
 
 function viewSetupConfirm() {
   return { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Set up the bot here').setDescription([
@@ -185,6 +154,7 @@ function viewSetupConfirm() {
     '• voice rank roles (5, 25 and 100 hours) as Newcomer, Regular and Veteran',
     '• role headings: members get the ────── lines for the roles they hold, and lose them again',
     '• the notification role picker in 〉roles',
+    `• switches off here, and only here, what nobody will set up in this server: ${NOT_HERE.map(k => features.label(k)).join(', ')}. /demo still shows them. /owner > Servers > this server turns any of them back on`,
     '',
     'Log, welcome, join-to-create, suggestion and rank settings you had before are replaced. The log and welcome ones can be put back with Undo in /setup > Templates.',
   ].join('\n'))], components: [row(btn('owner:kit_setup_go', 'Do it', ButtonStyle.Success), back())] };
@@ -218,6 +188,8 @@ async function setup(guild, by) {
     const n = await require('./roleHeaders').syncAll(guild).catch(() => 0);
     out.push(`Headings handed out to ${n} member${n === 1 ? '' : 's'}.`);
   }
+  for (const key of NOT_HERE) features.setLock(guild.id, key, true);
+  out.push(`Switched off here: ${NOT_HERE.map(k => features.label(k)).join(', ')}.`);
   out.push(await ensurePingMenu(guild));
   if (miss.length) out.push(`Not found yet: ${[...new Set(miss)].join(', ')}. Run step 1, then this again.`);
   audit({ action: 'Support server bot settings applied', actor: by, guild, details: out.join(' ').slice(0, 300) });
@@ -257,13 +229,10 @@ async function syncPingMenu(guild) {
   return r.ok ? 'Notification picker: updated' : `Notification picker: ${r.error}`;
 }
 
-// ── Posts ─────────────────────────────────────────────────────────────────────
-
 const postState = (guildId, key) => (state(guildId).posts || {})[key] || {};
 const savePost = (guildId, key, patch) => { const s = state(guildId); saveState(guildId, { posts: { ...(s.posts || {}), [key]: { ...postState(guildId, key), ...patch } } }); };
 const textOf = (guildId, post) => postState(guildId, post.key).custom ?? post.text;
 
-// ── How the posts look ────────────────────────────────────────────────────────
 // One format for every post (message, embed, embed with fields or container, with or without the banner image, and a colour),
 // and any post can have its own instead. Unset means "use the main format".
 
@@ -344,15 +313,13 @@ const editModal = (guild, key) => {
     new TextInputBuilder().setCustomId('text').setLabel('Text ({ch:rules} = channel, {role:Name})').setStyle(TextInputStyle.Paragraph).setMaxLength(2000).setRequired(true).setValue(clip(textOf(guild.id, p), 2000))));
 };
 
-// ── Discord's own settings and onboarding ─────────────────────────────────────
-
 function onboardingSpec(guild) {
   const ch = (...names) => names.map(n => textChannel(guild, n)).filter(Boolean);
   const role = (n) => roleOf(guild, n);
   const roles = (...n) => n.map(role).filter(Boolean);
   const N = kit.NAMES;
   return {
-    defaultChannels: ch(N.start, N.rules, N.faq, N.announcements, N.status, N.roles, N.chat, N.welcome, N.tryit, N.suggestions, N.help),
+    defaultChannels: ch(N.start, N.rules, N.faq, N.commands, N.announcements, N.status, N.roles, N.chat, N.welcome, N.tryit, N.suggestions, N.help),
     prompts: [
       { title: 'What brings you here?', singleSelect: true, required: false, inOnboarding: true, options: [
         { title: 'I need help with the bot', description: 'Start a post and someone will pick it up', emoji: '🛟', channels: ch(N.help, N.tryit) },
@@ -415,8 +382,6 @@ async function setNative(guild, by) {
   return `${done.length ? `Set: ${done.join(', ')}.` : 'Nothing could be set.'}${failed.length ? ` Not set: ${failed.join('; ')}.` : ''}`;
 }
 
-// ── Interactions ──────────────────────────────────────────────────────────────
-
 async function handle(interaction, client) {
   const parts = interaction.customId.split(':'), action = parts[1], key = parts[2], by = interaction.user;
   if (!isOwner(by.id)) { await interaction.reply({ content: 'Only the bot owner can do this.', flags: MessageFlags.Ephemeral }); return true; }
@@ -444,6 +409,8 @@ async function handle(interaction, client) {
     }
     return false;
   }
+  if (action === 'kit_build' || action.startsWith('kit_rv_')) return review.handle(interaction, action, parts[2], parts[3]);
+
   if (interaction.isStringSelectMenu()) {
     const v = interaction.values[0];
     if (action === 'kit_post_open') return go(viewPost(guild, v));
@@ -462,8 +429,6 @@ async function handle(interaction, client) {
     case 'kit_preview': return go(viewPreview(guild));
     case 'kit_tidy': return go(viewTidy(guild));
     case 'kit_tidy_go': await wait(); return go(await tidy(guild, by));
-    case 'kit_build': return go(viewBuildConfirm(guild));
-    case 'kit_build_go': await wait(); return go(await build(guild, by));
     case 'kit_setup': return go(viewSetupConfirm());
     case 'kit_setup_go': await wait(); return go(await setup(guild, by));
     case 'kit_posts': return go(viewPosts(guild));

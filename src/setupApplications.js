@@ -1,0 +1,470 @@
+/**
+ * /setup > Applications (engine: src/applications.js).
+ *
+ *   main       on/off, staff roles, review channel, the way into every other page
+ *   pos        the positions: name, emoji, questions, role given on accept, form or direct messages, open or closed
+ *   rules      one position's rules: minimum time in the server, cooldown, time limit, pings, discussion thread, withdraw
+ *   panels     the messages members press to apply
+ *   look/pbtn  how a panel looks, and each button on it
+ *   review     how the review post looks and which buttons it has
+ *   decisions  what happens to the post after a decision, and where it goes
+ *   notices    messages to the applicant, the log, interviews, and the stats on the post
+ *
+ * customIds: setup:applications[:<action>[:<arg>]]   (arg is a position id, a panel id, or <panel>.<position>)
+ */
+
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder,
+  ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, MessageFlags,
+} = require('discord.js');
+const kit = require('./setupKit');
+const A = require('./applications');
+const tickets = require('./tickets');
+const looks = require('./ui/looks');
+const { setGuildConfig } = require('./guildConfig');
+const { audit } = require('./diagnostics');
+const { log } = require('./logger');
+
+const { chan, noteBad, noteGood, respond, screen, bar, missingIn, POST_PERMS } = kit;
+const PAGES = ['applications'];
+const owns = (page) => PAGES.includes(page);
+const SECTION = 'Applications';
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+const short = (v, n = 60) => (v ? `\`${clip(v, n)}\`` : '*none*');
+const list = (items, none = '*none*') => (items.length ? items.join(', ') : none);
+const roles = (ids) => list(ids.map(id => `<@&${id}>`));
+const okEmoji = (e) => /^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]️?⃣|<a?:\w+:\d+>)/u.test(e);
+const COLOUR_OPTS = Object.entries(A.COLOURS).map(([value, label]) => ({ label, value }));
+
+function menu(id, placeholder, options, { min = 1, max = 1 } = {}) {
+  return row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(clip(placeholder, 150)).setMinValues(min).setMaxValues(Math.min(max, Math.max(1, options.length))).addOptions(options.slice(0, 25)));
+}
+const roleMulti = (id, placeholder, current, max = 10) => {
+  const m = new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(0).setMaxValues(max);
+  if (current.length) m.setDefaultRoles(...current.slice(0, max));
+  return row(m);
+};
+const roleOne = (id, placeholder, current) => {
+  const m = new RoleSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(0).setMaxValues(1);
+  if (current) m.setDefaultRoles(current);
+  return row(m);
+};
+const chanPick = (id, placeholder, current, types = [ChannelType.GuildText, ChannelType.GuildAnnouncement]) => {
+  const m = new ChannelSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setChannelTypes(...types).setMinValues(0).setMaxValues(1);
+  if (current) m.setDefaultChannels(current);
+  return row(m);
+};
+const input = (id, label, style, value, max, placeholder = '', required = false) => row(new TextInputBuilder().setCustomId(id).setLabel(clip(label, 45)).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(clip(placeholder, 100)).setValue(String(value || '').slice(0, max)));
+const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+const hours = (h) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`);
+const mins = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
+const label = (p) => `${p.emoji ? `${p.emoji} ` : ''}${p.label}`;
+const pickable = Object.keys(A.LAYOUTS);
+const roleOk = (guild, r) => (r ? require('./roleGuard').refusal(guild, r) : null);
+
+const stateOf = (st, guild) => (!st.on ? 'off' : (st.staffRoleIds.length && st.positions.length && guild.channels.cache.has(st.reviewChannelId) && st.panels.some(p => p.messageId) ? 'on' : 'setup'));
+
+function viewMain(guild, user, note) {
+  const st = A.settings(guild.id), review = st.reviewChannelId && guild.channels.cache.get(st.reviewChannelId);
+  const lack = review ? missingIn(review, guild, [...POST_PERMS, 'CreatePublicThreads']).filter(p => p !== 'Create Public Threads' || st.positions.some(x => x.thread)) : [];
+  const embed = screen({
+    section: SECTION, title: 'Applications', state: stateOf(st, guild),
+    note: [note, lack.length ? noteBad(`I am missing **${lack.join(', ')}** in the review channel.`) : null].filter(Boolean).join('\n') || null,
+    intro: 'Members apply for positions you set up. Their answers land in a review channel and your team accepts or denies by hand.',
+    fields: [
+      ['Staff roles', roles(st.staffRoleIds)], ['Review channel', chan(st.reviewChannelId)],
+      ['Positions', st.positions.length ? clip(st.positions.map(label).join(', '), 300) : '*none yet*'],
+      ['Panels', st.panels.length ? `${st.panels.filter(p => p.messageId).length} posted of ${st.panels.length}` : '*none yet*'],
+      ['After a decision', A.DECIDED[st.decided].label],
+    ],
+  });
+  const comps = [roleMulti('setup:applications:staff', 'Which roles review applications?', st.staffRoleIds), chanPick('setup:applications:rev', 'Which channel do applications go to?', st.reviewChannelId)];
+  comps.push(row(button('setup:applications:pos', 'Positions', ButtonStyle.Primary), button('setup:applications:panels', 'Panels', ButtonStyle.Primary), button('setup:applications:review', 'Review post'), button('setup:applications:dec', 'Decisions'), button('setup:applications:notices', 'Notices and more')));
+  comps.push(bar({ toggle: { id: 'setup:applications:tg', on: st.on }, preview: 'setup:applications:pv', reset: 'setup:applications:rs', extra: [button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)] }));
+  if (!review) comps.splice(2, 0, row(button('setup:applications:mkrev', 'Make the review channel for me', ButtonStyle.Primary)));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+const questionText = (pos) => A.questionsOf(pos).map(q => `${q.q}${q.long === false ? ' (short)' : ''}${q.optional ? ' (optional)' : ''}`).join('\n');
+function parseQuestions(text, mode) {
+  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean), max = mode === 'dm' ? A.MAX_DM_QUESTIONS : A.MAX_FORM_QUESTIONS;
+  if (lines.length > max) return { error: `${mode === 'dm' ? 'Direct message' : 'Form'} applications can have at most ${max} questions.` };
+  return { questions: lines.map(line => {
+    let q = line, long = true, optional = false;
+    for (let i = 0; i < 2; i++) {
+      if (/\(short\)\s*$/i.test(q)) { long = false; q = q.replace(/\s*\(short\)\s*$/i, ''); }
+      if (/\(optional\)\s*$/i.test(q)) { optional = true; q = q.replace(/\s*\(optional\)\s*$/i, ''); }
+    }
+    return { q: q.slice(0, 500), long, ...(optional ? { optional: true } : {}) };
+  }) };
+}
+
+function viewPos(guild, id, note) {
+  const st = A.settings(guild.id), pos = A.positionOf(st, id) || st.positions[0] || null, role = pos?.roleId && guild.roles.cache.get(pos.roleId);
+  const embed = screen({
+    section: SECTION, title: 'Positions', state: st.positions.length ? (pos?.open === false ? 'off' : 'on') : 'setup', note,
+    intro: pos ? 'The things members can apply for. Pick one to change it.' : 'No positions yet. Press **Add position** to start from a preset.',
+    fields: pos ? [
+      ['Name', label(pos)], ['Description', pos.desc || '*none*'], ['Questions', `${A.questionsOf(pos).length} ${pos.mode === 'dm' ? 'by direct message' : 'in a form'}`],
+      ['Role on accept', role ? `${role}` : '*none*'], ['Status', pos.open === false ? 'Closed' : 'Open'], ['Rules', [pos.minDays ? `${pos.minDays} days in the server` : null, pos.cooldownHours ? `${hours(pos.cooldownHours)} between tries` : null, pos.thread ? 'discussion thread' : null].filter(Boolean).join(', ') || 'None'],
+    ] : [],
+  });
+  const comps = [];
+  if (st.positions.length) comps.push(menu('setup:applications:ppick', 'Which position?', st.positions.map(p => ({ label: clip(p.label, 100), value: p.id, emoji: p.emoji || undefined, default: pos && p.id === pos.id }))));
+  if (pos) {
+    comps.push(roleOne(`setup:applications:prole:${pos.id}`, 'Role given when accepted (optional)', pos.roleId));
+    comps.push(row(button(`setup:applications:pdet:${pos.id}`, 'Details'), button(`setup:applications:pq:${pos.id}`, 'Questions'), button(`setup:applications:rules:${pos.id}`, 'Rules'),
+      button(`setup:applications:pmode:${pos.id}`, pos.mode === 'dm' ? 'Direct messages' : 'In a form'), button(`setup:applications:pop:${pos.id}`, pos.open === false ? 'Closed' : 'Open', pos.open === false ? ButtonStyle.Secondary : ButtonStyle.Success)));
+  }
+  comps.push(bar({ preview: pos ? `setup:applications:ppv:${pos.id}` : null, back: ['applications', 'Back'], extra: [...(st.positions.length < A.MAX_POSITIONS ? [button('setup:applications:padd', 'Add position', ButtonStyle.Primary)] : []), ...(pos ? [button(`setup:applications:prm:${pos.id}`, 'Remove', ButtonStyle.Danger)] : [])] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+function viewPresets(guild) {
+  const embed = screen({ section: SECTION, title: 'Add a position', state: null, intro: 'Start from a preset and change everything afterwards, or start empty.' });
+  return { embeds: [embed], components: [
+    menu('setup:applications:padd2', 'Choose a preset', [...Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji })), { label: 'Blank position', value: 'blank', description: 'Start empty' }]),
+    bar({ back: ['applications:pos', 'Back'] }),
+  ] };
+}
+
+function viewRules(guild, id, note) {
+  const st = A.settings(guild.id), pos = A.positionOf(st, id);
+  if (!pos) return viewPos(guild, null, noteBad('That position no longer exists.'));
+  const embed = screen({ section: SECTION, title: `Rules: ${pos.label}`, state: null, note, intro: 'Who can apply, how often, and what happens around it.',
+    fields: [['Time in the server', pos.minDays ? `${pos.minDays} days` : 'No minimum'], ['Wait between tries', pos.cooldownHours ? hours(pos.cooldownHours) : 'No wait'], ['Time limit (direct messages)', mins(pos.timeLimitMin || 180)],
+      ['Pings staff', pos.pingRoleIds?.length ? roles(pos.pingRoleIds) : '*nobody*'], ['One at a time', pos.oneOpen === false ? 'No' : 'Yes'], ['Withdraw button', pos.withdraw === false ? 'No' : 'Yes'], ['Discussion thread', pos.thread ? 'Yes' : 'No'], ['After a decision', pos.decided ? A.DECIDED[pos.decided].label : 'Follows the server setting']] });
+  return { embeds: [embed], components: [
+    menu(`setup:applications:rdays:${id}`, 'How long must they be in the server?', [0, 1, 3, 7, 14, 30, 90].map(v => ({ label: v ? `${v} day${v === 1 ? '' : 's'}` : 'No minimum', value: String(v), default: (pos.minDays || 0) === v }))),
+    menu(`setup:applications:rcool:${id}`, 'How long before they can apply again?', [0, 24, 72, 168, 336, 720].map(v => ({ label: v ? hours(v) : 'No wait', value: String(v), default: (pos.cooldownHours || 0) === v }))),
+    roleMulti(`setup:applications:rping:${id}`, 'Which roles are pinged for a new application?', pos.pingRoleIds || [], 5),
+    row(toggle(`setup:applications:rone:${id}`, 'One at a time', pos.oneOpen !== false), toggle(`setup:applications:rwd:${id}`, 'Withdraw', pos.withdraw !== false), toggle(`setup:applications:rth:${id}`, 'Thread', !!pos.thread), button(`setup:applications:rlim:${id}`, 'Time limit'), button(`setup:applications:rdec:${id}`, 'After a decision')),
+    bar({ back: [`applications:pos`, 'Back'] }),
+  ] };
+}
+
+const detailsModal = (pos) => new ModalBuilder().setCustomId(`setup:applications:pdetm:${pos.id}`).setTitle('Position details').addComponents(
+  input('label', 'Name', TextInputStyle.Short, pos.label, 80, 'Moderator', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, pos.emoji, 50, '🛡️'), input('desc', 'Description (blank = none)', TextInputStyle.Short, pos.desc, 100, 'Help keep the server safe'));
+const questionsModal = (pos) => new ModalBuilder().setCustomId(`setup:applications:pqm:${pos.id}`).setTitle('Questions').addComponents(
+  input('q', 'One question per line', TextInputStyle.Paragraph, questionText(pos), 3500, 'Why do you want this position?\nAdd (short) for a one-line answer, (optional) to allow a blank'));
+
+function viewPanels(guild, id, note) {
+  const st = A.settings(guild.id), panel = A.panelOf(st, id) || st.panels[0] || null;
+  const items = panel ? (panel.buttons || []).map(b => A.positionOf(st, b.position)).filter(Boolean) : [];
+  const embed = screen({ section: SECTION, title: 'Panels', state: !st.panels.length ? 'setup' : (panel?.messageId ? 'on' : 'setup'),
+    note: [note, !st.positions.length ? noteBad('Add a position first, then put it on a panel.') : null].filter(Boolean).join('\n') || null,
+    intro: panel ? 'A panel is the message with the buttons. Pick the channel and the positions, then post it.' : 'No panel yet. Press **Add panel** to make one.',
+    fields: panel ? [['Channel', chan(panel.channelId)], ['Posted', panel.messageId ? `[Jump to it](https://discord.com/channels/${guild.id}/${panel.channelId}/${panel.messageId})` : 'Not posted yet'],
+      ['Buttons', items.length ? items.map(label).join(', ') : '*none*'], ['Look', `${looks.STYLES[looks.norm(panel.format) || 'container']}, ${A.LAYOUTS[panel.layout || 'clean']?.label || 'Clean'}`], ['Title', short(panel.title ?? 'Applications', 50)], ['Text', short(panel.text ?? 'Press a button below to apply. You will be asked a few questions.', 80)]] : [] });
+  const comps = [];
+  if (st.panels.length) comps.push(menu('setup:applications:qpick', 'Which panel?', st.panels.map(p => ({ label: clip(p.title || p.id, 100), value: p.id, description: p.channelId ? `#${guild.channels.cache.get(p.channelId)?.name || 'unknown'}` : 'No channel yet', default: panel && p.id === panel.id }))));
+  if (panel) {
+    comps.push(chanPick(`setup:applications:qchn:${panel.id}`, 'Which channel does the panel go in?', panel.channelId));
+    if (st.positions.length) comps.push(menu(`setup:applications:qpos:${panel.id}`, 'Which positions get a button? (up to 5)', st.positions.map(p => ({ label: clip(p.label, 100), value: p.id, emoji: p.emoji || undefined, default: (panel.buttons || []).some(b => b.position === p.id) })), { min: 0, max: A.MAX_PANEL_BUTTONS }));
+    comps.push(row(button(`setup:applications:qtx:${panel.id}`, 'Wording'), button(`setup:applications:look:${panel.id}`, 'Look'), button(`setup:applications:pbtn:${panel.id}`, 'Button looks'), button(`setup:applications:post:${panel.id}`, panel.messageId ? 'Update post' : 'Post it', ButtonStyle.Success), button(`setup:applications:qdel:${panel.id}`, 'Delete', ButtonStyle.Danger)));
+  }
+  comps.push(bar({ preview: panel ? `setup:applications:qpv:${panel.id}` : null, back: ['applications', 'Back'], extra: st.panels.length < A.MAX_PANELS ? [button('setup:applications:qadd', 'Add panel', ButtonStyle.Primary)] : [] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+const textModal = (panel) => new ModalBuilder().setCustomId(`setup:applications:qtxm:${panel.id}`).setTitle('Panel wording').addComponents(
+  input('title', 'Title', TextInputStyle.Short, panel.title ?? 'Applications', 100, 'Applications'), input('text', 'Text', TextInputStyle.Paragraph, panel.text ?? 'Press a button below to apply. You will be asked a few questions.', 1800, ''),
+  input('footer', 'Footer (blank = none)', TextInputStyle.Short, panel.footer, 100, 'When decisions are made'), input('placeholder', 'Drop-down hint (drop-down layout only)', TextInputStyle.Short, panel.placeholder, 100, 'Choose a position'));
+
+function viewLook(guild, id, note) {
+  const st = A.settings(guild.id), panel = A.panelOf(st, id);
+  if (!panel) return viewPanels(guild, null, noteBad('That panel no longer exists.'));
+  const style = looks.norm(panel.format) || 'container', layout = pickable.includes(panel.layout) ? panel.layout : 'clean', rows = panel.buttonRows === 2 ? 'two' : panel.buttonRows === 'stack' ? 'stack' : 'one';
+  const embed = screen({ section: SECTION, title: 'Panel look', state: null, note, intro: 'How the panel is drawn, and what is in it. Press Preview to see it.',
+    fields: [['Format', looks.STYLES[style]], ['Layout', A.LAYOUTS[layout].label], ['Buttons', { one: 'One row', two: 'Two rows', stack: 'One under another' }[rows]], ['Colour', looks.colourName(Number.isInteger(panel.colour) ? panel.colour : looks.COLOURS.blue)], ['Banner image', panel.banner ? 'On' : 'Off']] });
+  return { embeds: [embed], components: [
+    menu(`setup:applications:lfmt:${id}`, 'Format', Object.entries(looks.STYLES).map(([value, l]) => ({ label: l, value, description: looks.STYLE_HELP[value].slice(0, 100), default: style === value }))),
+    menu(`setup:applications:llay:${id}`, 'Layout', pickable.map(value => ({ label: A.LAYOUTS[value].label, value, description: A.LAYOUTS[value].desc, default: layout === value }))),
+    menu(`setup:applications:lrow:${id}`, 'How the buttons are arranged', [{ label: 'One row', value: 'one', default: rows === 'one' }, { label: 'Two rows', value: 'two', default: rows === 'two' }, { label: 'One under another', value: 'stack', default: rows === 'stack' }]),
+    menu(`setup:applications:lcol:${id}`, 'Colour', Object.keys(looks.COLOURS).map(value => ({ label: value[0].toUpperCase() + value.slice(1), value, default: Number.isInteger(panel.colour) ? looks.COLOURS[value] === panel.colour : value === 'blue' }))),
+    bar({ preview: `setup:applications:qpv:${id}`, back: [`applications:panels:${id}`, 'Back'], extra: [button(`setup:applications:lbn:${id}`, `Banner: ${panel.banner ? 'on' : 'off'}`, panel.banner ? ButtonStyle.Success : ButtonStyle.Secondary)] }),
+  ] };
+}
+
+function viewPanelButtons(guild, arg, note) {
+  const st = A.settings(guild.id), [id, key] = String(arg || '').split('.'), panel = A.panelOf(st, id);
+  if (!panel) return viewPanels(guild, null, noteBad('That panel no longer exists.'));
+  const buttons = (panel.buttons || []).filter(b => A.positionOf(st, b.position)), cur = buttons.find(b => b.position === key) || buttons[0] || null, pos = cur ? A.positionOf(st, cur.position) : null;
+  const embed = screen({ section: SECTION, title: 'Panel button looks', state: null, note, intro: buttons.length ? 'Pick a button, then change its name, emoji or colour.' : 'Put a position on the panel first.',
+    fields: cur ? [['Name', cur.label || pos.label], ['Emoji', cur.emoji || pos.emoji || '*none*'], ['Colour', A.COLOURS[cur.colour] || 'Blue']] : [] });
+  const comps = [];
+  if (buttons.length) comps.push(menu(`setup:applications:pbsel:${id}`, 'Which button?', buttons.map(b => ({ label: clip(b.label || A.positionOf(st, b.position).label, 100), value: b.position, default: cur && b.position === cur.position }))));
+  if (cur) { comps.push(menu(`setup:applications:pbcol:${id}.${cur.position}`, 'Colour', COLOUR_OPTS.map(o => ({ ...o, default: (cur.colour || 'blue') === o.value })))); comps.push(row(button(`setup:applications:pbn:${id}.${cur.position}`, 'Name and emoji'))); }
+  comps.push(bar({ preview: `setup:applications:qpv:${id}`, back: [`applications:panels:${id}`, 'Back'] }));
+  return { embeds: [embed], components: comps };
+}
+
+function viewReview(guild, arg, note) {
+  const st = A.settings(guild.id), keys = Object.keys(A.REVIEW), sel = keys.includes(arg) ? arg : keys[0], look = A.buttonLook(st, sel), def = A.REVIEW[sel];
+  const embed = screen({ section: SECTION, title: 'Review post', state: null, note, intro: 'What staff see for each application, and the buttons under it.',
+    fields: [['Format', looks.STYLES[looks.norm(st.format) || 'container']], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Button', def.label], ['What it does', def.help], ['Shown', look.on ? 'Yes' : 'No'], ['Name', look.label], ['Colour', A.COLOURS[look.style]]] });
+  return { embeds: [embed], components: [
+    menu('setup:applications:rfmt', 'How the review post looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, l]) => ({ label: l, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(st.format) || 'container') === value }))),
+    menu('setup:applications:rsel', 'Which button?', keys.map(k => ({ label: `${A.REVIEW[k].label}${A.buttonLook(st, k).on ? '' : ' (off)'}`, value: k, default: sel === k }))),
+    menu(`setup:applications:rcol:${sel}`, 'Colour', COLOUR_OPTS.map(o => ({ ...o, default: look.style === o.value }))),
+    row(button(`setup:applications:ron:${sel}`, look.on ? 'Shown' : 'Hidden', look.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:applications:rnm:${sel}`, 'Name and emoji'), button(`setup:applications:rrs:${sel}`, 'Reset this button'), toggle('setup:applications:rst', 'Stats', st.stats)),
+    bar({ preview: 'setup:applications:rpv', back: ['applications', 'Back'] }),
+  ] };
+}
+
+function viewDecisions(guild, note) {
+  const st = A.settings(guild.id), name = (id) => (id && guild.channels.cache.get(id) ? `<#${id}>` : '*not set*');
+  const embed = screen({ section: SECTION, title: 'Decisions', state: null, note, intro: 'Staff always decide by hand. This is what happens to the review post afterwards.',
+    fields: [['The post', A.DECIDED[st.decided].label], ['Accepted channel', st.decided === 'move' ? name(st.acceptedChannelId) : '*only when moving*'], ['Denied channel', st.decided === 'move' ? name(st.deniedChannelId) : '*only when moving*'], ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*']] });
+  return { embeds: [embed], components: [
+    menu('setup:applications:dstyle', 'What happens to the post?', Object.entries(A.DECIDED).map(([value, d]) => ({ label: d.label, value, description: d.desc.slice(0, 100), default: st.decided === value }))),
+    chanPick('setup:applications:dacc', 'Channel for accepted applications (Move the post)', st.acceptedChannelId),
+    chanPick('setup:applications:dden', 'Channel for denied applications (Move the post)', st.deniedChannelId),
+    menu('setup:applications:ddel', 'Delete the post after (Delete the post)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
+    bar({ back: ['applications', 'Back'] }),
+  ] };
+}
+
+function viewNotices(guild, note) {
+  const st = A.settings(guild.id), tk = tickets.settings(guild.id), cat = tk.categories.find(c => c.key === st.interview.category);
+  const embed = screen({ section: SECTION, title: 'Notices and more', state: null, note, intro: 'Messages to the applicant, the log, and interviews.',
+    fields: [['Log channel', chan(st.logChannelId)], ['Logged', list(Object.keys(A.EVENTS).filter(k => st.events[k] !== false).map(k => A.EVENTS[k]), 'Nothing')],
+      ['Applicant is told when', list([st.dm.submitted ? 'it is received' : null, st.dm.accepted ? 'it is accepted' : null, st.dm.declined ? 'it is declined' : null].filter(Boolean), 'never')],
+      ['Interview button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Interview ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden']] });
+  return { embeds: [embed], components: [
+    chanPick('setup:applications:log', 'Where should events be logged?', st.logChannelId),
+    menu('setup:applications:evs', 'Which events are logged?', Object.entries(A.EVENTS).map(([value, l]) => ({ label: l, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(A.EVENTS).length }),
+    menu('setup:applications:icat', 'Which ticket category do interviews use?', [{ label: 'A built-in Interview ticket', value: '-', description: 'Staff roles of this page, no questions', default: !cat }, ...tk.categories.slice(0, 24).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: cat?.key === c.key }))]),
+    row(toggle('setup:applications:dms', 'Received', st.dm.submitted), toggle('setup:applications:dma', 'Accepted', st.dm.accepted), toggle('setup:applications:dmd', 'Declined', st.dm.declined), toggle('setup:applications:ion', 'Interview', st.interview.on)),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId)] }),
+  ] };
+}
+
+function viewConfirm(what, yes, no, text) {
+  return { embeds: [screen({ section: SECTION, title: what, state: null, intro: text, colour: kit.RED })], components: [row(button(yes, 'Yes, do it', ButtonStyle.Danger), button(no, 'No, keep it'))] };
+}
+
+const VIEWS = { applications: (guild, user, note) => viewMain(guild, user, note) };
+
+const eph = (payload) => ({ ...payload, flags: (payload.flags || 0) | MessageFlags.Ephemeral });
+async function reviewPreview(guild, st, by) {
+  const pos = st.positions[0] || { id: 'sample', label: 'Moderator', roleId: null };
+  const questions = A.questionsOf(pos).slice(0, 3), sample = questions.length ? questions.map(q => ({ q: q.q, a: 'This is where the answer shows.' })) : [{ q: 'Why do you want this position?', a: 'This is where the answer shows.' }];
+  const app = { id: 0, user_id: by.id, position: pos.id, status: 'pending', answers: JSON.stringify(sample), took: 12 * 60_000 };
+  const member = await guild.members.fetch(by.id).catch(() => null);
+  const out = await A.reviewMessage(guild, st, app, pos, member);
+  return eph({ ...out.send, ...(out.container ? {} : { content: '**Preview.** The buttons do nothing here.' }) });
+}
+
+async function handle(interaction, { guild, by, action, arg }) {
+  const done = (what, details) => audit({ action: `Setup: applications, ${what}`, actor: by, guild, details });
+  const st = () => A.settings(guild.id);
+  const patch = (obj) => A.save(guild.id, obj);
+  const main = async (note) => respond(interaction, viewMain(guild, by, note));
+  const text = (id) => interaction.fields.getTextInputValue(id).trim();
+  const upd = () => interaction.deferUpdate();
+  const setPos = (id, obj) => patch({ positions: st().positions.map(p => (p.id === id ? { ...p, ...obj } : p)) });
+  const setPanel = (id, obj) => patch({ panels: st().panels.map(p => (p.id === id ? { ...p, ...obj } : p)) });
+  const setButton = (id, posId, obj) => setPanel(id, { buttons: (A.panelOf(st(), id)?.buttons || []).map(b => (b.position === posId ? { ...b, ...obj } : b)) });
+  const setReviewBtn = (key, obj) => patch({ buttons: { ...st().buttons, [key]: { ...(st().buttons[key] || {}), ...obj } } });
+  const pos = (id, note) => respond(interaction, viewPos(guild, id, note));
+  const panels = (id, note) => respond(interaction, viewPanels(guild, id, note));
+  const rules = (id, note) => respond(interaction, viewRules(guild, id, note));
+
+  if (!action) return main();
+
+  // main
+  if (action === 'tg') { await upd(); const now = st().on; patch({ on: !now }); done(`applications ${!now ? 'on' : 'off'}`); return main(noteGood(!now ? 'Applications are on.' : 'Applications are off. Your settings and panels are kept.')); }
+  if (action === 'staff') { await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id); patch({ staffRoleIds: ids }); done('staff roles'); return main(noteGood(ids.length ? 'Staff roles saved.' : 'No staff roles. Only people with Manage Server can review.')); }
+  if (action === 'rev') {
+    await upd(); const channel = interaction.channels.first();
+    if (!channel) { patch({ reviewChannelId: null }); return main(noteGood('Review channel cleared. Nobody can apply until you pick one.')); }
+    const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return main(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    patch({ reviewChannelId: channel.id }); done('review channel', `#${channel.name}`); return main(noteGood(`Applications go to ${channel}. Make sure only your staff can see it.`));
+  }
+  if (action === 'mkrev') {
+    return require('./channelStep').open(interaction, {
+      feature: 'applications', title: 'The review channel', intro: 'Only staff can see this channel. New applications are posted here for your team to accept or deny.',
+      items: [{ key: 'applications', name: 'applications', kind: 'text', topic: 'New applications for the team to review', locked: true }],
+      overwrites: (g) => [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'CreatePublicThreads', 'SendMessagesInThreads'] },
+        ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory', 'SendMessages'] }))],
+      cancelled: async () => viewMain(guild, by),
+      onDone: async (i, created) => { const c = guild.channels.cache.get(created[0]?.id); if (!c) return viewMain(guild, by, noteBad('The channel was made, but I can no longer see it.')); patch({ reviewChannelId: c.id }); done('review channel made', `#${c.name}`); return viewMain(guild, by, noteGood(`Made ${c}. Only staff can see it.`)); },
+    });
+  }
+  if (action === 'pos') return pos(arg || null);
+  if (action === 'panels') return panels(arg || null);
+  if (action === 'review') return respond(interaction, viewReview(guild, null));
+  if (action === 'dec') return respond(interaction, viewDecisions(guild));
+  if (action === 'notices') return respond(interaction, viewNotices(guild));
+  if (action === 'rs') { await upd(); patch({ decided: 'edit', deleteAfterMin: 60, format: 'container', stats: true, dm: { ...A.DEFAULTS.dm }, interview: { on: false, category: null }, buttons: {}, events: {} }); done('settings reset'); return main(noteGood('Back to the defaults. Your staff roles, channels, positions and panels were kept.')); }
+  if (action === 'rm') return respond(interaction, viewConfirm('Remove Applications?', 'setup:applications:rmy', 'setup:applications', 'This clears every application setting, position and panel. Panels already posted stay in their channels until you delete them. Applications that were already sent stay in your review channel. To just pause applications, use the On/Off button instead.'));
+  if (action === 'rmy') { await upd(); setGuildConfig(guild.id, { applications: null }); done('feature removed'); return main(noteGood('Applications were removed from this server\'s setup.')); }
+  if (action === 'pv') {
+    const s = st(), panel = s.panels.find(p => (p.buttons || []).length) || null;
+    if (panel) { const out = A.panelMessage(guild, s, panel, true); await interaction.reply(eph({ ...out.send, ...(out.container ? {} : { content: '**Preview.** The buttons do nothing here.' }) })); return interaction.followUp(await reviewPreview(guild, s, by)); }
+    return interaction.reply(await reviewPreview(guild, s, by));
+  }
+  if (action === 'rpv') return interaction.reply(await reviewPreview(guild, st(), by));
+
+  // positions
+  if (action === 'ppick') { await upd(); return pos(interaction.values[0]); }
+  if (action === 'padd') return respond(interaction, viewPresets(guild));
+  if (action === 'padd2') {
+    await upd(); const s = st(), p = A.PRESETS[interaction.values[0]];
+    if (s.positions.length >= A.MAX_POSITIONS) return pos(null, noteBad(`A server can have ${A.MAX_POSITIONS} positions.`));
+    const lab = p?.label || 'New position', id = A.newKey(s.positions.map(x => ({ key: x.id, id: x.id })), lab);
+    patch({ positions: [...s.positions, { id, label: lab, emoji: p?.emoji || '', desc: p?.desc || '', open: true, mode: 'form', questions: (p?.qs || []).slice(0, A.MAX_FORM_QUESTIONS).map(q => ({ q, long: !/^how old|^how many/i.test(q) })), roleId: null, oneOpen: true, withdraw: true }] });
+    done('position added', lab); return pos(id, noteGood(`Added **${lab}**. Change the questions, pick the role it gives, then put it on a panel.`));
+  }
+  if (['prole', 'pdet', 'pq', 'pmode', 'pop', 'prm', 'prmy', 'ppv', 'pdetm', 'pqm', 'rules', 'rdays', 'rcool', 'rping', 'rone', 'rwd', 'rth', 'rlim', 'rlimm', 'rdec'].includes(action)) {
+    const p = A.positionOf(st(), arg);
+    if (!p) return pos(null, noteBad('That position no longer exists.'));
+    if (action === 'prole') {
+      await upd(); const r = interaction.roles.first();
+      if (!r) { setPos(arg, { roleId: null }); return pos(arg, noteGood('No role is given on accept.')); }
+      const refused = roleOk(guild, r); if (refused) return pos(arg, noteBad(refused));
+      setPos(arg, { roleId: r.id }); done('position role', p.label); return pos(arg, noteGood(`${r} is given when someone is accepted.`));
+    }
+    if (action === 'pdet') return interaction.showModal(detailsModal(p));
+    if (action === 'pq') return interaction.showModal(questionsModal(p));
+    if (action === 'pmode') {
+      await upd(); const next = p.mode === 'dm' ? 'form' : 'dm', n = A.questionsOf({ ...p, mode: next }).length;
+      setPos(arg, { mode: next, ...(next === 'form' ? { questions: (p.questions || []).slice(0, A.MAX_FORM_QUESTIONS) } : {}) }); done('position mode', next);
+      return pos(arg, noteGood(next === 'dm' ? 'Applicants now answer by direct message, one question at a time. They must allow direct messages from the server.' : `Applicants now fill in a form in the server (${n} question${n === 1 ? '' : 's'}, five to a part).`));
+    }
+    if (action === 'pop') { await upd(); setPos(arg, { open: p.open === false }); done(`position ${p.open === false ? 'opened' : 'closed'}`, p.label); return pos(arg); }
+    if (action === 'prm') return respond(interaction, viewConfirm(`Remove ${p.label}?`, `setup:applications:prmy:${arg}`, 'setup:applications:pos', 'It is taken off every panel. Applications already sent stay in your review channel. Posted panels need Update post to lose the button.'));
+    if (action === 'prmy') { await upd(); patch({ positions: st().positions.filter(x => x.id !== arg), panels: st().panels.map(x => ({ ...x, buttons: (x.buttons || []).filter(b => b.position !== arg) })) }); done('position removed', p.label); return pos(null, noteGood(`Removed **${p.label}**.`)); }
+    if (action === 'ppv') {
+      const parts = A.partsOf(p);
+      if (p.mode === 'dm') return interaction.reply(eph({ content: `**Direct message application: ${p.label}**\n${A.questionsOf(p).map((q, i) => `${i + 1}. ${q.q}${q.optional ? ' (optional)' : ''}`).join('\n') || 'No questions yet.'}`.slice(0, 1900) }));
+      return interaction.reply(eph({ content: `**Form: ${p.label}** (${parts.length} part${parts.length === 1 ? '' : 's'})\n${parts.map((pt, i) => `${parts.length > 1 ? `*Part ${i + 1}*\n` : ''}${pt.map(q => `• ${q.q}${q.long === false ? ' (one line)' : ''}${q.optional ? ' (optional)' : ''}`).join('\n')}`).join('\n') || 'No questions yet.'}`.slice(0, 1900) }));
+    }
+    if (action === 'pdetm') {
+      const lab = text('label'); if (!lab) return pos(arg, noteBad('A position needs a name.'));
+      const emoji = text('emoji'); if (emoji && !okEmoji(emoji)) return pos(arg, noteBad('That is not an emoji I can use. Use a normal emoji or a custom one from this server.'));
+      setPos(arg, { label: lab, emoji, desc: text('desc') }); done('position details', lab); return pos(arg, noteGood('Saved.'));
+    }
+    if (action === 'pqm') { const r = parseQuestions(text('q'), p.mode); if (r.error) return pos(arg, noteBad(r.error)); setPos(arg, { questions: r.questions }); done('position questions', p.label); return pos(arg, noteGood(r.questions.length ? `${r.questions.length} question${r.questions.length === 1 ? '' : 's'} saved.` : 'No questions. Nobody can apply until you add some.')); }
+    if (action === 'rules') return rules(arg);
+    if (action === 'rdays' || action === 'rcool') { await upd(); const n = Number(interaction.values[0]); if (Number.isInteger(n) && n >= 0) setPos(arg, { [action === 'rdays' ? 'minDays' : 'cooldownHours']: n }); done(`position rule ${action}`, p.label); return rules(arg, noteGood('Saved.')); }
+    if (action === 'rping') { await upd(); setPos(arg, { pingRoleIds: [...interaction.roles.values()].filter(r => r.id !== guild.id).map(r => r.id).slice(0, 5) }); return rules(arg, noteGood('Saved.')); }
+    if (action === 'rone') { await upd(); setPos(arg, { oneOpen: p.oneOpen === false }); return rules(arg); }
+    if (action === 'rwd') { await upd(); setPos(arg, { withdraw: p.withdraw === false }); return rules(arg); }
+    if (action === 'rth') { await upd(); setPos(arg, { thread: !p.thread }); return rules(arg, noteGood(!p.thread ? 'Each application gets a discussion thread. I need Create Public Threads in the review channel.' : 'No automatic thread.')); }
+    if (action === 'rdec') { await upd(); const order = [undefined, 'edit', 'move', 'delete'], next = order[(order.indexOf(p.decided) + 1) % order.length]; setPos(arg, { decided: next || null }); return rules(arg, noteGood(next ? `This position: ${A.DECIDED[next].label.toLowerCase()}.` : 'This position follows the server setting.')); }
+    if (action === 'rlim') return interaction.showModal(new ModalBuilder().setCustomId(`setup:applications:rlimm:${arg}`).setTitle('Time limit').addComponents(input('m', 'Minutes to finish a direct message application', TextInputStyle.Short, String(p.timeLimitMin || 180), 5, '180', true)));
+    if (action === 'rlimm') { const n = Number(text('m')); if (!Number.isInteger(n) || n < 5 || n > 10080) return rules(arg, noteBad('Use a whole number of minutes between 5 and 10080 (one week).')); setPos(arg, { timeLimitMin: n }); return rules(arg, noteGood(`They have ${mins(n)}.`)); }
+  }
+
+  // panels
+  if (action === 'qpick') { await upd(); return panels(interaction.values[0]); }
+  if (action === 'qadd') {
+    await upd(); const s = st(); if (s.panels.length >= A.MAX_PANELS) return panels(null, noteBad(`A server can have ${A.MAX_PANELS} panels.`));
+    const id = A.newKey(s.panels, 'panel');
+    patch({ panels: [...s.panels, { id, channelId: null, messageId: null, format: 'container', layout: 'clean', title: 'Applications', text: 'Press a button below to apply. You will be asked a few questions.', buttons: s.positions.slice(0, A.MAX_PANEL_BUTTONS).map(p => ({ position: p.id })) }] });
+    done('panel added', id); return panels(id, noteGood('Panel added. Pick the channel, then press **Post it**.'));
+  }
+  if (['qchn', 'qpos', 'qtx', 'look', 'pbtn', 'post', 'qdel', 'qdely', 'qpv', 'qtxm'].includes(action)) {
+    const panel = A.panelOf(st(), arg);
+    if (!panel) return panels(null, noteBad('That panel no longer exists.'));
+    if (action === 'qchn') {
+      await upd(); const channel = interaction.channels.first();
+      if (!channel) { setPanel(arg, { channelId: null }); return panels(arg, noteGood('Channel cleared.')); }
+      const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return panels(arg, noteBad(`I can't use ${channel}: missing **${missing.join(', ')}**.`));
+      setPanel(arg, { channelId: channel.id, ...(panel.channelId !== channel.id ? { messageId: null } : {}) }); done('panel channel', `#${channel.name}`); return panels(arg, noteGood(`The panel goes in ${channel}. Press **Post it** when you are ready.`));
+    }
+    if (action === 'qpos') {
+      await upd(); const keep = new Map((panel.buttons || []).map(b => [b.position, b]));
+      setPanel(arg, { buttons: interaction.values.map(k => keep.get(k) || { position: k }) }); done('panel buttons', arg); return panels(arg, noteGood(panel.messageId ? 'Saved. Press **Update post** to change the posted panel.' : 'Saved.'));
+    }
+    if (action === 'qtx') return interaction.showModal(textModal(panel));
+    if (action === 'qtxm') { setPanel(arg, { title: text('title'), text: text('text'), footer: text('footer'), placeholder: text('placeholder') }); done('panel wording', arg); return panels(arg, noteGood('Saved. Press Preview to see it.')); }
+    if (action === 'look') return respond(interaction, viewLook(guild, arg));
+    if (action === 'pbtn') return respond(interaction, viewPanelButtons(guild, arg));
+    if (action === 'qpv') { const out = A.panelMessage(guild, st(), panel, true); return interaction.reply(eph({ ...out.send, ...(out.container ? {} : { content: '**Preview.** The buttons do nothing here.' }) })); }
+    if (action === 'post') { await upd(); const r = await A.postPanel(guild, arg); if (!r.ok) return panels(arg, noteBad(r.text)); done('panel posted', arg); return panels(arg, noteGood(`Posted in <#${panel.channelId}>.`)); }
+    if (action === 'qdel') return respond(interaction, viewConfirm('Delete this panel?', `setup:applications:qdely:${arg}`, `setup:applications:panels:${arg}`, 'The panel is removed from your settings and its posted message is deleted. Applications already sent are not affected.'));
+    if (action === 'qdely') {
+      await upd(); const ch = panel.channelId && guild.channels.cache.get(panel.channelId);
+      if (ch && panel.messageId) await ch.messages.delete(panel.messageId).catch(() => {});
+      patch({ panels: st().panels.filter(p => p.id !== arg) }); done('panel deleted', arg); return panels(null, noteGood('Panel deleted.'));
+    }
+  }
+  if (['lfmt', 'llay', 'lrow', 'lcol', 'lbn'].includes(action)) {
+    await upd(); if (!A.panelOf(st(), arg)) return panels(null, noteBad('That panel no longer exists.'));
+    if (action === 'lfmt') { const v = looks.norm(interaction.values[0]); if (v) setPanel(arg, { format: v }); }
+    if (action === 'llay' && pickable.includes(interaction.values[0])) setPanel(arg, { layout: interaction.values[0] });
+    if (action === 'lrow') setPanel(arg, { buttonRows: { one: 1, two: 2, stack: 'stack' }[interaction.values[0]] || 1 });
+    if (action === 'lcol') { const v = looks.COLOURS[interaction.values[0]]; if (v != null) setPanel(arg, { colour: v }); }
+    if (action === 'lbn') setPanel(arg, { banner: !A.panelOf(st(), arg).banner });
+    done('panel look', arg); return respond(interaction, viewLook(guild, arg, noteGood('Saved. Press Preview to see it. If the panel is already posted, press Update post.')));
+  }
+  if (['pbsel', 'pbcol', 'pbn', 'pbnm'].includes(action)) {
+    const [pid, pk] = String(arg || '').split('.');
+    if (action === 'pbsel') { await upd(); return respond(interaction, viewPanelButtons(guild, `${pid}.${interaction.values[0]}`)); }
+    if (action === 'pbn') { const b = (A.panelOf(st(), pid)?.buttons || []).find(x => x.position === pk); if (!b) return respond(interaction, viewPanelButtons(guild, pid, noteBad('That button is gone.'))); return interaction.showModal(new ModalBuilder().setCustomId(`setup:applications:pbnm:${pid}.${pk}`).setTitle('Button name and emoji').addComponents(input('label', 'Name (blank = the position name)', TextInputStyle.Short, b.label, 80), input('emoji', 'Emoji (blank = the position emoji)', TextInputStyle.Short, b.emoji, 50))); }
+    if (action === 'pbnm') { const emoji = text('emoji'); if (emoji && !okEmoji(emoji)) return respond(interaction, viewPanelButtons(guild, arg, noteBad('That is not an emoji I can use.'))); setButton(pid, pk, { label: text('label'), emoji }); done('panel button', arg); return respond(interaction, viewPanelButtons(guild, arg, noteGood('Saved. Press Update post on the panel page to change the posted panel.'))); }
+    await upd(); if (A.COLOURS[interaction.values[0]]) setButton(pid, pk, { colour: interaction.values[0] }); done('panel button colour', arg); return respond(interaction, viewPanelButtons(guild, arg, noteGood('Saved.')));
+  }
+
+  // review post
+  if (action === 'rfmt') { await upd(); const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') patch({ format: v }); done('review post format', v); return respond(interaction, viewReview(guild, null, noteGood('Saved. It applies to applications sent from now on.'))); }
+  if (action === 'rsel') { await upd(); return respond(interaction, viewReview(guild, interaction.values[0])); }
+  if (['rcol', 'ron', 'rnm', 'rnmm', 'rrs', 'rst'].includes(action)) {
+    const sel = A.REVIEW[arg] ? arg : 'accept', show = (note) => respond(interaction, viewReview(guild, sel, note));
+    if (action === 'rnm') { const look = A.buttonLook(st(), sel); return interaction.showModal(new ModalBuilder().setCustomId(`setup:applications:rnmm:${sel}`).setTitle('Button name and emoji').addComponents(input('label', 'Name', TextInputStyle.Short, look.label, 80, '', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, look.emoji, 50))); }
+    if (action === 'rnmm') { const emoji = text('emoji'), lab = text('label'); if (emoji && !okEmoji(emoji)) return show(noteBad('That is not an emoji I can use.')); if (!lab) return show(noteBad('A button needs a name.')); setReviewBtn(sel, { label: lab, emoji }); done('review button name', sel); return show(noteGood('Saved. Posts already sent keep their old buttons.')); }
+    await upd();
+    if (action === 'rcol' && A.COLOURS[interaction.values[0]]) setReviewBtn(sel, { style: interaction.values[0] });
+    if (action === 'ron') setReviewBtn(sel, { on: !A.buttonLook(st(), sel).on });
+    if (action === 'rrs') { const next = { ...st().buttons }; delete next[sel]; patch({ buttons: next }); }
+    if (action === 'rst') patch({ stats: !st().stats });
+    done(`review ${action}`, sel); return show(noteGood('Saved.'));
+  }
+
+  // decisions
+  if (['dstyle', 'dacc', 'dden', 'ddel'].includes(action)) {
+    await upd(); let note = 'Saved.';
+    if (action === 'dstyle' && A.DECIDED[interaction.values[0]]) patch({ decided: interaction.values[0] });
+    if (action === 'ddel') { const n = Number(interaction.values[0]); if (n >= 1 && n <= 10080) patch({ deleteAfterMin: n }); }
+    if (action === 'dacc' || action === 'dden') {
+      const channel = interaction.channels.first(), key = action === 'dacc' ? 'acceptedChannelId' : 'deniedChannelId';
+      const missing = channel ? missingIn(channel, guild, POST_PERMS) : [];
+      if (missing.length) note = noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`); else patch({ [key]: channel?.id || null });
+    }
+    done(`decisions ${action}`); return respond(interaction, viewDecisions(guild, note.startsWith('⚠') ? note : noteGood(note)));
+  }
+
+  // notices
+  if (action === 'log') {
+    await upd(); const channel = interaction.channels.first();
+    if (!channel) { patch({ logChannelId: null }); return respond(interaction, viewNotices(guild, noteGood('The log is off.'))); }
+    const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return respond(interaction, viewNotices(guild, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+    patch({ logChannelId: channel.id }); done('log channel', `#${channel.name}`); return respond(interaction, viewNotices(guild, noteGood(`Events are logged in ${channel}.`)));
+  }
+  if (action === 'evs') { await upd(); const on = new Set(interaction.values), events = {}; for (const k of Object.keys(A.EVENTS)) events[k] = on.has(k); patch({ events }); done('log events'); return respond(interaction, viewNotices(guild, noteGood('Saved.'))); }
+  if (action === 'icat') { await upd(); const v = interaction.values[0]; patch({ interview: { ...st().interview, category: v === '-' ? null : v } }); done('interview category', v); return respond(interaction, viewNotices(guild, noteGood('Saved.'))); }
+  if (['dms', 'dma', 'dmd', 'ion'].includes(action)) {
+    await upd();
+    if (action === 'ion') { const on = !st().interview.on; patch({ interview: { ...st().interview, on }, buttons: { ...st().buttons, interview: { ...(st().buttons.interview || {}), on } } }); }
+    else { const key = { dms: 'submitted', dma: 'accepted', dmd: 'declined' }[action]; patch({ dm: { ...st().dm, [key]: !st().dm[key] } }); }
+    done(`notices ${action}`); return respond(interaction, viewNotices(guild, noteGood('Saved.')));
+  }
+  if (action === 'mklog') {
+    return require('./channelStep').open(interaction, {
+      feature: 'applications-log', title: 'The applications log channel', intro: 'Only staff can see this channel. Application events are posted here.',
+      items: [{ key: 'applications-log', name: 'application-log', kind: 'text', topic: 'Application events', locked: true }],
+      overwrites: (g) => [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks'] }, ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory'], deny: ['SendMessages'] }))],
+      cancelled: async () => viewNotices(guild),
+      onDone: async (i, created) => { const c = guild.channels.cache.get(created[0]?.id); if (!c) return viewNotices(guild, noteBad('The channel was made, but I can no longer see it.')); patch({ logChannelId: c.id }); done('log channel made', `#${c.name}`); return viewNotices(guild, noteGood(`Made ${c}. Only staff can see it.`)); },
+    });
+  }
+  log('WARN', 'Unknown applications setup action', { action });
+  return false;
+}
+
+module.exports = { PAGES, owns, handle, VIEWS, parseQuestions };

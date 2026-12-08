@@ -1,0 +1,572 @@
+/**
+ * Applications: positions members apply for, review posts for staff, and the decision.
+ *
+ * Settings live in the server's config under `applications` (see DEFAULTS); the applications themselves are rows in the
+ * `applications` table. Staff always decide by hand: nothing is accepted or denied automatically.
+ *
+ * A position asks its questions in one of two ways: a form in the server (five questions to a part, parts chained with a
+ * Continue button), or by direct message (any number of questions, one at a time, with a Cancel button and a time limit).
+ *
+ * customIds (all start with ap:)
+ *   ap:start:<panel>:<position> · ap:menu:<panel> · ap:fm:<position>:<part> · ap:fc:<position>:<part>
+ *   ap:dmgo:<user> · ap:dmno:<user>                    start or cancel a direct message application
+ *   ap:a / ap:d / ap:ar / ap:dr / ap:arm / ap:drm      accept, deny, with a reason (+ the reason forms), each :<id>
+ *   ap:h:<id> history · ap:i:<id> interview · ap:t:<id> discussion thread · ap:full:<id> every answer · ap:wd:<id> withdraw
+ */
+
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  EmbedBuilder, AttachmentBuilder, MessageFlags, PermissionFlagsBits: P,
+} = require('discord.js');
+const { getGuildConfig, setGuildConfig } = require('./guildConfig');
+const database = require('./database');
+const looks = require('./ui/looks');
+const { log } = require('./logger');
+const { sentFrom } = require('./serverButton');
+const { stamp } = require('./timezone');
+
+const eph = [MessageFlags.Ephemeral];
+const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
+const COLOURS = { blue: 'Blue', grey: 'Grey', green: 'Green', red: 'Red' };
+const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_DM_QUESTIONS = 50;
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+/** The buttons on a review post. Each can be switched off, renamed or recoloured. */
+const REVIEW = {
+  accept:       { label: 'Accept',             style: 'green', on: true,  help: 'Accept the application' },
+  deny:         { label: 'Deny',               style: 'red',   on: true,  help: 'Deny the application' },
+  acceptReason: { label: 'Accept with reason', style: 'green', on: true,  help: 'Accept and say why. The reason goes to the applicant' },
+  denyReason:   { label: 'Deny with reason',   style: 'red',   on: true,  help: 'Deny and say why. The reason goes to the applicant' },
+  history:      { label: 'History',            style: 'grey',  on: true,  help: 'Every earlier application from this person in this server' },
+  full:         { label: 'All answers',        style: 'grey',  on: true,  help: 'Every answer in full, when the post had to shorten them' },
+  interview:    { label: 'Interview',          style: 'blue',  on: false, help: 'Open a private ticket with the applicant' },
+  discuss:      { label: 'Discuss',            style: 'grey',  on: false, help: 'Start a thread under the post for staff to talk it over' },
+};
+const EVENTS = { submitted: 'An application comes in', accepted: 'An application is accepted', denied: 'An application is denied', withdrawn: 'An application is withdrawn', interview: 'An interview is opened' };
+const DECIDED = {
+  edit:   { label: 'Edit the post', desc: 'The same post turns green or red and says who decided and when' },
+  move:   { label: 'Move the post', desc: 'The post moves to your Accepted or Denied channel' },
+  delete: { label: 'Delete the post', desc: 'The post is deleted after the delay you choose' },
+};
+const PRESETS = {
+  moderator: { label: 'Moderator', emoji: '🛡️', desc: 'Help keep the server safe', qs: ['How old are you?', 'Why do you want to be a moderator?', 'Have you moderated before? Where?', 'How would you handle two members arguing in chat?', 'How many hours a week can you be online?'] },
+  helper:    { label: 'Helper', emoji: '🤝', desc: 'Help members find their way', qs: ['Why do you want to help?', 'How active are you in the server?', 'What would you do if a new member asked a question you do not know?'] },
+  host:      { label: 'Event host', emoji: '🎉', desc: 'Run events for the community', qs: ['What kind of events would you run?', 'Have you hosted events before?', 'How often could you host?'] },
+};
+
+const DEFAULTS = {
+  on: false, staffRoleIds: [], reviewChannelId: null, acceptedChannelId: null, deniedChannelId: null, logChannelId: null,
+  decided: 'edit', deleteAfterMin: 60, format: 'container', stats: true,
+  dm: { submitted: true, accepted: true, declined: true }, interview: { on: false, category: null },
+  buttons: {}, events: {}, positions: [], panels: [],
+};
+
+function settings(guildId) {
+  const a = getGuildConfig(guildId).applications || {};
+  const out = { ...DEFAULTS, ...a, dm: { ...DEFAULTS.dm, ...(a.dm || {}) }, interview: { ...DEFAULTS.interview, ...(a.interview || {}) } };
+  out.staffRoleIds = Array.isArray(a.staffRoleIds) ? a.staffRoleIds.slice(0, 10) : [];
+  out.positions = Array.isArray(a.positions) ? a.positions : [];
+  out.panels = Array.isArray(a.panels) ? a.panels : [];
+  out.buttons = a.buttons || {}; out.events = a.events || {};
+  if (!DECIDED[out.decided]) out.decided = 'edit';
+  out.deleteAfterMin = Math.min(10080, Math.max(1, Number(out.deleteAfterMin) || 60));
+  return out;
+}
+const save = (guildId, patch) => setGuildConfig(guildId, { applications: { ...(getGuildConfig(guildId).applications || {}), ...patch } });
+const eventOn = (st, key) => st.events[key] !== false;
+const positionOf = (st, id) => st.positions.find(p => p.id === id) || null;
+const panelOf = (st, id) => st.panels.find(p => p.id === id) || null;
+const newKey = (list, base) => { const k = String(base).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'position'; let n = 1, key = k; while (list.some(x => x.id === key)) key = `${k}-${++n}`; return key; };
+
+function buttonLook(st, key) {
+  const def = REVIEW[key], own = st.buttons[key] || {};
+  return { on: own.on == null ? def.on : own.on !== false, label: clip(own.label || def.label, 80), style: STYLE[own.style] ? own.style : def.style, emoji: own.emoji || null };
+}
+function makeButton(id, look) {
+  const b = new ButtonBuilder().setCustomId(id).setLabel(look.label).setStyle(STYLE[look.style]);
+  if (look.emoji) { try { b.setEmoji(look.emoji); } catch { /* an emoji Discord does not accept is left out */ } }
+  return b;
+}
+
+const isStaff = (member, st) => !!member && (member.permissions?.has(P.Administrator) || member.permissions?.has(P.ManageGuild) || st.staffRoleIds.some(id => member.roles?.cache?.has(id)));
+const safeJson = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const questionsOf = (pos) => (Array.isArray(pos.questions) ? pos.questions : []).filter(q => q?.q).slice(0, pos.mode === 'dm' ? MAX_DM_QUESTIONS : MAX_FORM_QUESTIONS);
+const partsOf = (pos) => { const qs = questionsOf(pos), out = []; for (let i = 0; i < qs.length; i += 5) out.push(qs.slice(i, i + 5)); return out; };
+
+const LAYOUTS = {
+  clean:    { label: 'Clean',     desc: 'A title, one line and the buttons' },
+  classic:  { label: 'Classic',   desc: 'A title, text, a list of the positions and the buttons' },
+  compact:  { label: 'Compact',   desc: 'One line and the buttons' },
+  dropdown: { label: 'Drop-down', desc: 'The same text with a menu instead of buttons' },
+};
+
+function panelRows(st, panel, preview = false) {
+  const items = (panel.buttons || []).map(b => ({ b, p: positionOf(st, b.position) })).filter(x => x.p);
+  if (panel.layout === 'dropdown') {
+    const m = new StringSelectMenuBuilder().setCustomId(`ap:menu:${panel.id}`).setPlaceholder(clip(panel.placeholder || 'Choose a position', 150)).setDisabled(preview)
+      .addOptions(items.slice(0, 25).map(({ b, p }) => ({ label: clip(b.label || p.label, 100), value: p.id, description: clip(p.desc || '', 100) || undefined, ...(b.emoji || p.emoji ? { emoji: b.emoji || p.emoji } : {}) })));
+    return items.length ? [row(m)] : [];
+  }
+  const per = panel.buttonRows === 2 ? Math.ceil(items.length / 2) : panel.buttonRows === 'stack' ? 1 : MAX_PANEL_BUTTONS;
+  const buttons = items.slice(0, MAX_PANEL_BUTTONS).map(({ b, p }) => makeButton(`ap:start:${panel.id}:${p.id}`, { label: b.label || p.label, style: b.colour || 'blue', emoji: b.emoji || p.emoji || null }).setDisabled(preview));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += Math.max(1, per)) rows.push(row(...buttons.slice(i, i + Math.max(1, per))));
+  return rows.slice(0, 5);
+}
+
+function panelMessage(guild, st, panel, preview = false) {
+  const items = (panel.buttons || []).map(b => ({ b, p: positionOf(st, b.position) })).filter(x => x.p);
+  const text = panel.text ?? 'Press a button below to apply. You will be asked a few questions.';
+  const blocks = [];
+  if (panel.layout === 'compact') blocks.push({ type: 'text', value: String(text).split('\n')[0] });
+  else {
+    blocks.push({ type: 'text', value: text });
+    if (panel.layout === 'classic' && items.length) blocks.push({ type: 'text', value: items.map(({ b, p }) => `${b.emoji || p.emoji ? `${b.emoji || p.emoji} ` : ''}**${b.label || p.label}**${p.desc ? `: ${p.desc}` : ''}${p.open === false ? ' (closed)' : ''}`).join('\n') });
+  }
+  const spec = { title: panel.layout === 'compact' ? null : (panel.title ?? 'Applications'), blocks, rows: panelRows(st, panel, preview), footer: panel.footer || undefined, label: guild.name };
+  return looks.render(spec, { style: panel.format || 'container', banner: panel.banner === true, colour: Number.isInteger(panel.colour) ? panel.colour : 0x5865F2 }, guild);
+}
+
+async function postPanel(guild, panelId) {
+  const st = settings(guild.id), panel = panelOf(st, panelId);
+  if (!panel) return { ok: false, text: 'That panel no longer exists.' };
+  if (!(panel.buttons || []).some(b => positionOf(st, b.position))) return { ok: false, text: 'Add at least one position to the panel first.' };
+  const channel = guild.channels.cache.get(panel.channelId);
+  if (!channel?.isTextBased()) return { ok: false, text: 'Pick the channel the panel goes in first.' };
+  const me = channel.permissionsFor(guild.members.me), lacking = ['ViewChannel', 'SendMessages', 'EmbedLinks'].filter(f => !me?.has(P[f]));
+  if (lacking.length) return { ok: false, text: `I am missing ${lacking.join(', ')} in ${channel}.` };
+  const out = panelMessage(guild, st, panel);
+  let message = null;
+  if (panel.messageId) {
+    const old = await channel.messages.fetch(panel.messageId).catch(() => null);
+    if (old && old.author?.id === guild.client.user.id) {
+      if (looks.isContainer(old) === out.container) message = await old.edit(out.edit).catch(() => null);
+      else await old.delete().catch(() => {});
+    }
+  }
+  if (!message) message = await channel.send(out.send).catch(err => { log('WARN', 'Application panel not posted', { guild: guild.name, err }); return null; });
+  if (!message) return { ok: false, text: 'Discord refused the message. Check my permissions in that channel.' };
+  save(guild.id, { panels: st.panels.map(p => (p.id === panel.id ? { ...p, messageId: message.id } : p)) });
+  return { ok: true, message };
+}
+
+const drafts = new Map();     // `${guild}:${user}:${position}` -> { answers, started, panel, expires }
+const sessions = new Map();   // user id -> a direct message application in progress
+const DRAFT_TTL = 30 * 60_000;
+const draftKey = (i, pos) => `${i.guild.id}:${i.user.id}:${pos}`;
+const sweepDrafts = () => { const now = Date.now(); for (const [k, v] of drafts) if (v.expires < now) drafts.delete(k); };
+
+async function pendingFor(guildId, userId, position = null) {
+  const rows = await database.selectAll(`SELECT * FROM applications WHERE guild_id = ? AND user_id = ? AND status = 'pending'${position ? ' AND position = ?' : ''}`, position ? [guildId, userId, position] : [guildId, userId]);
+  return rows;
+}
+
+/** May this member apply for this position right now? */
+async function canApply(guild, member, st, pos) {
+  if (!require('./features').on('applications', guild.id)) return { ok: false, text: 'Applications are switched off here right now.' };
+  if (!st.on) return { ok: false, text: 'Applications are switched off in this server right now.' };
+  if (pos.open === false) return { ok: false, text: `**${pos.label}** is not taking applications right now.` };
+  const review = guild.channels.cache.get(st.reviewChannelId);
+  if (!review?.isTextBased()) return { ok: false, text: 'Applications are not fully set up yet. Tell a server admin.' };
+  if (pos.minDays && member.joinedTimestamp && Date.now() - member.joinedTimestamp < pos.minDays * 86_400_000) {
+    const left = Math.ceil((pos.minDays * 86_400_000 - (Date.now() - member.joinedTimestamp)) / 86_400_000);
+    return { ok: false, text: `You need to be in the server for ${pos.minDays} day${pos.minDays === 1 ? '' : 's'} first. Try again in ${left} day${left === 1 ? '' : 's'}.` };
+  }
+  if (pos.roleId && member.roles.cache.has(pos.roleId)) return { ok: false, text: `You already have the role for **${pos.label}**.` };
+  if (pos.oneOpen !== false && (await pendingFor(guild.id, member.id, pos.id)).length) return { ok: false, text: `You already have a **${pos.label}** application waiting for a decision.` };
+  if (pos.cooldownHours) {
+    const last = await database.selectOne("SELECT MAX(submitted_at) AS t FROM applications WHERE guild_id = ? AND user_id = ? AND position = ? AND status != 'withdrawn'", [guild.id, member.id, pos.id]);
+    const wait = Number(last?.t || 0) + pos.cooldownHours * 3_600_000 - Date.now();
+    if (wait > 0) return { ok: false, text: `You can apply for **${pos.label}** again <t:${Math.ceil((Date.now() + wait) / 1000)}:R>.` };
+  }
+  if (sessions.has(member.id)) return { ok: false, text: 'You are already answering an application by direct message. Finish it or press Cancel there first.' };
+  return { ok: true };
+}
+
+async function start(interaction, panelId, posId) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId);
+  if (!pos) return interaction.reply({ content: 'That position was removed. Ask a server admin to repost the panel.', flags: eph });
+  const can = await canApply(interaction.guild, interaction.member, st, pos);
+  if (!can.ok) return interaction.reply({ content: `⚠️ ${can.text}`, flags: eph });
+  if (!questionsOf(pos).length) return interaction.reply({ content: '⚠️ This position has no questions yet. Tell a server admin.', flags: eph });
+  if (pos.mode === 'dm') return startDm(interaction, st, pos);
+  sweepDrafts();
+  drafts.set(draftKey(interaction, pos.id), { answers: [], started: Date.now(), panel: panelId, expires: Date.now() + DRAFT_TTL });
+  return interaction.showModal(formModal(pos, 0));
+}
+
+function formModal(pos, part) {
+  const parts = partsOf(pos), qs = parts[part] || [];
+  const m = new ModalBuilder().setCustomId(`ap:fm:${pos.id}:${part}`).setTitle(clip(parts.length > 1 ? `${pos.label} (${part + 1} of ${parts.length})` : pos.label, 45));
+  m.addComponents(...qs.map((q, i) => row(new TextInputBuilder().setCustomId(`q${i}`).setLabel(clip(q.q, 45)).setPlaceholder(q.q.length > 45 ? clip(q.q, 100) : '').setStyle(q.long === false ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(q.optional !== true).setMaxLength(q.long === false ? 300 : 1000))));
+  return m;
+}
+
+async function formPart(interaction, posId, part) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId), parts = pos ? partsOf(pos) : [];
+  const d = drafts.get(draftKey(interaction, posId));
+  if (!pos || !parts[part] || !d || d.expires < Date.now()) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
+  const base = parts.slice(0, part).reduce((n, p) => n + p.length, 0);
+  d.answers = [...d.answers.slice(0, base), ...parts[part].map((q, i) => ({ q: q.q, a: interaction.fields.getTextInputValue(`q${i}`).trim() }))];
+  d.expires = Date.now() + DRAFT_TTL;
+  if (part + 1 < parts.length) {
+    return interaction.reply({ content: `Part ${part + 1} of ${parts.length} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`ap:fc:${posId}:${part + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
+  }
+  await interaction.deferReply({ flags: eph });
+  drafts.delete(draftKey(interaction, posId));
+  const can = await canApply(interaction.guild, interaction.member, st, pos);
+  if (!can.ok) return interaction.editReply({ content: `⚠️ ${can.text}` });
+  const r = await submit(interaction.guild, interaction.member, pos, d.answers, d.started, 'form');
+  return interaction.editReply({ content: r.ok ? `Your **${pos.label}** application was sent. You will hear back by direct message.` : `⚠️ ${r.text}` });
+}
+
+async function formContinue(interaction, posId, part) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId), parts = pos ? partsOf(pos) : [];
+  const d = drafts.get(draftKey(interaction, posId));
+  if (!pos || !parts[part] || !d || d.expires < Date.now()) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(pos, part));
+}
+
+async function startDm(interaction, st, pos) {
+  const limit = pos.timeLimitMin || 180, n = questionsOf(pos).length;
+  const intro = new EmbedBuilder().setColor(0x5865F2).setTitle(`${pos.label} application`)
+    .setDescription(clip(`You are applying in **${interaction.guild.name}**. I will ask ${n} question${n === 1 ? '' : 's'}, one at a time. Answer each one with a message. You have ${limit >= 60 ? `${limit / 60} hour${limit === 60 ? '' : 's'}` : `${limit} minutes`} to finish. Say **skip** for a question that is marked optional.`, 3000));
+  const sent = await interaction.user.send({ embeds: [intro], components: [row(new ButtonBuilder().setCustomId(`ap:dmgo:${interaction.user.id}:${interaction.guild.id}:${pos.id}`).setLabel('Start').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`ap:dmno:${interaction.user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary))] }).catch(() => null);
+  if (!sent) return interaction.reply({ content: '⚠️ I could not send you a direct message. Turn on direct messages from this server (Server menu > Privacy settings), then try again.', flags: eph });
+  return interaction.reply({ content: 'Check your direct messages. I sent you the questions there.', flags: eph });
+}
+
+async function dmGo(interaction, userId, guildId, posId) {
+  if (interaction.user.id !== userId) return interaction.reply({ content: 'This is not your application.', flags: eph });
+  const guild = interaction.client.guilds.cache.get(guildId), st = guild ? settings(guild.id) : null, pos = st ? positionOf(st, posId) : null;
+  if (!pos) return interaction.update({ content: 'That position is gone.', embeds: [], components: [] });
+  if (sessions.has(userId)) return interaction.reply({ content: 'You are already answering an application.', flags: eph });
+  const member = await guild.members.fetch(userId).catch(() => null);
+  if (!member) return interaction.update({ content: 'You are no longer in that server.', embeds: [], components: [] });
+  const can = await canApply(guild, member, st, pos);
+  if (!can.ok && !/already answering/.test(can.text)) return interaction.update({ content: `⚠️ ${can.text}`, embeds: [], components: [] });
+  await interaction.update({ components: [] });
+  runSession(interaction.user, guild, pos).catch(err => log('ERROR', 'Application session failed', { err }));
+  return true;
+}
+
+async function dmNo(interaction, userId) {
+  if (interaction.user.id !== userId) return interaction.reply({ content: 'This is not your application.', flags: eph });
+  const s = sessions.get(userId);
+  if (s) { s.cancelled = true; s.collector?.stop('cancel'); }
+  return interaction.update({ content: 'Application cancelled. Nothing was sent.', embeds: [], components: [] });
+}
+
+async function runSession(user, guild, pos) {
+  const qs = questionsOf(pos), session = { cancelled: false, collector: null, guildId: guild.id };
+  const limit = (pos.timeLimitMin || 180) * 60_000, started = Date.now(), deadline = started + limit;
+  sessions.set(user.id, session);
+  const answers = [];
+  try {
+    const dm = await user.createDM();
+    for (let i = 0; i < qs.length; i++) {
+      if (session.cancelled) return;
+      await dm.send({ content: clip(`**Question ${i + 1} of ${qs.length}**${qs[i].optional ? ' (optional, say **skip** to pass)' : ''}\n${qs[i].q}`, 1900), components: [row(new ButtonBuilder().setCustomId(`ap:dmno:${user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary))] });
+      const reply = await new Promise((resolve) => {
+        const left = deadline - Date.now();
+        if (left <= 0) return resolve(null);
+        session.collector = dm.createMessageCollector({ filter: m => m.author.id === user.id, max: 1, time: left });
+        session.collector.on('end', (c, why) => resolve(why === 'limit' ? c.first() : null));
+      });
+      if (session.cancelled) return;
+      if (!reply) { await dm.send('Time ran out, so the application was cancelled. Press the button in the server to start again.').catch(() => {}); return; }
+      const files = [...reply.attachments.values()].map(a => a.url).join('\n');
+      let a = [reply.content, files].filter(Boolean).join('\n').trim();
+      if (!a) { a = qs[i].optional ? '' : '(no text)'; }
+      if (qs[i].optional && a.toLowerCase() === 'skip') a = '';
+      answers.push({ q: qs[i].q, a: clip(a, 1500) });
+    }
+    const st = settings(guild.id), fresh = positionOf(st, pos.id) || pos, member = await guild.members.fetch(user.id).catch(() => null);
+    if (!member) { await dm.send('You are no longer in that server, so the application was not sent.').catch(() => {}); return; }
+    const can = await canApply(guild, member, st, fresh);
+    if (!can.ok && !/already answering/.test(can.text)) { await dm.send(`⚠️ ${can.text}`).catch(() => {}); return; }
+    const r = await submit(guild, member, fresh, answers, started, 'dm', { skipDm: true });
+    await dm.send(r.ok ? { content: `Thanks. Your **${pos.label}** application was sent to the team of **${guild.name}**. You will hear back here.`, components: [...sentFrom(guild), ...(r.withdraw ? [r.withdraw] : [])].slice(0, 5) } : { content: `⚠️ ${r.text}` }).catch(() => {});
+  } finally { sessions.delete(user.id); }
+}
+
+const locks = new Map();
+function submit(...args) {
+  const guild = args[0], prev = locks.get(guild.id) || Promise.resolve();
+  const run = prev.then(() => doSubmit(...args)).catch(err => { log('ERROR', 'Application not saved', { err }); return { ok: false, text: 'Something went wrong sending your application. Try again in a moment.' }; });
+  locks.set(guild.id, run.finally(() => { if (locks.get(guild.id) === run) locks.delete(guild.id); }));
+  return run;
+}
+
+async function doSubmit(guild, member, pos, answers, started, mode, { skipDm = false } = {}) {
+  const st = settings(guild.id);
+  if (pos.oneOpen !== false && (await pendingFor(guild.id, member.id, pos.id)).length) return { ok: false, text: `You already have a **${pos.label}** application waiting.` };
+  const now = Date.now();
+  const took = started ? now - started : null;
+  const saved = await database.run('INSERT INTO applications (guild_id, position, user_id, status, answers, submitted_at, mode, took) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [guild.id, pos.id, member.id, 'pending', JSON.stringify(answers), now, mode, took]);
+  if (!saved) return { ok: false, text: 'I could not save your application. Try again in a moment.' };
+  const app = await database.selectOne('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? AND submitted_at = ? ORDER BY id DESC LIMIT 1', [guild.id, member.id, now]);
+  const review = guild.channels.cache.get(st.reviewChannelId);
+  const out = await reviewMessage(guild, st, app, pos, member);
+  const pings = (pos.pingRoleIds || []).filter(id => guild.roles.cache.has(id));
+  const payload = { ...out.send, ...(!out.container && pings.length ? { content: pings.map(id => `<@&${id}>`).join(' ') } : {}), allowedMentions: { roles: pings, users: [] } };
+  const message = await review.send(payload).catch(err => { log('WARN', 'Application review post failed', { guild: guild.name, err }); return null; });
+  if (!message) { await database.run('DELETE FROM applications WHERE id = ?', [app.id]); return { ok: false, text: 'The team could not be reached. Tell a server admin that I cannot post in the review channel.' }; }
+  let thread = null;
+  if (pos.thread) thread = await message.startThread({ name: clip(`${pos.label}: ${member.displayName}`, 100), autoArchiveDuration: 1440 }).catch(() => null);
+  await database.run('UPDATE applications SET review_channel_id = ?, review_message_id = ?, thread_id = ? WHERE id = ?', [review.id, message.id, thread?.id || null, app.id]);
+  if (thread && pings.length) await thread.send({ content: pings.map(id => `<@&${id}>`).join(' '), allowedMentions: { roles: pings } }).catch(() => {});
+  await logEvent(guild, st, 'submitted', { text: `${member} applied for **${pos.label}** (application ${app.id}).`, colour: 0x5865F2 });
+  let withdraw = null;
+  if (pos.withdraw !== false) withdraw = row(new ButtonBuilder().setCustomId(`ap:wd:${app.id}`).setLabel('Withdraw').setStyle(ButtonStyle.Secondary));
+  if (!skipDm && st.dm.submitted) member.send({ content: `Your **${pos.label}** application in **${guild.name}** was received. You will hear back here.`, components: [...sentFrom(guild), ...(withdraw ? [withdraw] : [])] }).catch(() => {});
+  return { ok: true, app, withdraw: skipDm ? withdraw : null };
+}
+
+/** Answers shortened to fit the post, longest cut first. */
+function answersText(answers, budget = 2600) {
+  const per = Math.max(120, Math.floor(budget / Math.max(1, answers.length)) - 60);
+  return answers.map(a => `**${clip(a.q, 200)}**\n${a.a ? clip(a.a, per) : '*skipped*'}`).join('\n\n');
+}
+
+function reviewBar(st, app) {
+  const keys = Object.keys(REVIEW).filter(k => buttonLook(st, k).on);
+  const code = { accept: 'a', deny: 'd', acceptReason: 'ar', denyReason: 'dr', history: 'h', full: 'full', interview: 'i', discuss: 't' };
+  const decided = app.status !== 'pending';
+  const use = keys.filter(k => !decided || ['history', 'full', 'discuss'].includes(k));
+  const buttons = use.map(k => makeButton(`ap:${code[k]}:${app.id}`, buttonLook(st, k)));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 4) rows.push(row(...buttons.slice(i, i + 4)));
+  return rows.slice(0, 5);
+}
+
+async function pastCount(guildId, userId, excludeId) {
+  return Number((await database.selectOne('SELECT COUNT(*) AS n FROM applications WHERE guild_id = ? AND user_id = ? AND id != ?', [guildId, userId, excludeId]))?.n || 0);
+}
+
+async function reviewMessage(guild, st, app, pos, member) {
+  const took = Number(app.took) || null, answers = safeJson(app.answers), decided = app.status !== 'pending';
+  const who = member?.user?.tag || `<@${app.user_id}>`;
+  const lines = [`<@${app.user_id}> (${who})`];
+  if (st.stats) {
+    const past = await pastCount(guild.id, app.user_id, app.id);
+    lines.push([
+      member?.joinedTimestamp ? `Joined ${stamp(guild.id, member.joinedTimestamp).split(',')[0]}` : null,
+      member?.user?.createdTimestamp ? `Account made ${stamp(guild.id, member.user.createdTimestamp).split(',')[0]}` : null,
+      `${past} earlier application${past === 1 ? '' : 's'}`,
+      took ? `Took ${took >= 3_600_000 ? `${Math.round(took / 360_000) / 10} hours` : `${Math.max(1, Math.round(took / 60_000))} minutes`}` : null,
+      `Application ${app.id}`,
+    ].filter(Boolean).join(' · '));
+  }
+  const blocks = [{ type: 'text', value: lines.join('\n') }, { type: 'section', name: 'Answers', value: answersText(answers) || '*none*' }];
+  if (decided) {
+    const word = { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn' }[app.status] || app.status;
+    blocks.push({ type: 'text', value: `**${word}** ${app.status === 'withdrawn' ? 'by the applicant' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**Reason:** ${clip(app.reason, 600)}` : ''}` });
+  }
+  const colour = { accepted: 0x57F287, denied: 0xED4245, withdrawn: 0x95A5A6 }[app.status] ?? 0x5865F2;
+  return looks.render({ title: `${pos?.label || app.position} application`, hint: decided ? null : `Application ${app.id}`, blocks, rows: reviewBar(st, app), label: guild.name }, { style: st.format || 'container', banner: false, colour }, guild);
+}
+
+const appOf = (id) => database.selectOne('SELECT * FROM applications WHERE id = ?', [Number(id)]);
+async function loadFor(interaction, id) {
+  const app = await appOf(id);
+  if (!app || app.guild_id !== interaction.guild.id) { await interaction.reply({ content: 'That application no longer exists.', flags: eph }); return null; }
+  const st = settings(interaction.guild.id);
+  if (!isStaff(interaction.member, st)) { await interaction.reply({ content: 'Only the application staff can do that.', flags: eph }); return null; }
+  return { app, st, pos: positionOf(st, app.position) || { id: app.position, label: app.position } };
+}
+
+function reasonModal(kind, id) {
+  return new ModalBuilder().setCustomId(`ap:${kind}m:${id}`).setTitle(kind === 'ar' ? 'Accept with a reason' : 'Deny with a reason')
+    .addComponents(row(new TextInputBuilder().setCustomId('reason').setLabel('Reason (the applicant sees this)').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(800)));
+}
+
+/** Accept or deny. `reply` is how to answer the staff member; the status change is atomic, so two people pressing at once decide once. */
+async function decide(interaction, id, status, reason = null) {
+  const g = await loadFor(interaction, id); if (!g) return true;
+  const { app, st, pos } = g, guild = interaction.guild;
+  if (app.status !== 'pending') return interaction.reply({ content: `This application was already ${app.status}.`, flags: eph });
+  const member = await guild.members.fetch(app.user_id).catch(() => null);
+  if (status === 'accepted' && pos.roleId) {
+    const role = guild.roles.cache.get(pos.roleId);
+    const refused = role ? require('./roleGuard').refusal(guild, role) : 'The role for this position was deleted. Pick another in /setup > Applications.';
+    if (refused) return interaction.reply({ content: `⚠️ ${refused}`, flags: eph });
+  }
+  const changed = await database.run("UPDATE applications SET status = ?, decided_by = ?, decided_at = ?, reason = ? WHERE id = ? AND status = 'pending'", [status, interaction.user.id, Date.now(), reason ? clip(reason, 800) : null, app.id]);
+  if (!changed) return interaction.reply({ content: 'Someone else just decided this application.', flags: eph });
+  const done = await appOf(app.id);
+  let note = '';
+  if (status === 'accepted' && pos.roleId && member) {
+    const ok = await member.roles.add(pos.roleId, `Application ${app.id} accepted by ${interaction.user.tag}`).then(() => true).catch(() => false);
+    if (!ok) note = '\n⚠️ I could not give the role. Check that my role is above it and that I have Manage Roles.';
+  } else if (status === 'accepted' && pos.roleId && !member) note = '\nThe applicant has left the server, so no role was given.';
+  await interaction.deferUpdate().catch(() => {});
+  await placeDecided(guild, st, done, pos, member);
+  const wants = status === 'accepted' ? st.dm.accepted : st.dm.declined;
+  if (wants) {
+    const user = member?.user || await interaction.client.users.fetch(app.user_id).catch(() => null);
+    const e = new EmbedBuilder().setColor(status === 'accepted' ? 0x57F287 : 0xED4245).setTitle(`Your ${pos.label} application was ${status === 'accepted' ? 'accepted' : 'declined'}`)
+      .setDescription(clip(`${status === 'accepted' ? `Congratulations. The team of **${guild.name}** accepted your application.${pos.roleId && member ? ' Your new role has been added.' : ''}` : `The team of **${guild.name}** decided not to go ahead this time.`}${reason ? `\n\n**Reason:** ${clip(reason, 800)}` : ''}`, 3000));
+    await user?.send({ embeds: [e], components: sentFrom(guild) }).catch(() => {});
+  }
+  await logEvent(guild, st, status === 'accepted' ? 'accepted' : 'denied', { text: `${interaction.member} ${status} application ${app.id} from <@${app.user_id}> for **${pos.label}**.${reason ? `\n**Reason:** ${clip(reason, 600)}` : ''}${note}`, colour: status === 'accepted' ? 0x57F287 : 0xED4245 });
+  if (note) await interaction.followUp({ content: note.trim(), flags: eph }).catch(() => {});
+  return true;
+}
+
+/** Show the outcome on the review post: edit it, move it to the Accepted or Denied channel, or leave it for the delete sweep. */
+async function placeDecided(guild, st, app, pos, member) {
+  const style = pos.decided && DECIDED[pos.decided] ? pos.decided : st.decided;
+  const channel = guild.channels.cache.get(app.review_channel_id);
+  if (!channel?.isTextBased() || !app.review_message_id) return;
+  const old = await channel.messages.fetch(app.review_message_id).catch(() => null);
+  const out = await reviewMessage(guild, st, app, pos, member);
+  if (style === 'move') {
+    const targetId = app.status === 'accepted' ? st.acceptedChannelId : app.status === 'denied' ? st.deniedChannelId : null, target = guild.channels.cache.get(targetId);
+    if (target?.isTextBased() && target.id !== channel.id) {
+      const moved = await target.send({ ...out.send, allowedMentions: { parse: [] } }).catch(() => null);
+      if (moved) { await database.run('UPDATE applications SET review_channel_id = ?, review_message_id = ? WHERE id = ?', [target.id, moved.id, app.id]); await old?.delete().catch(() => {}); return; }
+    }
+  }
+  if (!old) return;
+  if (looks.isContainer(old) === out.container) await old.edit({ ...out.edit, allowedMentions: { parse: [] } }).catch(() => {});
+  else { const fresh = await channel.send({ ...out.send, allowedMentions: { parse: [] } }).catch(() => null); if (fresh) { await database.run('UPDATE applications SET review_message_id = ? WHERE id = ?', [fresh.id, app.id]); await old.delete().catch(() => {}); } }
+}
+
+async function withdraw(interaction, id) {
+  const app = await appOf(id);
+  if (!app || app.user_id !== interaction.user.id) return interaction.reply({ content: 'That application can\'t be withdrawn.', flags: eph });
+  const changed = await database.run("UPDATE applications SET status = 'withdrawn', decided_at = ? WHERE id = ? AND status = 'pending'", [Date.now(), app.id]);
+  if (!changed) return interaction.update({ content: 'This application was already decided.', components: [] });
+  await interaction.update({ content: 'Your application was withdrawn.', embeds: [], components: [] }).catch(() => {});
+  const guild = interaction.client.guilds.cache.get(app.guild_id);
+  if (guild) {
+    const st = settings(guild.id), pos = positionOf(st, app.position) || { id: app.position, label: app.position }, member = await guild.members.fetch(app.user_id).catch(() => null);
+    await placeDecided(guild, st, await appOf(app.id), pos, member);
+    await logEvent(guild, st, 'withdrawn', { text: `<@${app.user_id}> withdrew application ${app.id} for **${pos.label}**.`, colour: 0x95A5A6 });
+  }
+  return true;
+}
+
+async function history(interaction, id) {
+  const g = await loadFor(interaction, id); if (!g) return true;
+  const rows = await database.selectAll('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT 15', [interaction.guild.id, g.app.user_id]);
+  const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Applications · History' }).setTitle('Earlier applications')
+    .setDescription(rows.map(r => `**${r.id}** · ${positionOf(g.st, r.position)?.label || r.position} · ${r.status} · ${stamp(interaction.guild.id, r.submitted_at).split(',')[0]}${r.reason ? `\n> ${clip(r.reason, 120)}` : ''}`).join('\n') || 'None.');
+  return interaction.reply({ embeds: [e], flags: eph, allowedMentions: { parse: [] } });
+}
+
+async function fullAnswers(interaction, id) {
+  const g = await loadFor(interaction, id); if (!g) return true;
+  const text = safeJson(g.app.answers).map(a => `${a.q}\n${a.a || '(skipped)'}`).join('\n\n');
+  if (text.length <= 1800) return interaction.reply({ content: `**Application ${g.app.id}**\n${text}`, flags: eph, allowedMentions: { parse: [] } });
+  return interaction.reply({ content: `Application ${g.app.id}`, files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: `application-${g.app.id}.txt` })], flags: eph });
+}
+
+async function discuss(interaction, id) {
+  const g = await loadFor(interaction, id); if (!g) return true;
+  if (g.app.thread_id) { const t = interaction.guild.channels.cache.get(g.app.thread_id) || await interaction.guild.channels.fetch(g.app.thread_id).catch(() => null); if (t) return interaction.reply({ content: `The discussion is here: ${t}`, flags: eph }); }
+  const msg = interaction.message;
+  const t = await msg.startThread({ name: clip(`${g.pos.label}: ${g.app.user_id}`, 100), autoArchiveDuration: 1440 }).catch(() => null);
+  if (!t) return interaction.reply({ content: '⚠️ I could not start a thread here. I need Create Public Threads in the review channel.', flags: eph });
+  await database.run('UPDATE applications SET thread_id = ? WHERE id = ?', [t.id, g.app.id]);
+  return interaction.reply({ content: `Started ${t}.`, flags: eph });
+}
+
+async function interview(interaction, id) {
+  const g = await loadFor(interaction, id); if (!g) return true;
+  const { st, app, pos } = g, guild = interaction.guild, tickets = require('./tickets');
+  const tk = tickets.settings(guild.id);
+  if (!require('./features').on('tickets', guild.id) || !tk.on) return interaction.reply({ content: '⚠️ Interviews open a ticket, and Tickets are switched off. Turn them on in /setup > Tickets first.', flags: eph });
+  const member = await guild.members.fetch(app.user_id).catch(() => null);
+  if (!member) return interaction.reply({ content: 'The applicant has left the server.', flags: eph });
+  const cat = tickets.categoryOf(tk, st.interview.category) || { key: 'interview', label: 'Interview', emoji: '', desc: '', staffRoleIds: st.staffRoleIds, forms: [], open: true };
+  const existing = await database.selectOne("SELECT channel_id FROM tickets WHERE guild_id = ? AND user_id = ? AND category = ? AND status = 'open'", [guild.id, member.id, cat.key]);
+  if (existing) return interaction.reply({ content: `An interview is already open: <#${existing.channel_id}>`, flags: eph });
+  await interaction.deferReply({ flags: eph });
+  const r = await tickets.openFor({ guild, member, cat, host: interaction.channel, answers: [], intro: `Interview for the ${pos.label} application (${app.id}), opened by ${interaction.user.tag}.` });
+  if (!r.ok) return interaction.editReply({ content: `⚠️ ${r.text}` });
+  await logEvent(guild, st, 'interview', { text: `${interaction.member} opened an interview with <@${member.id}> for application ${app.id}: ${r.channel}.`, colour: 0x5865F2 });
+  return interaction.editReply({ content: `Interview opened: ${r.channel}` });
+}
+
+async function logEvent(guild, st, event, { text, colour = 0x5865F2 }) {
+  if (!eventOn(st, event) || !st.logChannelId) return;
+  const ch = guild.channels.cache.get(st.logChannelId);
+  if (!ch?.isTextBased()) return;
+  await ch.send({ embeds: [new EmbedBuilder().setColor(colour).setAuthor({ name: `Applications · ${EVENTS[event] || event}` }).setDescription(clip(text, 3000)).setTimestamp()], allowedMentions: { parse: [] } }).catch(err => log('WARN', 'Application log not sent', { guild: guild.name, err }));
+}
+
+/** Every minute: delete decided posts for servers (or positions) that chose "Delete the post" once their delay is over. */
+async function sweep(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const st = settings(guild.id);
+    if (!st.positions.length || !(st.decided === 'delete' || st.positions.some(p => p.decided === 'delete'))) continue;
+    const rows = await database.selectAll("SELECT * FROM applications WHERE guild_id = ? AND status != 'pending' AND review_message_id IS NOT NULL AND decided_at < ?", [guild.id, Date.now() - st.deleteAfterMin * 60_000]);
+    for (const a of rows) {
+      const pos = positionOf(st, a.position), style = pos?.decided && DECIDED[pos.decided] ? pos.decided : st.decided;
+      if (style !== 'delete') continue;
+      const ch = guild.channels.cache.get(a.review_channel_id);
+      if (ch?.isTextBased()) await ch.messages.delete(a.review_message_id).catch(() => {});
+      await database.run('UPDATE applications SET review_message_id = NULL WHERE id = ?', [a.id]);
+    }
+  }
+}
+
+async function mine(guild, user) {
+  const st = settings(guild.id), rows = await database.selectAll('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT 15', [guild.id, user.id]);
+  const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Applications · Yours' }).setTitle('Your applications')
+    .setDescription(rows.length ? rows.map(r => `**${positionOf(st, r.position)?.label || r.position}** · ${r.status} · ${stamp(guild.id, r.submitted_at).split(',')[0]}${r.reason && r.status !== 'pending' ? `\n> ${clip(r.reason, 140)}` : ''}`).join('\n') : 'You haven\'t applied for anything in this server.');
+  return { embeds: [e], flags: eph };
+}
+
+/** The positions a member can pick from with /apply. */
+async function chooser(guild, member) {
+  const st = settings(guild.id), open = st.positions.filter(p => p.open !== false);
+  if (!open.length) return { content: 'There is nothing to apply for right now.', flags: eph };
+  return { content: 'Which position would you like to apply for?', components: [row(new StringSelectMenuBuilder().setCustomId('ap:menu:cmd').setPlaceholder('Choose a position').addOptions(open.slice(0, 25).map(p => ({ label: clip(p.label, 100), value: p.id, description: clip(p.desc || '', 100) || undefined, ...(p.emoji ? { emoji: p.emoji } : {}) }))))], flags: eph };
+}
+
+async function handle(interaction) {
+  const id = interaction.customId;
+  if (!id?.startsWith('ap:')) return false;
+  const [, action, a, b, c] = id.split(':');
+  try {
+    if (action === 'dmgo') { await dmGo(interaction, a, b, c); return true; }
+    if (action === 'dmno') { await dmNo(interaction, a); return true; }
+    if (action === 'wd') { await withdraw(interaction, a); return true; }
+    if (!interaction.guild) return false;
+    const features = require('./features');
+    if (!features.on('applications', interaction.guild.id)) { await interaction.reply({ ...features.offReply('applications', interaction.guild.id, interaction.guild.name), flags: eph }); return true; }
+    if (action === 'start') { await start(interaction, a, b); return true; }
+    if (action === 'menu' && interaction.isStringSelectMenu()) { await start(interaction, a, interaction.values[0]); return true; }
+    if (action === 'fm' && interaction.isModalSubmit()) { await formPart(interaction, a, Number(b) || 0); return true; }
+    if (action === 'fc') { await formContinue(interaction, a, Number(b) || 0); return true; }
+    if (action === 'a') { await decide(interaction, a, 'accepted'); return true; }
+    if (action === 'd') { await decide(interaction, a, 'denied'); return true; }
+    if (action === 'ar' || action === 'dr') { const g = await loadFor(interaction, a); if (g) await interaction.showModal(reasonModal(action, a)); return true; }
+    if (action === 'arm' || action === 'drm') { await decide(interaction, a, action === 'arm' ? 'accepted' : 'denied', interaction.fields.getTextInputValue('reason').trim() || null); return true; }
+    if (action === 'h') { await history(interaction, a); return true; }
+    if (action === 'full') { await fullAnswers(interaction, a); return true; }
+    if (action === 't') { await discuss(interaction, a); return true; }
+    if (action === 'i') { await interview(interaction, a); return true; }
+  } catch (err) {
+    log('ERROR', 'Application interaction failed', { id, err });
+    const msg = { content: '⚠️ Something went wrong with that. Try again, or tell a server admin.', flags: eph };
+    try { if (interaction.deferred || interaction.replied) await interaction.followUp(msg); else await interaction.reply(msg); } catch { /* nothing more can be done */ }
+    return true;
+  }
+  return false;
+}
+
+function startTicker(client) {
+  const t = setInterval(() => sweep(client).catch(err => log('WARN', 'Application sweep failed', { err })), 60_000);
+  t.unref?.();
+}
+
+module.exports = {
+  REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_DM_QUESTIONS,
+  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, isStaff,
+  panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, mine, chooser, start, sessions, drafts, canApply,
+};

@@ -2,16 +2,6 @@
  * Streamer polling engine.
  *
  * Intervals: Kick 60s · Twitch 60s · YouTube 5min
- *
- * Twitch also has instant push events (EventSub — see platforms/twitchEventSub.js).
- * While those are healthy, Twitch streamers they cover are only re-checked every
- * 5 minutes as a safety net; everything else is polled as above.
- *
- * API errors are throttled — same failure only logs once per 30 minutes
- * per streamer to keep the console clean.
- *
- * When a stream ends the Discord message is deleted (not edited).
- * While live the post is refreshed every 5 minutes: viewer count, category, title, a new stream picture and a new "Updated … ago" line.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
@@ -72,8 +62,6 @@ function throttleLog(key, message, extra = {}) {
   log('WARN', message, extra);
 }
 
-// ── Embed builder ──────────────────────────────────────────────────────────────
-
 // Kick posts show no picture for some people. Say once per streamer what Kick sent, so the cause can be read from the console.
 const kickNoted = new Set();
 function noteKickPicture(status) {
@@ -120,7 +108,6 @@ function buildWatchButton(url) {
   );
 }
 
-// ── Per-subscription lock ──────────────────────────────────────────────────────
 // A poll and an EventSub push can land for the same streamer at the same moment.
 // Running them one after another (each re-reading the row first) guarantees only
 // one of them posts the "is live" message.
@@ -134,8 +121,6 @@ function withLock(id, fn) {
   next.catch(() => {}).finally(() => { if (locks.get(id) === next) locks.delete(id); });
   return next;
 }
-
-// ── Check a single subscription ────────────────────────────────────────────────
 
 function checkSubscription(client, sub) {
   return withLock(sub.id, async () => {
@@ -172,7 +157,6 @@ async function checkSubscriptionLocked(client, sub) {
   const wasLive   = sub.is_live === 1;
   const isNowLive = status.isLive;
 
-  // ── Post the "is live" message ──────────────────────────────────────────────
   // Also used to recover: a stream the database says is live but whose message is gone (deleted by someone, or
   // lost around a restart) gets a fresh post, so the alert never silently stops updating.
   const post = async (reason) => {
@@ -204,13 +188,11 @@ async function checkSubscriptionLocked(client, sub) {
     }
   };
 
-  // ── Just went live ──────────────────────────────────────────────────────────
   if (!wasLive && isNowLive) {
     log('INFO', `${NAMES[sub.platform]}: ${sub.display_name || sub.username} went live`);
     await post('new');
   }
 
-  // ── Still live — refresh embed viewer count every 5 min ────────────────────
   else if (wasLive && isNowLive) {
     if (!sub.last_message_id) { log('INFO', `${NAMES[sub.platform]}: ${sub.display_name || sub.username} is live with no post, posting it`); return post('recover'); }
     const lastUpdated = sub.last_updated_at || 0;
@@ -245,7 +227,6 @@ async function checkSubscriptionLocked(client, sub) {
     }
   }
 
-  // ── Just went offline — delete the message ─────────────────────────────────
   else if (wasLive && !isNowLive) {
     log('INFO', `${NAMES[sub.platform]}: ${sub.display_name || sub.username} went offline`);
 
@@ -261,8 +242,6 @@ async function checkSubscriptionLocked(client, sub) {
     await run('UPDATE streamer_subscriptions SET is_live = 0, last_message_id = NULL, last_updated_at = NULL WHERE id = ?', [sub.id]);
   }
 }
-
-// ── Poll platform ──────────────────────────────────────────────────────────────
 
 const lastReconciled = new Map();   // subscription id → last time we checked it
 
@@ -297,7 +276,6 @@ async function pollSubscriptions(client, platform) {
   for (const id of lastReconciled.keys()) if (!live.has(id)) lastReconciled.delete(id);
 }
 
-// ── EventSub push handler ──────────────────────────────────────────────────────
 // Twitch's "streams" API can lag a few seconds behind the push event, so if it
 // doesn't show the expected state yet we look again a little later.
 
@@ -322,8 +300,6 @@ async function handleEventSubSignal(client, login, kind, opts = {}) {
     if (settled) return;
   }
 }
-
-// ── Start ──────────────────────────────────────────────────────────────────────
 
 async function startStreamerPoller(client) {
   const hasTwitch  = twitch.hasCredentials();

@@ -25,7 +25,7 @@ const logs = require('./logs');
 const { getGuildConfig, setGuildConfig, getLogChannel, setLogChannel } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { isOwner } = require('./permissions');
-const { createChannels } = require('./createChannels');
+const { overwrites: logOverwrites } = require('./createChannels');
 
 const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn } = kit;
 
@@ -442,14 +442,22 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'mkgo') {
     const st = makeGet(guild, by), picked = logs.LOG_TYPES.filter(t => st.types.includes(t.key));
     if (!picked.length) return make(noteBad('Choose at least one log.'));
-    await interaction.deferUpdate().catch(() => {});
-    const res = await createChannels(guild, { categoryName: 'Logs', viewerRoleIds: st.roles.filter(id => guild.roles.cache.has(id)), reason: `Log channels created by ${by.tag} from /setup`,
-      channels: picked.map(t => ({ key: t.key, name: CHANNEL_NAMES[t.key], topic: `${t.label}: ${t.desc}`.slice(0, 1000) })) });
-    if (!res.ok) { for (const c of res.created || []) if (picked.some(t => t.key === c.key)) setLogChannel(guild.id, c.key, c.id); return make(noteBad(res.error)); }
-    for (const c of res.created) setLogChannel(guild.id, c.key, c.id);
-    makeState.delete(makeKey(guild, by));
-    done('log channels created', res.created.map(c => `#${c.name}`).join(', '));
-    return respond(interaction, viewMain(guild, by, noteGood(`Made ${res.created.map(c => `<#${c.id}>`).join(' ')}${res.reusedCategory ? ' in your existing Logs category' : ' in a new Logs category'}. Each log now goes to its channel.${res.created.some(c => c.key === 'messages') ? ' Message logs keep new messages for 7 days so deleted and edited ones can be shown.' : ''}`)));
+    const viewers = st.roles.filter(id => guild.roles.cache.has(id));
+    // the shared step: they see the channels, can rename them or choose the category, then they are made (src/channelStep.js)
+    return require('./channelStep').open(interaction, {
+      feature: 'logs', title: 'The log channels', categoryName: 'Logs',
+      intro: viewers.length ? 'Only the roles you chose can read these, and only I can post in them.' : 'Only people who can see everything (admins) can read these, and only I can post in them. Choose roles on the previous screen to let staff read them.',
+      items: picked.map(t => ({ key: t.key, name: CHANNEL_NAMES[t.key], kind: 'text', topic: `${t.label}: ${t.desc}`.slice(0, 1000) })),
+      overwrites: (g) => logOverwrites(g, viewers), categoryOverwrites: (g) => logOverwrites(g, viewers),
+      cancelled: async () => make(),
+      onDone: async (i, created, res) => {
+        for (const c of created) if (picked.some(t => t.key === c.key)) setLogChannel(guild.id, c.key, c.id);
+        if (!created.length) return null;
+        makeState.delete(makeKey(guild, by));
+        done('log channels created', created.map(c => `#${c.name}`).join(', '));
+        return viewMain(guild, by, noteGood(`Made ${created.map(c => `<#${c.id}>`).join(' ')}${res?.category ? ` in ${res.madeCategory ? 'a new' : 'your'} **${res.category.name}** category` : ''}. Each log now goes to its channel.${created.some(c => c.key === 'messages') ? ' Message logs keep new messages for 7 days so deleted and edited ones can be shown.' : ''}`));
+      },
+    });
   }
 
   if (action === 'test' && valid) {

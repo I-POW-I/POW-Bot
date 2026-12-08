@@ -2,13 +2,6 @@
  * Diagnostics — turns "Error: something went wrong" into a report that says WHAT
  * failed, WHY (in plain English), WHERE in the code, WHAT triggered it, and what the
  * bot was doing just before.
- *
- *  • Breadcrumbs  — rolling timeline of recent activity (commands, buttons, changes, logs)
- *  • Context      — the command/button/event currently being handled (AsyncLocalStorage)
- *  • describeError— classifies an error and extracts the first line of OUR code in the stack
- *  • audit        — records a deliberate change (setup edits, owner actions, restarts)
- *
- * Nothing here ever throws into the caller.
  */
 
 const path = require('path');
@@ -16,8 +9,6 @@ const { AsyncLocalStorage } = require('async_hooks');
 
 const ROOT = path.join(__dirname, '..');
 const als  = new AsyncLocalStorage();
-
-// ── Breadcrumbs ───────────────────────────────────────────────────────────────
 
 const MAX_CRUMBS = 40;
 const crumbs = [];
@@ -40,8 +31,6 @@ function formatBreadcrumbs(list = recentBreadcrumbs(), now = Date.now()) {
     return `${ago.padStart(5)}  ${c.kind.padEnd(8)} ${c.text}`;
   });
 }
-
-// ── Counters + last error (for the status pages) ──────────────────────────────
 
 const counters = { commands: 0, buttons: 0, errors: 0, warnings: 0 };
 let lastError = null;
@@ -67,8 +56,6 @@ const noteGuildProblem = (guild, level, text) => {
 const getGuildProblems = (name) => (guildProblems.get(name) || []).slice().reverse();
 const getLastError = () => lastError;
 
-// ── Trigger context (what is the bot handling right now?) ─────────────────────
-
 const runWithContext = (ctx, fn) => als.run(ctx, fn);
 const currentContext = () => als.getStore() || null;
 
@@ -86,8 +73,6 @@ function interactionContext(interaction, label) {
 
 const describeContext = (ctx) => !ctx ? null
   : `${ctx.what}${ctx.user ? ` — ${ctx.user}` : ''}${ctx.guild ? ` in ${ctx.guild}` : ''}${ctx.channel ? ` #${ctx.channel}` : ''}`;
-
-// ── Error classification ──────────────────────────────────────────────────────
 
 const DISCORD_CODES = {
   10003: ['Unknown channel',      'The channel was deleted, or the bot can no longer see it.',            'Pick the channel again in /setup.'],
@@ -195,8 +180,6 @@ function consoleLines(d) {
   if (d.frames?.length) lines.push(...d.frames.map(f => `    at ${f.fn} (${f.file}:${f.line})`));
   return lines;
 }
-
-// ── Audit (deliberate changes) ────────────────────────────────────────────────
 
 /**
  * Record a change: who did what, where. Shows in the console, in /owner audit,

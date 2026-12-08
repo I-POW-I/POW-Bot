@@ -41,6 +41,10 @@ const LIST = [
   { key: 'events',          label: 'Events',                 desc: 'Server events, RSVP and reminders',                    commands: ['event'] },
   { key: 'tempVoice',       label: 'Join to create',         desc: 'Members get their own voice room',                     commands: [] },
   { key: 'polls',           label: 'Polls',                  desc: 'The poll command',                                     commands: ['poll'] },
+  { key: 'tickets',         label: 'Tickets',                desc: 'Ticket panels, private ticket channels, transcripts and ratings', commands: ['ticket'] },
+  { key: 'messageBuilder',  label: 'Message builder',        desc: 'Messages with buttons that staff design in /setup',              commands: [] },
+  { key: 'invites',         label: 'Invite tracking',        desc: 'Who invited whom, invite counts, rewards and /invites',          commands: ['invites'] },
+  { key: 'applications',    label: 'Applications',           desc: 'Staff and role applications, review posts and decisions',        commands: ['apply'] },
   { key: 'moderationTools', label: 'Moderation commands',    desc: 'Ban, kick, timeout, warn, purge, slowmode and the rest', commands: MOD },
 ];
 
@@ -48,7 +52,7 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', tickets: 'tickets', applications: 'applications', invites: 'invites', builder: 'messageBuilder', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
 
@@ -82,7 +86,6 @@ function clearLocks(key) {
   globalConfig.update(s => { for (const id of Object.keys(s.serverLocks || {})) { s.serverLocks[id] = s.serverLocks[id].filter(k => k !== key); if (!s.serverLocks[id].length) delete s.serverLocks[id]; } });
 }
 
-// ── Beta ─────────────────────────────────────────────────────────────────────
 // A feature in beta works only for the servers listed for it. Everything else about it is unchanged: it still obeys the
 // global switch and the per-server lock. Taking it out of beta opens it to every server again.
 

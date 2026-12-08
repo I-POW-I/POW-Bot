@@ -1,22 +1,6 @@
 /**
  * Which look a message gets: image cards, the classic Discord embeds, or smart (cards, but classic embeds when a message is
  * too long to read as a picture: Discord shows pictures at a limited height, so long text becomes small).
- *
- * Staff choose in /setup > Display for their own server: one choice for everything, and an override for each area.
- * The bot owner can switch cards off for the whole bot (/owner > Maintenance and features > Image panels) or force
- * either look in a single server (the owner's per-server override).
- *
- * Areas:  setup (the /setup screens)   logs (entries in log channels)   commands (replies to commands and buttons)
- *         posts (everything else the bot posts: alerts, game updates, panels)   owner (the /owner screens)
- *
- * Two kinds of message:
- *   showpieces  things people look at and share: the live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard, and streamer and
- *               free game posts (these also repeat their people and channels as clickable mentions). Picture cards by default.
- *   everything else  verification, reaction roles, help, setup, confirmations, polls, announcements, log entries, errors. Classic embeds by default:
- *               they are quick to send and the text can be selected, read aloud and followed as links.
- * "Smart" (the default) means exactly that. A server can choose a look for the showpieces (`cards`), for an area, or for everything.
- *
- * Saved per server as  uiStyle: { all, cards, setup, logs, commands, posts }, each 'auto'|'card'|'embed'  (missing = follow "all", then smart)
  */
 
 const { getGuildConfig } = require('../guildConfig');

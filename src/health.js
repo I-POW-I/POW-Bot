@@ -53,8 +53,6 @@ function reportEmbed(guild, r) {
     .setFooter({ text: 'Numbers only. Nothing here is changed for you.' });
 }
 
-// ── The weekly digest ─────────────────────────────────────────────────────────
-
 async function digest(guild, now = Date.now(), days = 7) {
   const since = now - days * DAY, id = String(guild.id);
   const joins = await memberLog.count(id, 'join', since), leaves = await memberLog.count(id, 'leave', since);

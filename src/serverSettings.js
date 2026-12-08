@@ -5,10 +5,6 @@
  *   setField(...)            change one of the settings that can be changed from here (checked the same way /setup checks them)
  *   resetArea / resetAll     put an area, or the whole server, back to the bot's defaults. Settings only: never member data
  *   undo(...)                put back what the latest reset removed, within 7 days
- *
- * What a reset never touches: things that describe "right now" (RUNTIME_KEYS: the join date, a lockdown in progress,
- * who holds a lock), everything about members (voice time, cases, birthdays, suggestions, counts, stored messages),
- * and messages the bot already posted in the server (they stay; they simply stop being linked to a setting).
  */
 
 const guildConfig = require('./guildConfig');
@@ -37,11 +33,11 @@ const AREAS = [
   { key: 'look',       label: 'Look and wording',    desc: 'Images or embeds, accent colour, reworded messages', has: (k) => /^(uiStyle|accent|messageOverrides)$/.test(k) },
   { key: 'logs',       label: 'Logs',                desc: 'Which logs are on, where they go, what they leave out', has: (k) => /^(log[A-Z]|otherLogOff|profileLogOff|voiceKindsSplit|removalKindsSplit|verifyLogSplit)/.test(k) },
   { key: 'verify',     label: 'Verification',        desc: 'The verification message, roles and rules', has: (k) => /^(verify|unverifiedRoleId)/.test(k) },
-  { key: 'welcome',    label: 'Welcome and leave',   desc: 'Welcome and leave posts, the welcome message and join roles', has: (k) => /^(welcome|leave)[A-Z]/.test(k) },
+  { key: 'welcome',    label: 'Welcome and leave',   desc: 'Welcome and leave posts, the welcome message and join roles', has: (k) => /^((welcome|leave)[A-Z]|auto(BotRoleIds|DelayMin|MinAgeDays|AgeMode|Rejoin|LogChannelId))/.test(k) },
   { key: 'onboarding', label: 'Onboarding',          desc: 'The new-member steps, rules and roles', has: (k) => /^onboard/.test(k) },
   { key: 'protection', label: 'Protection',          desc: 'AutoMod, raid protection, the trap channel, moderation and anti-nuke', has: (k) => /^(automod|raid|checkpoint|moderation|nuke[A-Z]\w*|protectionBefore|snapshotsOn|snapshotHours)$/.test(k) },
   { key: 'birthdays',  label: 'Birthdays',           desc: 'Birthday posts, the birthday role and who may add one', has: (k) => /^birthday[A-Z]/.test(k) },
-  { key: 'community',  label: 'Community',           desc: 'Suggestions, custom replies, automatic posts, counters, events and role menus', has: (k) => /^(suggest[A-Z]\w*|repliesOn|replyPrefix|autopostChannelId|statChannels|eventsChannelId|eventPlans|roleMenus)$/.test(k), tables: ['autoposts', 'custom_replies', 'giveaway_templates'] },
+  { key: 'community',  label: 'Community',           desc: 'Suggestions, custom replies, automatic posts, counters, events and role menus', has: (k) => /^(suggest[A-Z]\w*|repliesOn|replyPrefix|autopostChannelId|statChannels|eventsChannelId|eventsRsvp|eventPlans|eventTemplates|roleMenus)$/.test(k), tables: ['autoposts', 'custom_replies', 'giveaway_templates', 'event_rsvps', 'role_timers'] },
   { key: 'leaderboard', label: 'Leaderboard and Wrapped', desc: 'The voice leaderboard, its roles and the yearly reset', has: (k) => /^(leaderboard|wrapped|yearlyReset|autoRoles|rewards|tiers|ignoreAlone)$/.test(k) },
   { key: 'tempvoice',  label: 'Join to create',      desc: 'Temporary voice rooms: names, limits and blocked words', has: (k) => k === 'tempVoice' },
   { key: 'alerts',     label: 'Alerts and feeds',    desc: 'Streamer alerts, game alerts and feeds this server follows', has: () => false, tables: ['streamer_subscriptions', 'game_subscriptions', 'feed_subscriptions'] },
@@ -65,8 +61,6 @@ function byArea(guildId) {
   return out;
 }
 
-// ── Plain words ───────────────────────────────────────────────────────────────
-
 const LABELS = {
   announceChannelId: 'Announcement channel', panelChannelId: 'Voice panel channel', panelMessageId: 'Voice panel message', panelRepostMinutes: 'Voice panel refresh', botControlRoleId: 'Role that may control the bot',
   access: 'Who may use setup and commands', timezone: 'Server time zone', problemNotify: 'Tell the server owner about permission problems', commandCooldowns: 'Command cooldowns',
@@ -75,12 +69,12 @@ const LABELS = {
   logIgnoreChannelIds: 'Channels left out of logs', logIgnoreRoleIds: 'Roles left out of logs', logIgnoreUserIds: 'People left out of logs',
   verifyMode: 'Verification method', verifyRoleId: 'Verified role', unverifiedRoleId: 'Unverified role', verifyChannelId: 'Verification channel', verifyMessageId: 'Verification message',
   verifyMinAccountDays: 'Minimum account age (days)', verifyKickMinutes: 'Remove unverified after (minutes)', verifyDmOnJoin: 'Message new members to verify', verifyStaffButtons: 'Approve and Kick buttons on the staff log',
-  welcomeEnabled: 'Welcome posts', leaveEnabled: 'Leave posts', welcomeChannelId: 'Welcome channel', leaveChannelId: 'Leave channel', welcomeRoleWhen: 'When new members get their roles', welcomeDm: 'Welcome message to the member', welcomeRoleIds: 'Roles given on join',
+  welcomeEnabled: 'Welcome posts', leaveEnabled: 'Leave posts', welcomeChannelId: 'Welcome channel', leaveChannelId: 'Leave channel', welcomeRoleWhen: 'When new members get their roles', autoBotRoleIds: 'Roles given to new bots', autoDelayMin: 'Minutes to wait before giving auto roles', autoMinAgeDays: 'Account age needed for auto roles', autoAgeMode: 'Auto roles for accounts that are too new', autoRejoin: 'Auto roles for members who come back', autoLogChannelId: 'Auto roles log channel', welcomeDm: 'Welcome message to the member', welcomeRoleIds: 'Roles given on join',
   onboardOn: 'Onboarding', onboardChannelId: 'Onboarding channel', onboardMessageId: 'Onboarding message', onboardRulesOn: 'Rules step', onboardRules: 'Rules text', onboardRoleIds: 'Onboarding roles', onboardFinalRoleId: 'Role given at the end', onboardIntroChannelId: 'Introductions channel',
   automod: 'AutoMod', raid: 'Raid protection', checkpoint: 'Security check point', moderation: 'Moderation', nukeEnabled: 'Anti-nuke', snapshotsOn: 'Server snapshots', snapshotHours: 'Snapshot spacing (hours)',
   birthdayEnabled: 'Birthday posts', birthdayChannelId: 'Birthday channel', birthdayHour: 'Birthday post hour', birthdayTz: 'Birthday time zone', birthdayWho: 'Who may add a birthday', birthdayShowAge: 'Show ages', birthdayRoleId: 'Birthday role', birthdayRoleOn: 'Give the birthday role',
-  suggestOn: 'Suggestions', suggestChannelId: 'Suggestions channel', suggestThreads: 'Open a thread for each suggestion', suggestDm: 'Tell the author about a decision', repliesOn: 'Custom replies', replyPrefix: 'Custom reply prefix',
-  autopostChannelId: 'Automatic posts channel', statChannels: 'Counter channels', eventsChannelId: 'Events channel', eventPlans: 'Event plans', roleMenus: 'Role menus',
+  suggestOn: 'Suggestions', suggestChannelId: 'Suggestions channel', suggestThreads: 'Open a thread for each suggestion', suggestDm: 'Tell the author about a decision', suggestVotes: 'Suggestion votes', suggestAnon: 'Anonymous suggestions', suggestCooldownMin: 'Wait between suggestions (minutes)', suggestMaxOpen: 'Most suggestions waiting per member', suggestRoleId: 'Role that may post suggestions', suggestVoteRoleId: 'Role that may vote on suggestions', suggestAutoUp: 'Approve at this many votes for', suggestAutoDown: 'Deny at this many votes against', suggestUpEmoji: 'Up vote emoji', suggestDownEmoji: 'Down vote emoji', suggestUpText: 'Up vote text', suggestDownText: 'Down vote text', suggestColour: 'Colour of open suggestions', suggestCounts: 'Vote counts on the buttons', suggestHide: 'Hide votes until decided', suggestReviewOn: 'Staff look at suggestions first', suggestReviewChannelId: 'Suggestion review channel', suggestDecisionChannelId: 'Suggestion decisions channel', suggestPingRoleId: 'Role pinged on a new suggestion', repliesOn: 'Custom replies', replyPrefix: 'Custom reply prefix',
+  autopostChannelId: 'Automatic posts channel', statChannels: 'Counter channels', eventsChannelId: 'Events channel', eventPlans: 'Event plans', eventsRsvp: 'RSVP post on new events', eventTemplates: 'Event templates', roleMenus: 'Role menus',
   leaderboard: 'Voice leaderboard', wrapped: 'Wrapped', yearlyReset: 'Yearly reset', tempVoice: 'Join to create',
   digestOn: 'Staff digest', digestChannelId: 'Digest channel', digestDay: 'Digest day', digestHour: 'Digest hour',
 };
@@ -156,8 +150,6 @@ const TABLE_WORDS = { autoposts: 'automatic posts', custom_replies: 'custom repl
 const tableWords = (t) => TABLE_WORDS[t] || t.replace(/_/g, ' ');
 const countRows = async (table, guildId) => Number((await database.selectOne(`SELECT COUNT(*) AS n FROM ${table} WHERE guild_id = ?`, [String(guildId)]))?.n || 0);
 
-// ── Changing one setting ──────────────────────────────────────────────────────
-
 const ID = /^\d{15,25}$/;
 const POST_PERMS = ['ViewChannel', 'SendMessages', 'EmbedLinks'];
 
@@ -222,8 +214,6 @@ function current(guildId, key) {
   const v = guildConfig.getGuildConfig(guildId)[key], f = FIELDS[key];
   return v === undefined || v === null ? f?.def : v;
 }
-
-// ── Reset and undo ────────────────────────────────────────────────────────────
 
 const tableDef = (name) => TABLES.find(t => t.name === name);
 const pick = (obj, keys) => { const o = {}; for (const k of keys) if (obj && k in obj) o[k] = obj[k]; return o; };

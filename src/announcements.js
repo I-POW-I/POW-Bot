@@ -20,8 +20,6 @@ const field = (id, label, o = {}) => ({ id, label, style: o.long ? 'long' : 'sho
 const lines = (text) => String(text || '').split('\n').map(l => l.trim().replace(/^[-+*•]\s*/, '')).filter(Boolean);
 const safe = (text) => String(text).replace(/```/g, "'''");
 
-// ── Text formatting the owner can choose (src/ownerAnnounce.js → Format) ──────
-
 const TITLE_STYLES = { default: 'Bold (default)', large: 'Large heading', medium: 'Medium heading', small: 'Small heading', caps: 'Bold capitals', quiet: 'Small grey text' };
 const BULLET_STYLES = { none: 'Leave as typed', dots: 'Bullet points', numbers: 'Numbered list' };
 const COLOUR_CHOICES = { auto: ['Automatic (by style)', null], blue: ['Blue', 0x5865F2], green: ['Green', 0x57F287], amber: ['Amber', 0xFAA61A], red: ['Red', 0xED4245], purple: ['Purple', 0x9B59B6], pink: ['Pink', 0xEB459E], grey: ['Grey', 0x747F8D] };
@@ -163,8 +161,6 @@ function build(style, values, format = {}) {
   if ((out.content || '').length > MAX_MESSAGE) return { error: `That is ${out.content.length} characters; the limit is ${MAX_MESSAGE}. Shorten it.` };
   return { payload: { ...out, allowedMentions: { parse: [] } }, title: v.title || s.label };
 }
-
-// ── History ───────────────────────────────────────────────────────────────────
 
 async function record({ style, title, payload, by, servers }) {
   const body = JSON.stringify({ content: payload.content || null, embeds: (payload.embeds || []).map(e => (e.toJSON ? e.toJSON() : e)) });

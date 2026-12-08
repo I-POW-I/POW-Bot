@@ -40,7 +40,6 @@ const TAGS = [                                   // last resort: worked out from
 ];
 const TAG_COLOUR = { HEART: '92', BOT: '37', LOAD: '90', VOICE: '36', COMMAND: '96', UI: '94', GAMES: '93', STREAM: '35', PANEL: '32', STATUS: '95', DATA: '34', LOGS: '1;37', SETUP: '1;36', ALERT: '33', AUDIT: '1;33', MOD: '91', MEMBER: '1;34', STATS: '1;32', OWNER: '1;35' };
 
-// ── How much is printed ───────────────────────────────────────────────────────
 // Trace and debug lines are hidden unless asked for. The level is chosen in /owner > Logs, overall and per category, or with the
 // LOG_LEVEL variable as the starting point. Warnings, errors and fatal lines are never hidden.
 const RANK = { TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4, FATAL: 5 };

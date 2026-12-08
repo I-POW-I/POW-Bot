@@ -3,15 +3,6 @@
  *
  * Managed by the bot owner from /owner -> Status and stored in data/global-config.json:
  *   presence: { status, rotateSeconds, list: [{ id, type, text }] | null }
- *
- * Placeholders:
- *   {servers}     servers the bot is in           {members}   total members across them ({users} works too)
- *   {voicehours}  hours spent in voice, all servers   {voicenow}  people in voice right now
- *   {uptime}      time since the bot started          {version}   bot version
- *   {streaming}   people streaming right now          {calls}     voice channels with people in them
- *   {today}       voice hours so far today            {commands}  commands used today
- *   {day}         the day of the week                 {time}      the time, 12 hour (e.g. 9:30 PM)
- * Totals only: nothing that identifies a server, channel or member is ever shown.
  */
 
 const crypto = require('crypto');
@@ -135,8 +126,6 @@ async function render(text, client) {
     .replace(/\{version\}/gi, `v${require('../package.json').version}`);
 }
 
-// ── Editing (used by /owner) ──────────────────────────────────────────────────
-
 function cleanText(text) { return String(text || '').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT); }
 
 /** Make the list editable: the first change copies the built-in statuses so they can be edited too. */
@@ -188,8 +177,6 @@ function usePack(key) {
 function setStatus(status) { if (STATUSES.includes(status)) globalConfig.update(s => { s.presence.status = status; }); }
 function setRotate(seconds)  { globalConfig.update(s => { s.presence.rotateSeconds = clampRotate(seconds); }); }
 function reset() { globalConfig.update(s => { s.presence = { status: 'dnd', rotateSeconds: 30, list: null, shuffle: false }; }); }
-
-// ── Running it ────────────────────────────────────────────────────────────────
 
 let index = 0, timer = null, lastClient = null;
 

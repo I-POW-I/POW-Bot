@@ -31,15 +31,11 @@ const NEEDS = { timeout: 'ModerateMembers', untimeout: 'ModerateMembers', kick: 
 const NEEDS_LABEL = { ModerateMembers: 'Timeout Members', KickMembers: 'Kick Members', BanMembers: 'Ban Members' };
 const DELETE_CHOICES = { none: 0, '1h': 3600, '1d': 86_400, '7d': 604_800 };
 
-// ── Settings ──────────────────────────────────────────────────────────────────
-
 /** Per server: whether members get a message when something is done to them. On unless staff turn it off. */
 function settings(guildId) {
   const s = getGuildConfig(guildId).moderation || {};
   return { dm: s.dm !== false };
 }
-
-// ── Durations ─────────────────────────────────────────────────────────────────
 
 /** "30m", "2h", "1d12h", "1 week" -> milliseconds, or null when it can't be read. */
 function parseDuration(text) {
@@ -57,8 +53,6 @@ function parseDuration(text) {
   const rest = t.replace(re, '').replace(/[\s,]|and/g, '');
   return total > 0 && !rest ? Math.round(total) : null;
 }
-
-// ── Cases ─────────────────────────────────────────────────────────────────────
 
 const tagOf = (u) => u?.tag || u?.username || u?.id || null;
 
@@ -82,8 +76,6 @@ async function setReason(guildId, number, reason) {
   await run('UPDATE mod_cases SET reason = ? WHERE guild_id = ? AND number = ?', [reason, guildId, number]);
   return await getCase(guildId, number);
 }
-
-// ── Showing a case ────────────────────────────────────────────────────────────
 
 const when = (ms) => `<t:${Math.floor(ms / 1000)}:f> (<t:${Math.floor(ms / 1000)}:R>)`;
 
@@ -114,16 +106,12 @@ async function sendLog(guild, embed) {
   if (channel?.isTextBased()) await channel.send({ embeds: [embed] }).catch(err => log('WARN', 'Moderation: could not write the mod log', { guild: guild.name, err }));
 }
 
-// ── The message to the member ─────────────────────────────────────────────────
-
 async function notify(guild, user, c) {
   if (!settings(guild.id).dm || !user?.send) return false;
   const t = require('./messages').render(`mod.dm.${c.action}`, guild.id, { server: guild.name, reason: (c.reason || 'No reason given').slice(0, 800), case: c.number, duration: c.duration_ms ? duration(c.duration_ms) : '' });
   const embed = new EmbedBuilder().setColor((ACTIONS[c.action] || {}).colour || 0x5865F2).setTitle(t.title).setDescription(t.description);
-  return user.send({ embeds: [embed] }).then(() => true).catch(() => false);
+  return user.send({ embeds: [embed], components: require('./serverButton').sentFrom(guild) }).then(() => true).catch(() => false);
 }
-
-// ── Checks every command shares ───────────────────────────────────────────────
 
 /**
  * Why this moderator can't do this to this person, in plain words. Returns null when it is fine.

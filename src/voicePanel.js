@@ -5,9 +5,6 @@
  *   My card · User lookup          the member card
  *   Busy times · Weekly recap      from the voice history
  *   Leaderboard                    the voice leaderboard
- *   My Server Time Wrapped · Server Wrapped
- *
- * handle() returns true when it dealt with an interaction, so interactionCreate can stop there.
  */
 
 const {
@@ -30,8 +27,6 @@ const connected = (guildId) => { const c = getVoiceConnection(guildId); return !
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const humans = (ch) => ch.members.filter(m => !m.user.bot).size;
 
-// ── Who may do what ───────────────────────────────────────────────────────────
-
 // Join, Move and Leave all follow the same rule now: Manage Server, or a role chosen in /setup > Bot managers (see src/access.js)
 const access = require('./featureAccess');
 const isAdmin = (member) => access.can(member, 'voice');
@@ -40,8 +35,6 @@ const deniedControl = (guild) => access.why(guild.id, 'voice');
 /** May this member move or disconnect the bot? From the call card (`via` = 'call') the people in the call can too, if the server allows it. */
 const may = (guild, member, via) => canControl(guild, member) || (via === 'call' && require('./callCard').allows(guild, member));
 const deniedVia = (guild, via) => (via === 'call' && require('./callCard').settings(guild.id).who === 'incall' ? 'Only people in the call with me, or staff, can use this.' : deniedControl(guild));
-
-// ── Voice actions ─────────────────────────────────────────────────────────────
 
 /** Join a channel. Returns { ok, text }. */
 function connect(guild, channel, member, client) {
@@ -74,8 +67,6 @@ function disconnect(guild, { forget = true } = {}) {
   if (forget) clearLastChannel(guild.id);
   return entry;
 }
-
-// ── Screens ───────────────────────────────────────────────────────────────────
 
 const screen = (title, description, colour = BLUE) => new EmbedBuilder().setColor(colour).setAuthor({ name: 'Voice' }).setTitle(title).setDescription(description);
 
@@ -146,8 +137,6 @@ function controlView(guild) {
 
 const done = (title, text, colour = GREEN) => ({ embeds: [screen(title, text, colour)], components: [], files: [] });
 const say = (interaction, content) => interaction.reply({ content, flags: EPHEMERAL });
-
-// ── Handlers ──────────────────────────────────────────────────────────────────
 
 async function refreshPanel(client) { try { await require('./statusUpdater').updatePanel(client); } catch { /* the next update catches up */ } }
 

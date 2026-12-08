@@ -54,8 +54,59 @@ const announcementButton = (id, guild) => {
   return c ? new ButtonBuilder().setCustomId(id).setLabel(`Use #${c.name}`.slice(0, 80)).setStyle(ButtonStyle.Secondary) : null;
 };
 
+const STATES = { on: 'On', off: 'Off', setup: 'Needs setup' };
+
+/**
+ * The one look every /setup page uses: author line "Setup · Section", a title, a state pill (On, Off or Needs setup),
+ * one plain sentence, and a two-column block of settings. `fields` is a list of [name, value].
+ */
+function screen({ section, title, state = null, intro = null, fields = [], note = null, colour = null, footer = null }) {
+  const { EmbedBuilder } = require('discord.js');
+  const e = new EmbedBuilder().setColor(colour ?? (state === 'setup' ? AMBER : BLUE)).setAuthor({ name: `Setup · ${section}` }).setTitle(title);
+  const lines = [note, state ? `**${STATES[state]}**` : null, intro].filter(Boolean);
+  if (lines.length) e.setDescription(lines.join('\n\n').slice(0, 4000));
+  if (fields.length) e.addFields(fields.slice(0, 24).map(([name, value]) => ({ name: String(name).slice(0, 256), value: String(value ?? '*not set*').slice(0, 1024) || '*not set*', inline: true })));
+  if (footer) e.setFooter({ text: String(footer).slice(0, 2048) });
+  return e;
+}
+
+/**
+ * The bottom bar every /setup page ends with: On/Off, Preview, Reset to default, Back. Leave out what a page does not have.
+ *   toggle: { id, on }   preview: id   reset: id   back: [page, label]
+ */
+function bar({ toggle = null, preview = null, reset = null, back = ['home', 'Back'], extra = [] } = {}) {
+  const b = [];
+  if (toggle) b.push(new ButtonBuilder().setCustomId(toggle.id).setLabel(toggle.on ? 'On' : 'Off').setStyle(toggle.on ? ButtonStyle.Success : ButtonStyle.Secondary));
+  if (preview) b.push(new ButtonBuilder().setCustomId(preview).setLabel('Preview').setStyle(ButtonStyle.Primary));
+  if (reset) b.push(new ButtonBuilder().setCustomId(reset).setLabel('Reset to default').setStyle(ButtonStyle.Secondary));
+  b.push(...extra);
+  b.push(backButton(back[0], back[1]));
+  return new ActionRowBuilder().addComponents(...b.slice(0, 5));
+}
+
+/** The section a /setup screen belongs to, for its author line, from the button or menu that opened it. Null for the home screen and anything unknown. */
+function sectionOf(interaction) {
+  const [, page, action] = String(interaction.customId || '').split(':');
+  const target = page === 'home' ? (action === 'go' ? interaction.values?.[0] : null) : page;
+  if (!target) return null;
+  try { return require('./setup').PAGES.find(p => p.value === target)?.label || null; } catch { return null; }
+}
+
+/** Every setup screen starts with "Setup · Section". Screens built with screen() already do; older ones get the line here. */
+function withSection(interaction, view) {
+  try {
+    const first = view?.embeds?.[0]; if (!first) return view;
+    const data = first.data || first;
+    if (data.author?.name) return view;
+    const label = sectionOf(interaction);
+    if (label) { if (first.setAuthor) first.setAuthor({ name: `Setup · ${label}` }); else data.author = { name: `Setup · ${label}` }; }
+  } catch { /* the screen is shown as it is */ }
+  return view;
+}
+
 /** Answer a setup interaction by editing the screen in place (or opening it fresh from a command). */
 async function respond(interaction, view) {
+  view = withSection(interaction, view);
   if (interaction.deferred || interaction.replied) return interaction.editReply(view);
   if (interaction.isFromMessage?.() || interaction.isMessageComponent?.()) return interaction.update(view);
   return interaction.reply({ ...view, flags: ephemeral });
@@ -64,5 +115,5 @@ async function respond(interaction, view) {
 module.exports = {
   BLUE, GREEN, AMBER, RED, ephemeral,
   chan, role, onOff, noteBad, noteGood, backButton, channelSelect, roleSelect,
-  POST_PERMS, pretty, missingIn, respond, announcementChannel, announcementButton,
+  STATES, screen, bar, POST_PERMS, pretty, missingIn, respond, announcementChannel, announcementButton,
 };

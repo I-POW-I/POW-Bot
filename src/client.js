@@ -13,6 +13,8 @@ const client = new Client({
     GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.GuildMembers,           // Member info in voice logs
     GatewayIntentBits.GuildMessages,          // Message delete events
+    GatewayIntentBits.DirectMessages,         // Applications answered by direct message (only the answers to the bot's own questions are read)
+    GatewayIntentBits.GuildInvites,           // Invite links being made and removed (invite tracking)
     GatewayIntentBits.GuildMessageReactions,  // Reaction counts for Wrapped (counted per member, never stored with the message)
     GatewayIntentBits.MessageContent,         // Read deleted message content (privileged)
     GatewayIntentBits.GuildModeration,        // Audit log events (also covers emoji / invite logs)

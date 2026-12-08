@@ -33,20 +33,17 @@ module.exports = {
       let bulkDeleted = 0;
       let oldDeleted  = 0;
 
-      // ── Bulk delete recent messages ─────────────────────────────────────────
       if (recent.size > 0) {
         const deleted = await channel.bulkDelete(recent, true);
         bulkDeleted = deleted.size;
       }
 
-      // ── Reply immediately so the user knows what's happening ───────────────
       let replyContent = `Deleted **${bulkDeleted}** recent message(s).`;
       if (old.size > 0) {
         replyContent += `\n**${old.size}** message(s) are older than 14 days — deleting individually in the background...`;
       }
       await interaction.editReply({ content: replyContent });
 
-      // ── Delete old messages one by one in the background ───────────────────
       if (old.size > 0) {
         for (const [, message] of old) {
           try {
@@ -76,7 +73,6 @@ module.exports = {
         by:      member.user.tag,
       });
 
-      // ── Purge log ───────────────────────────────────────────────────────────
       const logChannelId = require('../src/logs').dest(guild, 'msgBulk', { channelId: channel.id });   // the kind "Bulk deletes (purge)": switched off there, no summary is written
       if (logChannelId) {
         try {

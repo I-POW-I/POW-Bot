@@ -29,7 +29,6 @@ const T = {
 const rgba = (n, a) => { const v = Number(n) & 0xFFFFFF; return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`; };
 const roundRect = (ctx, x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
 
-// ── images ─────────────────────────────────────────────────────────────────────
 // Pictures are remembered for a limited time: a stream's picture keeps one address while it changes every few minutes, so it
 // is looked at again after a minute, and a picture that could not be fetched is tried again after 15 seconds. Avatars, emoji
 // and icons never change under the same address, so they are kept for an hour.
@@ -91,7 +90,6 @@ async function emojiImage(name) {
 }
 const customEmojiImage = (id, animated) => fetchImage(`https://cdn.discordapp.com/emojis/${id}.png?size=64${animated ? '' : ''}`);
 
-// ── drawing text lines ───────────────────────────────────────────────────────
 async function preload(lines, images) {
   const need = new Map();
   for (const line of lines) for (const it of line.items) {
@@ -164,7 +162,6 @@ function twoColumns(probe, text, base, fullW, gap) {
   return { lines: left, right, colW, height: Math.max(hh(left), hh(right)) };
 }
 
-// ── the card ─────────────────────────────────────────────────────────────────
 /**
  * @param {object} embed   an embed's JSON (title, description, fields, author, footer, thumbnail, image, color, url)
  * @param {object} opts    { resolve, attachments: Map(name -> Buffer), width }

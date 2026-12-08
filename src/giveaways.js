@@ -5,13 +5,6 @@
  *   prizes        one prize, or several: each prize has its own number of winners (tiers)
  *   entry rules   a role, voice time, account age, time in this server, messages sent, roles that may not enter, roles that skip the rules
  *   bonus         extra entries for members with certain roles and/or for server boosters. Off unless the creator turns it on
- *   the post      ping roles on start, embed colour, button text/colour/emoji, a banner picture, look A or B, its own title and text
- *   minimum       a minimum number of entrants: cancel the giveaway, or extend it once
- *   winners       roles given to winners, a direct message, a time to claim the prize (then someone else is picked automatically)
- *   running ones  edit, end now, delete without drawing, reroll any number, see who entered, repeat every so often
- *
- * Everything beyond the basics is kept as one JSON text (`opts`) on the giveaway so old giveaways keep working.
- * A check every 30 seconds starts scheduled ones, ends finished ones and replaces winners who did not claim in time.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
@@ -33,8 +26,6 @@ const ids = (v, max = 5) => [...new Set((Array.isArray(v) ? v : []).map(String).
 const nat = (v, max) => { const n = Math.floor(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(n, max) : null; };
 const text = (v, max) => { const t = String(v ?? '').trim(); return t ? t.slice(0, max) : null; };
 const csv = (v) => String(v || '').split(',').filter(Boolean);
-
-// ── The options of one giveaway ───────────────────────────────────────────────
 
 /** Clean up whatever came in: unknown keys are dropped and every value is kept inside its limits. Returns the options to store. */
 function cleanOpts(raw = {}) {
@@ -88,8 +79,6 @@ function winnersText(g, winnerIds, o = optsOf(g)) {
   return '\n' + byTier(g, winnerIds, o).filter(t => t.ids.length).map((t, i) => `${MEDALS[i] || '🎁'} **${t.prize}**: ${t.ids.map(w => `<@${w}>`).join(' ')}`).join('\n');
 }
 
-// ── Making one ────────────────────────────────────────────────────────────────
-
 async function create({ guildId, channelId, prize, winners = 1, endsAt, startAt = null, hostId, reqRole = null, reqVoiceMin = null, reqAgeDays = null, opts = {}, repeatMs = null }) {
   const running = Number((await database.selectOne("SELECT COUNT(*) AS n FROM giveaways WHERE guild_id = ? AND status IN ('running','scheduled')", [String(guildId)]))?.n || 0);
   const cap = require('./limits').of(guildId, 'giveaways');
@@ -102,8 +91,6 @@ async function create({ guildId, channelId, prize, winners = 1, endsAt, startAt 
     [String(guildId), channelId, (prizeSummary(tiers) || String(prize)).slice(0, 200), Math.min(MAX_WINNERS, Math.max(1, total)), endsAt, hostId, start ? 'scheduled' : 'running', startAt, reqRole, reqVoiceMin, reqAgeDays, JSON.stringify(clean), repeat]);
   return database.selectOne('SELECT * FROM giveaways WHERE guild_id = ? ORDER BY id DESC LIMIT 1', [String(guildId)]);
 }
-
-// ── The post ──────────────────────────────────────────────────────────────────
 
 /** The entry rules as short lines for the post. */
 function rules(g, o = optsOf(g)) {
@@ -160,8 +147,6 @@ const button = (g) => {
 };
 const claimRow = (g) => new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`gw:claim:${g.id}`).setLabel('Claim prize').setEmoji('🏆').setStyle(ButtonStyle.Success));
 
-// ── Who may enter ─────────────────────────────────────────────────────────────
-
 /** Does this member meet the giveaway's rules? → null, or the reason they do not. */
 async function blocked(g, member, now = Date.now()) {
   const o = optsOf(g), have = member.roles.cache;
@@ -204,8 +189,6 @@ async function enter(interaction) {
   return true;
 }
 
-// ── Drawing ───────────────────────────────────────────────────────────────────
-
 /** Pick winners from people who are still in the server and still meet the rules. Members who qualify for a bonus are drawn more often. */
 async function draw(guild, g, count = Number(g.winners), exclude = [], rng = Math.random) {
   const o = optsOf(g), pool = [];
@@ -238,7 +221,7 @@ async function tellWinners(guild, g, winnerIds, channel) {
   for (const uid of winnerIds) {
     const m = guild.members.cache.get(uid) || await guild.members.fetch(uid).catch(() => null);
     const prize = byTier(g, csv(g.winner_ids), o).find(t => t.ids.includes(uid))?.prize || g.prize;
-    await m?.user?.send({ content: `${messages.plain('giveaway.winDm', g.guild_id, { prize, server: guild.name, claim: o.claimMin ? duration(o.claimMin * 60_000) : '' })}${link ? `\n${link}` : ''}`.trim(), allowedMentions: { parse: [] } }).catch(() => {});
+    await m?.user?.send({ components: require('./serverButton').sentFrom(guild, channel?.id, g.message_id), content: `${messages.plain('giveaway.winDm', g.guild_id, { prize, server: guild.name, claim: o.claimMin ? duration(o.claimMin * 60_000) : '' })}${link ? `\n${link}` : ''}`.trim(), allowedMentions: { parse: [] } }).catch(() => {});
   }
 }
 
@@ -326,8 +309,6 @@ async function reroll(guild, id, count = 1) {
   return { winners: more };
 }
 
-// ── Claiming ──────────────────────────────────────────────────────────────────
-
 /** The Claim button. */
 async function claim(interaction) {
   const id = Number(interaction.customId.split(':')[2]), g = await get(id);
@@ -370,8 +351,6 @@ async function expireClaims(client, now = Date.now()) {
   return n;
 }
 
-// ── Editing, deleting and listing ─────────────────────────────────────────────
-
 /** Change a giveaway that has not ended. `patch` may hold: prize/winners (or opts.tiers), endsAt, reqRole, reqVoiceMin, reqAgeDays, opts, repeatMs. → the new row, or null. */
 async function edit(guild, id, patch) {
   const g = await get(id); if (!g || g.guild_id !== guild.id || !['running', 'scheduled'].includes(g.status)) return null;
@@ -412,8 +391,6 @@ async function participants(guild, id) {
 
 const list = (guildId) => database.selectAll("SELECT * FROM giveaways WHERE guild_id = ? AND status IN ('running','scheduled') ORDER BY ends_at", [String(guildId)]);
 
-// ── Templates ─────────────────────────────────────────────────────────────────
-
 const templates = (guildId) => database.selectAll('SELECT * FROM giveaway_templates WHERE guild_id = ? ORDER BY name', [String(guildId)]);
 async function saveTemplate(guildId, name, data, by) {
   const clean = text(name, 40); if (!clean) throw Object.assign(new Error('Give the template a name.'), { said: true });
@@ -429,8 +406,6 @@ async function loadTemplate(guildId, id) {
   if (!row) return null; try { return { name: row.name, data: JSON.parse(row.opts) }; } catch { return null; }
 }
 const deleteTemplate = (guildId, id) => database.run('DELETE FROM giveaway_templates WHERE id = ? AND guild_id = ?', [Number(id), String(guildId)]);
-
-// ── The clock ─────────────────────────────────────────────────────────────────
 
 async function tick(client, now = Date.now()) {
   let n = 0;

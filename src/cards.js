@@ -4,18 +4,6 @@
  * Stored flat in the server's config (src/guildConfig.js) under a `welcome` or `leave` prefix, for example
  * welcomeFormat, welcomeStyle, welcomeCardTitle. A missing value means "use the default", so servers that never
  * customised anything keep looking exactly as before.
- *
- * Formats:
- *   card   the image, with the message above it                 (the original format)
- *   embed  an embed: title, text, avatar, footer and colour
- *   both   the image shown inside the embed
- *   text   just the message
- *
- * Placeholders (card title and subtitle, message, embed title, text and footer, welcome DM):
- *   {user} display name   {username} account name   {mention} @mention   {server} server name
- *   {count} member count  {ordinal} "1,204th"       {accountage} how old the account is
- *   {joined} how long they were here (leave posts)  {rules} the server's rules channel
- *   {age} {agenth} {date}  birthday posts: the age (when shown), "21st", and "14 March"
  */
 
 const { getGuildConfig } = require('./guildConfig');
@@ -94,11 +82,19 @@ const ordinal = (n) => {
 };
 
 /** The facts about a member that placeholders can use. */
+/** Who invited this new member and how many invites that person has (from invite tracking, when it is on). */
+const inviterName = (member) => {
+  const r = member.guild && require('./inviteTracker').recentFor(member); if (!r?.inviterId || r.fake) return 'someone';
+  const m = member.guild.members.cache.get(r.inviterId); return m?.displayName || m?.user?.username || 'someone';
+};
+const invitesOf = (member) => { const r = member.guild && require('./inviteTracker').recentFor(member); return r?.inviterId && !r.fake ? r.total : 0; };
+
 function contextFor(member, { count, joinedMs = null, returning = false } = {}) {
   const guild = member.guild, user = member.user || member;
   const total = count ?? guild.memberCount;
   return {
     user: member.displayName || user.username, username: user.username, mention: `${member}`, server: guild.name,
+    inviter: inviterName(member), invites: String(invitesOf(member)),
     count: total, ordinal: ordinal(total), accountage: age(Date.now() - (user.createdTimestamp || Date.now())),
     joined: joinedMs == null ? 'a while' : age(joinedMs), rules: guild.rulesChannelId ? `<#${guild.rulesChannelId}>` : 'the rules', returning,
   };
@@ -118,6 +114,8 @@ function fill(text, ctx) {
     .replace(/\{age\}/gi, ctx.age ?? '')
     .replace(/\{agenth\}/gi, ctx.agenth ?? '')
     .replace(/\{date\}/gi, ctx.date ?? '')
+    .replace(/\{inviter\}/gi, ctx.inviter ?? 'someone')
+    .replace(/\{invites\}/gi, ctx.invites ?? '0')
     .replace(/\{rules\}/gi, ctx.rules ?? 'the rules');
 }
 
@@ -132,8 +130,10 @@ function parseColour(input) {
  * Everything needed to post: the text above, the card image options and the embed.
  * A returning member gets the "welcome back" text in place of the normal text, when the server wrote one.
  */
-function compose(guildId, type, ctx) {
+function compose(guildId, type, ctx, look = null) {
   const o = options(guildId, type);
+  if (look?.format && FORMATS[look.format]) { o.format = look.format; o.card = look.format === 'card' || look.format === 'both'; }   // /demo tries the other looks without saving anything
+  if (look?.style && STYLES[look.style]) o.style = look.style;
   const forImage = { ...ctx, mention: ctx.user };
   const back = ctx.returning && o.backText;
   const embedLike = o.format === 'embed' || o.format === 'both';

@@ -37,7 +37,7 @@ const TTL = 20 * 60_000;
 const screens = new Map();   // screen id → { plan state }
 
 /** Which /setup page each feature lives on, for the Back buttons. */
-const PAGE_OF = { logs: 'logs', checkpoint: 'checkpoint', birthdays: 'birthdays', tempvoice: 'tempvoice', statchan: 'statchan' };
+const PAGE_OF = { logs: 'logs', checkpoint: 'checkpoint', birthdays: 'birthdays', tempvoice: 'tempvoice', statchan: 'statchan', invites: 'invites', tickets: 'tickets', applications: 'applications', 'applications-log': 'applications' };
 
 const sweep = () => { const now = Date.now(); for (const [k, v] of screens) if (v.expires < now) screens.delete(k); };
 const icon = (kind) => (kind === 'voice' ? '🔊' : '#');
@@ -47,8 +47,6 @@ function tidyName(name, kind) {
   const text = String(name ?? '').trim().slice(0, 100);
   return kind === 'voice' ? text : text.toLowerCase().replace(/\s+/g, '-');
 }
-
-// ── Remembering what was made ─────────────────────────────────────────────────
 
 const remembered = (guildId, feature) => (getGuildConfig(guildId).madeChannels?.[feature] || []);
 function remember(guildId, feature, entries) {
@@ -81,8 +79,6 @@ async function removeMade(guild, feature, by) {
   forget(guild.id, feature);
   return removed;
 }
-
-// ── The screen ────────────────────────────────────────────────────────────────
 
 function view(sid, st) {
   const { plan, guild } = st;
@@ -135,8 +131,6 @@ async function open(interaction, plan) {
   return interaction.isMessageComponent?.() ? interaction.update(v) : interaction.reply({ ...v, flags: eph });
 }
 
-// ── Creating ──────────────────────────────────────────────────────────────────
-
 async function create(st, by) {
   const { guild, plan } = st;
   const chosen = plan.items.filter(i => i.on);
@@ -169,8 +163,6 @@ async function create(st, by) {
   remember(guild.id, plan.feature, created.map(c => ({ ...c, categoryId: category?.id || null, categoryMade: madeCategory })));
   return { ok: true, created, category, madeCategory };
 }
-
-// ── Answering buttons ─────────────────────────────────────────────────────────
 
 const fromScreen = (interaction) => !!(interaction.isFromMessage?.() || interaction.isMessageComponent?.());
 const gone = (interaction) => (fromScreen(interaction)

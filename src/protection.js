@@ -45,8 +45,6 @@ const LEVELS = {
 };
 const ORDER = ['off', 'light', 'standard', 'strict'];
 
-// ── Reading what a server has now ─────────────────────────────────────────────
-
 const nukeState = (guildId) => { const c = getGuildConfig(guildId); return Object.fromEntries(NUKE_KEYS.filter(k => c[k] !== undefined).map(k => [k, c[k]])); };
 const subset = (have, want) => Object.entries(want).every(([k, v]) => (v && typeof v === 'object' && !Array.isArray(v) ? subset(have?.[k] || {}, v) : have?.[k] === v));
 
@@ -62,8 +60,6 @@ function current(guildId) {
   }
   return 'custom';
 }
-
-// ── What a level would change (for the preview) ───────────────────────────────
 
 const yes = (v) => (v ? 'on' : 'off');
 const FILTER_NAMES = Object.fromEntries(Object.entries(automod.FILTERS).map(([k, f]) => [k, f.label]));
@@ -88,8 +84,6 @@ function plan(guildId, level) {
 
 /** What stays exactly as the server set it. */
 const UNTOUCHED = 'Not changed by any level: channels, log channels, exempt roles, trusted people, blocked words and sites, the Do not post channel and verification.';
-
-// ── Applying and undoing ──────────────────────────────────────────────────────
 
 function apply(guildId, level) {
   const l = LEVELS[level];

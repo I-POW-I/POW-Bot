@@ -1,13 +1,6 @@
 /**
  * The call card: a small control message the bot posts in a voice channel's own text chat when it joins, so the people in the
  * call can move it or send it away without leaving the call. Off until a server turns it on (/setup > Voice panel > Call card).
- *
- * What a server chooses: the look (embed or container), which buttons, the Move and Leave wording and colour, the accent colour,
- * the title and text, who can press the buttons, and whether the card is removed when the bot leaves or kept (then it says so).
- *
- * The buttons are the voice panel's own (bot_move:call, bot_leave:call, ...), so the confirmation steps are the same.
- * Posted by voicePanel.connect; removed when the connection is cleared (connectionStore). The message is remembered in the
- * server's settings so it can still be removed after a restart.
  */
 
 const {

@@ -5,19 +5,6 @@
  *   maintenance: { enabled, message, since, by },
  *   features:    { streamerAlerts, gameAlerts },        // global kill switches (default on)
  *   blacklist:   { users: { id: {reason, at, by, until?} }, guilds: { id: {reason, at, by, until?} } },   // until = when a temporary block ends
- *   audit:       [ { at, action, actor, guild, details } ],   // last 1000 changes
- *   beta:        { <feature>: { guilds: { <serverId>: true } } },   // a feature in beta works only for the servers listed (see features.js)
- *   resetUndo:   { <serverId>: [ { id, at, scope, config, rows } ] },   // what a settings reset removed, kept 7 days (see serverSettings.js)
- *   alerts:      { webhookUrl, webhookId, dm, levels, digestMinutes, memoryPercent },   // set by /owner alerts → Set up (Discloud variables override these)
- *   presence:    { status, rotateSeconds, list }       // bot status line, managed in /owner (see presence.js)
- *   announce:    { lastChannels: { guildId: channelId } }   // channels the owner chose for earlier announcements
- *   logLocks:    { all, guilds: { id: true } }          // servers whose log settings only the owner can change (see logs.locked)
- *   backup:      { lastAt, size, scope, error, failedAt, level, leftOut, full }   // the weekly backup (see backup.js)
- *   restarts:    [ ms timestamps of automatic restarts ],
- *   pendingRestart: { reason, by, requestedAt, memory… }      // read after the restart
- * }
- *
- * Kept in memory and written through, so checking it on every interaction is free.
  */
 
 const fs   = require('fs');
@@ -105,8 +92,6 @@ const get = () => load();
 
 /** Change settings: update(cfg => { cfg.maintenance.enabled = true; }) */
 function update(mutator) { const s = load(); mutator(s); save(); return s; }
-
-// ── Convenience helpers ───────────────────────────────────────────────────────
 
 const isMaintenance  = () => load().maintenance.enabled === true;
 const featureEnabled = (name, guildId = null) => load().features[name] !== false && !(guildId && isLocked(guildId, name)) && !(guildId && isBetaBlocked(guildId, name));

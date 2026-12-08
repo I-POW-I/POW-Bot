@@ -14,8 +14,6 @@ const { getGuildConfig, setGuildConfig, listGuildIds } = require('./guildConfig'
 const TITLE_MAX = 256, BODY_MAX = 3800;
 const clip = (t, n) => String(t ?? '').slice(0, n);
 
-// ── Placeholders ──────────────────────────────────────────────────────────────
-
 const VARS = {
   server:   { label: 'The server name',                     sample: 'Night Owls' },
   needed:   { label: 'How many are needed',                 sample: '10 entrants' },
@@ -73,8 +71,6 @@ const VARS = {
   owner:    { label: 'The server owner',                   sample: '@Morgan' },
   name:     { label: 'A name',                             sample: 'Movie night' },
 };
-
-// ── The messages ──────────────────────────────────────────────────────────────
 
 const CP_REASON = 'because you posted in a channel that exists only to catch spam bots and hacked accounts';
 const FREE_AGAIN = 'If this was really you, you are free to rejoin. If your account was hacked, change your password and turn on two factor authentication first.';
@@ -310,8 +306,6 @@ const get = (key) => BY_KEY.get(key) || null;
 const plain = (key, guildId, vars = {}) => render(key, guildId, vars).description;
 const preset = (m, id) => m.presets.find(p => p.id === id) || m.presets[0];
 
-// ── What the owner chose ──────────────────────────────────────────────────────
-
 const store = () => globalConfig.get().messages || {};
 /** The only messages servers may change until the owner unlocks more: the verification message and the Do not post post. Welcome and leave posts have their own designer, temp voice names their own setting, and a giveaway's post is worded in the giveaway's own panel. Everything else starts locked. */
 const OPEN_FOR_SERVERS = new Set([
@@ -355,8 +349,6 @@ function reset(key) { globalConfig.update(c => { if (c.messages) delete c.messag
 function setServersMayChange(key, on) { save(key, s => { s.serversMayChange = !!on; }); }
 const isChanged = (key) => !!store()[key] && (store()[key].preset && store()[key].preset !== get(key)?.presets[0].id || Object.keys(store()[key].edited || {}).length > 0 || !!store()[key].custom || (store()[key].serversMayChange !== undefined && store()[key].serversMayChange !== openByDefault(key)));
 
-// ── What a server chose ───────────────────────────────────────────────────────
-
 const overrides = (guildId) => getGuildConfig(guildId).messageOverrides || {};
 const serverText = (guildId, key) => guildId && setting(key).serversMayChange ? overrides(guildId)[key] || null : null;
 /** How many servers have their own wording for a message (kept even while it is locked, but not shown). */
@@ -378,8 +370,6 @@ function setServerText(guildId, key, title, body, colour) {
   setGuildConfig(guildId, { messageOverrides: o });
   return { ok: true };
 }
-
-// ── Putting it together ───────────────────────────────────────────────────────
 
 /** Fill in {placeholders}. Unknown ones become empty rather than showing braces to members. */
 const fill = (text, vars) => String(text ?? '').split('\n')

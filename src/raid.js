@@ -5,9 +5,6 @@
  *   Raid mode      While it is on, new members who match the server's rule are actioned (kick, timeout or ban),
  *                  and invites are paused so no new people can come in. It ends after a set time, or when staff end it.
  *   Account gate   Accounts younger than a chosen age are actioned on arrival, whether or not a raid is happening.
- *
- * Staff choose every number and every response in /setup > Raid protection. Settings live in the server's config
- * under `raid`. Nothing about joins is stored beyond the existing 90 day join history.
  */
 
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
@@ -57,8 +54,6 @@ const patch = (guildId, obj) => save(guildId, { ...settings(guildId), ...obj });
 
 const clamp = (v, lo, hi, fallback) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback; };
 
-// ── What counts as a match ────────────────────────────────────────────────────
-
 const isDefaultAvatar = (user) => !user.avatar;
 const accountAge = (user) => Date.now() - (user.createdTimestamp || Date.now());
 
@@ -68,16 +63,12 @@ function matchesMode(user, s) {
   return { all: true, young, noavatar: bare, either: young || bare }[s.modeTarget];
 }
 
-// ── Doing something about a member ────────────────────────────────────────────
-
 async function actOn(member, action, reason, s) {
   const moderation = require('./moderation');
   const result = await moderation.auto(member.guild, member.user, member, { action, reason, durationMs: action === 'timeout' ? DAY : null, log: false });
   if (result.ok) patch(member.guild.id, { caught: settings(member.guild.id).caught + 1 });
   return result;
 }
-
-// ── Alerts ────────────────────────────────────────────────────────────────────
 
 async function alertChannel(guild, s) {
   const id = require('./logs').dest(guild, 'botRaid', { override: s.alertChannelId });   // a kind in Logs > Bot protection: switched off there, no alert is written
@@ -92,8 +83,6 @@ async function alert(guild, s, embed) {
     .catch(err => log('WARN', 'Raid protection: could not post the alert', { guild: guild.name, err }));
   return true;
 }
-
-// ── Raid mode ─────────────────────────────────────────────────────────────────
 
 const isActive = (s) => !!s.active && (s.until === 0 || s.until > Date.now());
 
@@ -144,8 +133,6 @@ function startTimer(client) {
   setInterval(tick, MINUTE).unref?.();
   tick();
 }
-
-// ── Joins ─────────────────────────────────────────────────────────────────────
 
 const recent = new Map();   // guild id -> [{ at, id }]
 const alertedAt = new Map();

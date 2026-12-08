@@ -9,6 +9,8 @@ module.exports = {
   once: false,
 
   async execute(message) {
+    if (!message.guild) return;   // direct messages (applications by DM) are read by their own collector, never by the server tools below
+    require('../src/tickets').noteMessage(message).catch(err => log('WARN', 'Ticket message note failed', { err }));
     require('../src/checkpoint').handleMessage(message).catch(err => log('WARN', 'Security Check Point error', { err }));
     require('../src/automod').handleMessage(message).catch(err => log('WARN', 'AutoMod error', { err }));
     require('../src/customReplies').handleMessage(message).catch(err => log('WARN', 'Custom reply error', { err }));

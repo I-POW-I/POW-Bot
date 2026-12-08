@@ -1,13 +1,6 @@
 /**
  * Create channels for a feature in one go: a category, one channel per entry, and who may see them.
  * Used by /setup > Logs > Create log channels, and ready for other features that need channels of their own.
- *
- *   createChannels(guild, { categoryName, channels: [{ key, name, topic }], viewerRoleIds, extraBotPerms, reason })
- *     -> { ok: true, category, created: [{ key, id, name }], reusedCategory }
- *     -> { ok: false, error }   plain words, nothing half-made is left behind unless some channels were already created
- *
- * Channels are private: @everyone cannot see them, the chosen roles can read (not write), and the bot can post. Anyone with
- * Administrator sees them anyway. An existing category with the same name is reused.
  */
 
 const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
@@ -45,4 +38,4 @@ async function createChannels(guild, { categoryName = 'Logs', channels, viewerRo
   return { ok: true, category, created, reusedCategory };
 }
 
-module.exports = { createChannels, BOT_PERMS };
+module.exports = { createChannels, overwrites, BOT_PERMS };

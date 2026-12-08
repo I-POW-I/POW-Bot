@@ -24,6 +24,9 @@ const PERMS = {
   trialMod: bits('ManageMessages', 'ModerateMembers', 'MuteMembers', 'MoveMembers', 'ManageThreads'),
   support: bits('ManageMessages', 'ManageThreads', 'MuteMembers', 'MoveMembers'),
   trialSupport: bits('ManageThreads', 'MuteMembers'),
+  // What every member needs to take part. Added to the Member role, never taken away from it (see ADDITIVE).
+  member: bits('ViewChannel', 'SendMessages', 'SendMessagesInThreads', 'ReadMessageHistory', 'AddReactions', 'EmbedLinks', 'AttachFiles', 'UseExternalEmojis', 'UseExternalStickers',
+    'CreatePublicThreads', 'Connect', 'Speak', 'UseVAD', 'Stream', 'ChangeNickname', 'UseApplicationCommands'),
 };
 
 const line = (text) => `────── ${text} ──────`;
@@ -38,6 +41,7 @@ const ROLES = [
   { name: 'Trial Moderator', colour: 0x5DCAA5, hoist: true, perms: 'trialMod' },
   { name: 'Support Team', colour: 0x7F77DD, hoist: true, perms: 'support' },
   { name: 'Trial Support Team', colour: 0xAFA9EC, hoist: true, perms: 'trialSupport' },
+  { name: 'Member', perms: 'member', noHeader: true },
   { name: line('Special roles'), divider: true },
   { name: 'Bot Perms', colour: 0x888780 },
   { name: 'Beta Tester', colour: 0x639922, hoist: true },
@@ -57,12 +61,15 @@ const ROLES = [
 /** Which roles are shown under which divider. The bot gives the divider to anyone who holds one of them. */
 const HEADERS = (() => {
   const out = []; let cur = null;
-  for (const r of ROLES) { if (r.divider) { cur = { header: r.name, roles: [] }; out.push(cur); } else if (cur) cur.roles.push(r.name); }
+  for (const r of ROLES) { if (r.divider) { cur = { header: r.name, roles: [] }; out.push(cur); } else if (cur && !r.noHeader) cur.roles.push(r.name); }
   return out;
 })();
 
 /** The voice ladder: hours spent in voice → rank. Linked to the rank roles above when the kit is added. */
 const VOICE_RANKS = [{ hours: 5, name: 'Newcomer' }, { hours: 25, name: 'Regular' }, { hours: 100, name: 'Veteran' }];
+
+/** Roles the kit only ever adds to: it gives them the permissions listed and takes nothing away, whatever else the owner has set on them. */
+const ADDITIVE = ['Member'];
 
 const STAFF = ['Owner', 'Management', 'Admin', 'Moderator', 'Trial Moderator', 'Support Team', 'Trial Support Team'];
 const MOD_UP = ['Owner', 'Management', 'Admin', 'Moderator'];
@@ -117,6 +124,7 @@ const CATEGORIES = [
     { name: `${A}start-here`, topic: 'New here? Start with this one. It is short, promise.', readOnly: true },
     { name: `${A}rules`, topic: 'The few rules we have. Keep it kind and keep it sensible.', readOnly: true },
     { name: `${A}faq`, topic: 'Quick answers to what people ask us most. Not here? Ask in get-help.', readOnly: true },
+    { name: `${A}command-list`, topic: 'Every command the bot has and what it does. Staff commands only show up for people with the right permissions.', readOnly: true },
     { name: `${A}announcements`, kind: 'news', topic: 'Releases, changes and anything big. Grab the Announcements role in roles if you want a ping.', readOnly: true },
     { name: `${A}status-updates`, kind: 'news', topic: 'If the bot is down or acting weird, you will hear it here first.', readOnly: true },
     { name: `${A}roles`, topic: 'Pick your own roles. Pings, giveaways, beta news and so on.', readOnly: true },
@@ -126,7 +134,7 @@ const CATEGORIES = [
       topic: 'Stuck on something? Start a post with a clear title, say what you tried and what happened, and pick a tag. One problem per post, please. We answer when we can, so no need to ping anyone.' },
     { name: `${A}bug-reports`, kind: 'forum', tags: FORUM_BUGS,
       topic: 'Something broken? Tell us what you did, what you expected and what actually happened. Screenshots help a lot. Have a quick look through the open posts first so we do not get the same report twice.' },
-    { name: `${A}suggestions`, topic: 'Got an idea for the bot? Use /suggest and people can vote on it. One idea at a time.' },
+    { name: `${A}suggestions`, topic: 'Got an idea for the bot? Use /suggest new and people can vote on it. One idea at a time.' },
     { name: `${A}try-the-bot`, topic: 'Try the bot without installing it. Use /demo and see what its alerts and posts would look like. Only you see the replies and nothing is saved.' },
   ] },
   { name: cat('💬', 'COMMUNITY'), channels: [
@@ -163,7 +171,7 @@ const CATEGORIES = [
 
 const KIND = { text: T.GuildText, voice: T.GuildVoice, news: T.GuildAnnouncement, forum: T.GuildForum };
 
-function layout() {
+function layout({ memberAccess = false } = {}) {
   const out = { v: 1, roles: [], channels: [] };
   ROLES.forEach((r, i) => out.roles.push({
     id: `r${i + 1}`, name: r.name, colour: r.colour || 0, hoist: !!r.hoist, mentionable: false,
@@ -176,6 +184,7 @@ function layout() {
   CATEGORIES.forEach((c, ci) => {
     const catId = `c${++n}`;
     const base = c.only ? see(c.only, c.logs) : [];
+    if (memberAccess && !c.only) base.push({ id: idOf('Member'), type: 0, allow: SEE, deny: '0' });
     out.channels.push({ id: catId, name: c.name, type: T.GuildCategory, parent: null, position: ci, topic: null, nsfw: false, slow: 0, bitrate: null, limit: null, overwrites: base.map(o => ({ ...o })) });
     c.channels.forEach((ch, i) => {
       const over = (ch.only ? see(ch.only, c.logs) : base).map(o => ({ ...o }));
@@ -189,6 +198,10 @@ function layout() {
           else over.push({ id, type: 0, allow: bits('SendMessages', 'SendMessagesInThreads', 'EmbedLinks', 'AttachFiles'), deny: '0' });
         }
       }
+      if (memberAccess && !ch.only && !c.only) {
+        const talk = !ch.readOnly && !c.logs, id = idOf('Member');
+        if (!over.some(o => o.id === id)) over.push({ id, type: 0, allow: ch.kind === 'voice' ? SEE_AND_TALK : talk ? SEE_AND_TALK : SEE, deny: '0' });
+      }
       out.channels.push({
         id: `c${++n}`, name: ch.name, type: KIND[ch.kind || 'text'], parent: catId, position: i, topic: ch.topic || null, nsfw: false,
         slow: ch.slow || 0, bitrate: null, limit: ch.limit || null, overwrites: over, ...(ch.tags ? { tags: ch.tags.map(t => ({ name: t.name, emoji: t.emoji || null, moderated: !!t.moderated })) } : {}),
@@ -201,8 +214,8 @@ function layout() {
 /** Names the rest of the kit refers to. */
 const NAMES = {
   start: `${A}start-here`, rules: `${A}rules`, faq: `${A}faq`, announcements: `${A}announcements`, status: `${A}status-updates`, roles: `${A}roles`,
-  help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, tryit: `${A}try-the-bot`,
+  help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, tryit: `${A}try-the-bot`, commands: `${A}command-list`,
   chat: `${A}chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
 };
 
-module.exports = { ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };
+module.exports = { ADDITIVE, ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };

@@ -4,23 +4,6 @@
  * Instead of asking Twitch "is X live?" every 60 seconds, Twitch tells the bot the
  * moment a stream starts or stops. Polling stays on as a slow safety net (see
  * streamerPoller.js), so nothing is lost if this is down.
- *
- * How it works (no public URL, no user login needed — fine for Discloud):
- *   1. Create (or reuse) a Twitch "conduit" with 1 shard, using the same app
- *      credentials you already set (TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET).
- *   2. Open a WebSocket to Twitch and assign it to the conduit's shard.
- *   3. Subscribe to stream.online + stream.offline for every Twitch streamer in the
- *      database (re-synced every 5 minutes and whenever /streamers changes).
- *   4. When an event arrives, hand the streamer's login to the poller, which posts
- *      or removes the Discord message exactly like it always has.
- *
- * Why a conduit? Plain WebSocket EventSub needs a user token and is capped at a
- * total cost of 10 (about 5 streamers). Conduits use the app token and the normal
- * 10,000 limit.
- *
- * Set TWITCH_EVENTSUB=off to disable. IMPORTANT: if you run a second copy of the bot
- * with the SAME Twitch app (e.g. a dev bot), disable it there — two sessions would
- * fight over the one shard.
  */
 
 const { log }            = require('../logger');
@@ -64,15 +47,11 @@ function wsImpl() {
   try { return require('ws'); } catch { return null; }
 }
 
-// ── Public state ──────────────────────────────────────────────────────────────
-
 /** True when events are flowing, i.e. polling can safely slow down. */
 function isHealthy() { return started && healthy && !!socket; }
 
 /** True when push events fully cover this streamer (both online + offline). */
 function covers(login) { return isHealthy() && covered.has(String(login).toLowerCase()); }
-
-// ── Conduit ───────────────────────────────────────────────────────────────────
 
 async function ensureConduit() {
   const list = await helixRequest('GET', 'eventsub/conduits');
@@ -103,8 +82,6 @@ async function assignShard(sessionId) {
 
   assignedSession = sessionId;
 }
-
-// ── Subscriptions ─────────────────────────────────────────────────────────────
 
 async function resolveIds(logins) {
   const need = logins.filter(l => !loginToId.has(l));
@@ -202,8 +179,6 @@ function scheduleSync(delay) {
   syncTimer = setTimeout(() => { runSync(); }, delay);
   syncTimer.unref?.();
 }
-
-// ── WebSocket ─────────────────────────────────────────────────────────────────
 
 function armWatchdog(ms) {
   clearTimeout(watchdog);
@@ -328,8 +303,6 @@ async function handleMessage(ws, replacing, raw) {
     scheduleSync(1_000);
   }
 }
-
-// ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 /**
  * Start EventSub. Resolves true if it's running, false if it can't (no credentials,

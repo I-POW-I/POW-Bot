@@ -89,7 +89,6 @@ module.exports = {
 
   async execute(oldState, newState) {
     require('../src/tempVoice').onVoice(oldState, newState).catch(() => {});   // join-to-create rooms: runs on its own and never delays the logs
-    // ── Anti-Drag Verification Block ──────────────────────────────────────────
     if (newState.id === newState.client.user.id) {
       const oldChannel = oldState.channel;
       const newChannel = newState.channel;
@@ -131,7 +130,6 @@ module.exports = {
         }
       }
     }
-    // ──────────────────────────────────────────────────────────────────────────
 
     const member = newState.member || oldState.member;
     if (!member || member.user.bot) return;
@@ -141,7 +139,6 @@ module.exports = {
     const newChannel = newState.channel;
     const key        = `${guild.id}_${member.user.id}`;
 
-    // ── Join ──────────────────────────────────────────────────────────────────
     if (!oldChannel && newChannel) {
       joinTimes.set(key, Date.now());
       await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
@@ -155,7 +152,6 @@ module.exports = {
       return;
     }
 
-    // ── Leave ─────────────────────────────────────────────────────────────────
     if (oldChannel && !newChannel) {
       const duration = joinTimes.has(key)
         ? formatDuration(Date.now() - joinTimes.get(key))
@@ -187,7 +183,6 @@ module.exports = {
       return;
     }
 
-    // ── Move between channels ─────────────────────────────────────────────────
     if (oldChannel && newChannel && oldChannel.id !== newChannel.id) {
       await endSession(member.user.id, guild.id);
       await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
@@ -207,7 +202,6 @@ module.exports = {
       return;
     }
 
-    // ── Server mute/unmute ────────────────────────────────────────────────────
     if (oldState.serverMute !== newState.serverMute) {
       const mod = await getMuteDeafMod(guild, member.id);
       await sendLog(guild, base(member,
@@ -221,7 +215,6 @@ module.exports = {
       return;
     }
 
-    // ── Server deafen/undeafen ────────────────────────────────────────────────
     if (oldState.serverDeaf !== newState.serverDeaf) {
       const mod = await getMuteDeafMod(guild, member.id);
       await sendLog(guild, base(member,
@@ -235,7 +228,6 @@ module.exports = {
       return;
     }
 
-    // ── Stream start/stop ─────────────────────────────────────────────────────
     if (oldState.streaming !== newState.streaming) {
       if (newState.streaming) {
         streamTimes.set(key, Date.now());

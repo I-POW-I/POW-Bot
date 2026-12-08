@@ -3,14 +3,8 @@
  *
  * Saved per server as
  *   roleMenus: [{ id, channelId, messageId, title, description, colour, type, mode, roleIds: [],
- *                 items: { <roleId>: { label, emoji, description } }, requiredRoleId, maxRoles }]
- *
- * type  'select' a drop-down (the default, and what every older menu is) · 'buttons' one button per role · 'reactions' react to get the role
- * mode  'multi' normal: choosing a role again takes it away · 'single' unique: one role from the menu at a time
- *       'add' add only: members can get roles but not hand them back · 'remove' remove only: choosing a role takes it away
- *
- * Every control carries `rolemenu:<menu id>` (plus `:<role id>` on a button), so a menu keeps working after a restart. A menu can be
- * changed after it is posted: refresh() rewrites the message in place.
+ *                 items: { <roleId>: { label, emoji, description, limit } }, requiredRoleId, maxRoles,
+ *                 expireMin (roles run out after this many minutes, 0 = never), clearButton (a "Clear my roles" button), sort ('chosen' | 'name' | 'position') }]
  */
 
 const { ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
@@ -18,11 +12,13 @@ const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
 const roleGuard = require('./roleGuard');
 const looks = require('./ui/looks');
+const timers = require('./roleTimers');
 
 const MAX_MENUS = 5;
 const TYPES = { select: 'Drop-down', buttons: 'Buttons', reactions: 'Reactions' };
-const MAX_ROLES_OF = { select: 25, buttons: 25, reactions: 20 };
-const MAX_ROLES = 25;
+const PER_SELECT = 25, MAX_ROLES_OF = { select: 75, buttons: 25, reactions: 20 };
+const MAX_ROLES = 75;
+const SORTS = { chosen: 'As chosen', name: 'A to Z', position: 'By role order' };
 const MODES = {
   multi:  { label: 'Normal',      desc: 'Choosing a role again takes it away' },
   single: { label: 'Unique',      desc: 'Only one role from the menu at a time' },
@@ -35,7 +31,16 @@ const saveMenus = (guildId, list) => setGuildConfig(guildId, { roleMenus: list }
 const newId = () => Math.random().toString(36).slice(2, 8);
 const typeOf = (m) => TYPES[m.type] ? m.type : 'select';
 const modeOf = (m) => MODES[m.mode] ? m.mode : 'multi';
-const maxRolesFor = (type) => MAX_ROLES_OF[type] || MAX_ROLES;
+const maxRolesFor = (type) => MAX_ROLES_OF[type] || PER_SELECT;
+const sortOf = (m) => (SORTS[m.sort] ? m.sort : 'chosen');
+/** The menu's roles that still exist, in the order the menu shows them. */
+function rolesOf(guild, menu) {
+  const list = menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
+  const sort = sortOf(menu);
+  if (sort === 'name') list.sort((a, b) => itemOf(menu, a).label.localeCompare(itemOf(menu, b).label, undefined, { sensitivity: 'base' }));
+  else if (sort === 'position') list.sort((a, b) => b.position - a.position);
+  return list;
+}
 
 /** An emoji written the way people type it: a normal emoji, or a custom one as <:name:id> or <a:name:id>. Anything else is not one. */
 const CUSTOM = /^<(a?):(\w{2,32}):(\d{15,21})>$/;
@@ -73,7 +78,7 @@ const BUTTON_STYLES = { grey: { label: 'Grey', style: ButtonStyle.Secondary }, b
 
 function build(guild, menu) {
   const type = typeOf(menu), mode = modeOf(menu);
-  const roles = menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean).slice(0, maxRolesFor(type));
+  const roles = rolesOf(guild, menu).slice(0, maxRolesFor(type));
   if (!roles.length) throw Object.assign(new Error('This menu has no roles left: pick at least one role that exists.'), { code: 'NO_ROLES' });   // Discord refuses a drop-down with no options
   const lines = roles.map(r => { const it = itemOf(menu, r); return `${it.emoji ? `${it.emoji} ` : ''}<@&${r.id}>${it.description ? ` · ${it.description}` : ''}`; });
   const hint = { select: { multi: 'Pick any', single: 'Pick one', add: 'Pick any · roles cannot be taken back here', remove: 'Pick the roles to take off' },
@@ -82,6 +87,8 @@ function build(guild, menu) {
   const spec = { title: menu.title, hint, rows: [], blocks: [] };
   if (menu.description) spec.blocks.push({ type: 'text', value: menu.description });
   spec.blocks.push({ type: 'section', name: 'Roles', value: lines.join('\n').slice(0, 1000), bare: true });
+  const clear = menu.clearButton === true && mode !== 'add' && type !== 'reactions';
+  const clearButton = () => new ButtonBuilder().setCustomId(`rolemenu:${menu.id}:clear`).setLabel('Clear my roles').setStyle(ButtonStyle.Secondary);
   if (type === 'buttons') {
     roles.forEach((r, i) => {
       if (i % 5 === 0) spec.rows.push(new ActionRowBuilder());
@@ -89,11 +96,18 @@ function build(guild, menu) {
       if (it.emoji) b.setEmoji(forComponent(it.emoji));
       spec.rows[spec.rows.length - 1].addComponents(b);
     });
+    if (clear) { const last = spec.rows[spec.rows.length - 1]; if (last.components.length < 5) last.addComponents(clearButton()); else if (spec.rows.length < 5) spec.rows.push(new ActionRowBuilder().addComponents(clearButton())); }
   } else if (type !== 'reactions') {
-    const select = new StringSelectMenuBuilder().setCustomId(`rolemenu:${menu.id}`).setPlaceholder(mode === 'remove' ? 'Choose roles to take off…' : mode === 'single' ? 'Choose a role…' : 'Choose your roles…')
-      .setMinValues(0).setMaxValues(mode === 'single' ? 1 : roles.length)
-      .addOptions(roles.map(r => { const it = itemOf(menu, r), o = { label: it.label, value: r.id }; if (it.description) o.description = it.description; if (it.emoji) o.emoji = forComponent(it.emoji); return o; }));
-    spec.rows.push(new ActionRowBuilder().addComponents(select));
+    const pages = Math.ceil(roles.length / PER_SELECT);
+    for (let p = 0; p < pages; p++) {
+      const part = roles.slice(p * PER_SELECT, (p + 1) * PER_SELECT), tail = pages > 1 ? ` (${p + 1}/${pages})` : '';
+      const select = new StringSelectMenuBuilder().setCustomId(p === 0 ? `rolemenu:${menu.id}` : `rolemenu:${menu.id}:p${p}`)
+        .setPlaceholder(`${mode === 'remove' ? 'Choose roles to take off…' : mode === 'single' ? 'Choose a role…' : 'Choose your roles…'}${tail}`)
+        .setMinValues(0).setMaxValues(mode === 'single' ? 1 : part.length)
+        .addOptions(part.map(r => { const it = itemOf(menu, r), o = { label: it.label, value: r.id }; if (it.description) o.description = it.description; if (it.emoji) o.emoji = forComponent(it.emoji); return o; }));
+      spec.rows.push(new ActionRowBuilder().addComponents(select));
+    }
+    if (clear) spec.rows.push(new ActionRowBuilder().addComponents(clearButton()));
   }
   // Menus made before formats existed keep the plain embed they always had. A bare role list ("Roles" heading left out) is used for it.
   const look = looks.resolve(menu.look ? { ...menu.look, colour: Number.isInteger(menu.colour) ? menu.colour : undefined } : { style: 'embed', banner: false, colour: Number.isInteger(menu.colour) ? menu.colour : undefined });
@@ -145,7 +159,31 @@ async function refresh(guild, menu) {
   }
 }
 
-// ── Using a menu ──────────────────────────────────────────────────────────────
+/**
+ * "Check and fix this menu": take out roles that were deleted, clear a required role that was deleted, and bring the posted message up to date
+ * (posting it again if it is gone). Returns { menu, changes: [text], issues: [text] }; the caller saves `menu`. Problems I cannot fix are listed as issues.
+ */
+async function fix(guild, menu) {
+  const next = { ...menu, roleIds: [...menu.roleIds], items: { ...(menu.items || {}) } }, changes = [], issues = [];
+  const gone = next.roleIds.filter(id => !guild.roles.cache.has(id));
+  if (gone.length) { next.roleIds = next.roleIds.filter(id => guild.roles.cache.has(id)); for (const id of gone) delete next.items[id]; changes.push(`Took ${gone.length} deleted role${gone.length === 1 ? '' : 's'} out of the menu.`); }
+  if (next.requiredRoleId && !guild.roles.cache.has(next.requiredRoleId)) { next.requiredRoleId = null; changes.push('The role needed to use the menu was deleted, so anyone can use it now.'); }
+  const over = maxRolesFor(typeOf(next)); if (next.roleIds.length > over) issues.push(`A ${TYPES[typeOf(next)].toLowerCase()} menu holds up to ${over} roles, and this one has ${next.roleIds.length}.`);
+  if (typeOf(next) === 'reactions') { const none = next.roleIds.filter(id => !cleanEmoji(next.items[id]?.emoji)); if (none.length) issues.push(`A reaction menu needs an emoji on every role. Missing for ${none.map(id => `<@&${id}>`).join(' ')}.`); }
+  issues.push(...problems(guild, next.roleIds));
+  if (!next.roleIds.length) { issues.push('No roles are left in this menu. Choose some with **Change it**.'); return { menu: next, changes, issues }; }
+  const channel = guild.channels.cache.get(next.channelId);
+  if (!channel) { issues.push('The channel was deleted. Use **Change it** to post the menu in another channel.'); return { menu: next, changes, issues }; }
+  const need = ['ViewChannel', 'SendMessages', 'EmbedLinks', ...(typeOf(next) === 'reactions' ? ['AddReactions'] : [])], miss = need.filter(n => !channel.permissionsFor(guild.members.me)?.has(n));
+  if (miss.length) { issues.push(`I am missing **${miss.join(', ')}** in <#${channel.id}>.`); return { menu: next, changes, issues }; }
+  const r = await refresh(guild, next);
+  if (r.ok) { if (r.messageId !== next.messageId) { next.messageId = r.messageId; changes.push('Posted the menu again, because the message had to be replaced.'); } else changes.push('Brought the message up to date.'); }
+  else if (/gone/.test(r.error || '')) {
+    try { next.messageId = await post(guild, next, channel); changes.push('The message was gone, so I posted the menu again.'); }
+    catch (err) { log('WARN', 'Could not post a role menu again', { guild: guild.name, err }); issues.push('Discord refused the message.'); }
+  } else issues.push(r.error);
+  return { menu: next, changes, issues };
+}
 
 const names = (l) => l.map(r => `**${r.name}**`).join(', ');
 
@@ -159,7 +197,8 @@ function plan(guild, member, menu, picks, how = 'toggle') {
   const all = menu.roleIds.map(id => guild.roles.cache.get(id)).filter(Boolean);
   const has = (r) => member.roles.cache.has(r.id);
   const chosen = all.filter(r => picks.includes(r.id));
-  const guarded = [], stuck = [];
+  const guarded = [], stuck = [], full = [];
+  const room = (r) => { const lim = Number(menu.items?.[r.id]?.limit) || 0; if (lim && r.members.size >= lim) { full.push(r); return false; } return true; };
   const usable = (r) => { if (roleGuard.powerful(r).length) { guarded.push(r); return false; } if (!r.editable) { stuck.push(r); return false; } return true; };
 
   if (how === 'take') {
@@ -171,12 +210,12 @@ function plan(guild, member, menu, picks, how = 'toggle') {
     const r = chosen[0];
     if (r) {
       if (has(r)) { if (how === 'toggle' && usable(r)) out.remove.push(r); }
-      else if (usable(r)) { out.add.push(r); for (const o of all) if (o.id !== r.id && has(o) && usable(o)) out.remove.push(o); }
+      else if (usable(r) && room(r)) { out.add.push(r); for (const o of all) if (o.id !== r.id && has(o) && usable(o)) out.remove.push(o); }
     }
   } else {
     for (const r of chosen) {
       if (has(r)) { if (mode === 'multi' && how === 'toggle') { if (usable(r)) out.remove.push(r); } else if (how === 'toggle') out.notes.push(`You already have ${names([r])}.`); }
-      else if (usable(r)) out.add.push(r);
+      else if (usable(r) && room(r)) out.add.push(r);
     }
   }
   const cap = Number(menu.maxRoles) || 0;
@@ -184,6 +223,7 @@ function plan(guild, member, menu, picks, how = 'toggle') {
     const now = all.filter(has).length - out.remove.length;
     if (now + out.add.length > cap) { const refused = out.add.splice(Math.max(0, cap - now)); if (refused.length) out.notes.push(`You can have up to ${cap} role${cap === 1 ? '' : 's'} from this menu. Take one away first to get ${names(refused)}.`); }
   }
+  if (full.length) out.notes.push(`${names(full)} ${full.length === 1 ? 'is' : 'are'} full: no more people can take ${full.length === 1 ? 'it' : 'them'} from this menu.`);
   if (stuck.length) out.notes.push(`I cannot change ${names(stuck)}. An admin needs to move my role higher.`);
   if (guarded.length) out.notes.push(`${names(guarded)} ${guarded.length === 1 ? 'has' : 'have'} powerful permissions, so a menu will not hand ${guarded.length === 1 ? 'it' : 'them'} out. An admin needs to take those permissions off, or remove ${guarded.length === 1 ? 'it' : 'them'} from the menu.`);
   return out;
@@ -199,9 +239,33 @@ function blocked(guild, member, menu) {
 async function run(guild, member, menu, p, reason = 'Role menu') {
   if (p.add.length) await member.roles.add(p.add, reason);
   if (p.remove.length) await member.roles.remove(p.remove, reason);
+  // A menu with a time limit starts a timer for each role handed out (getting it again starts it again), and a role given back stops it.
+  const expire = Number(menu.expireMin) || 0;
+  try {
+    if (expire) for (const r of p.add) await timers.set(guild.id, member.id, r.id, 'remove', Date.now() + expire * 60_000, `menu:${menu.id}`);
+    for (const r of p.remove) await timers.cancel(guild.id, member.id, r.id, 'remove');
+  } catch (err) { log('WARN', 'Could not set a role timer', { guild: guild.name, err }); }
 }
 
-const summary = (p) => [p.add.length && `Added ${names(p.add)}.`, p.remove.length && `Removed ${names(p.remove)}.`, ...p.notes].filter(Boolean).join(' ') || 'Nothing changed.';
+/** A menu with role limits needs to know who holds the roles: make sure the members are loaded (once, and only for such menus). */
+async function ensureMembers(guild, menu) {
+  if (!Object.values(menu.items || {}).some(i => Number(i?.limit) > 0)) return;
+  if (guild.members.cache.size < (guild.memberCount || 0)) await guild.members.fetch().catch(() => {});
+}
+
+const summary = (p, menu = null) => {
+  const expire = Number(menu?.expireMin) || 0;
+  return [p.add.length && `Added ${names(p.add)}.`, p.add.length && expire && `${p.add.length === 1 ? 'It runs' : 'They run'} out <t:${Math.floor((Date.now() + expire * 60_000) / 1000)}:R>.`, p.remove.length && `Removed ${names(p.remove)}.`, ...p.notes].filter(Boolean).join(' ') || 'Nothing changed.';
+};
+
+/** Take back every role the member holds from this menu (the Clear my roles button). */
+function clearPlan(guild, member, menu) {
+  const out = { add: [], remove: [], notes: [] };
+  if (modeOf(menu) === 'add') return out;
+  for (const r of rolesOf(guild, menu)) if (member.roles.cache.has(r.id) && r.editable && !r.managed) out.remove.push(r);
+  if (!out.remove.length) out.notes.push('You have none of the roles from this menu.');
+  return out;
+}
 
 /** A member used a drop-down or a button. Returns true when the interaction was a role menu. */
 async function handle(interaction) {
@@ -215,16 +279,18 @@ async function handle(interaction) {
   const why = blocked(guild, member, menu);
   if (why) { await interaction.editReply({ content: why }); return true; }
 
+  const clearing = interaction.isButton?.() && buttonRole === 'clear';
   const picks = interaction.isButton?.() ? [buttonRole] : interaction.values.filter(v => menu.roleIds.includes(v));
   if (!picks.length) { await interaction.editReply({ content: 'Nothing chosen.' }); return true; }
-  const p = plan(guild, member, menu, picks);
+  if (!clearing) await ensureMembers(guild, menu);
+  const p = clearing ? clearPlan(guild, member, menu) : plan(guild, member, menu, picks);
   try { await run(guild, member, menu, p); }
   catch (err) {
     log('WARN', 'Role menu could not change roles', { guild: guild.name, err });
     await interaction.editReply({ content: 'I could not change your roles. Ask an admin to check that my role is above these roles.' });
     return true;
   }
-  await interaction.editReply({ content: summary(p) });
+  await interaction.editReply({ content: summary(p, menu) });
   return true;
 }
 
@@ -241,7 +307,8 @@ async function onReaction(reaction, user, added) {
   const hit = reactionRoles(guild, menu).find(x => emojiKey(x.emoji) === key);
   if (!hit) { if (added) await reaction.users.remove(user.id).catch(() => {}); return true; }   // not one of the menu's emoji
   const why = blocked(guild, member, menu);
-  if (why) { if (added) { await reaction.users.remove(user.id).catch(() => {}); await user.send(why).catch(() => {}); } return true; }
+  if (why) { if (added) { await reaction.users.remove(user.id).catch(() => {}); await user.send({ content: why, components: require('./serverButton').sentFrom(guild) }).catch(() => {}); } return true; }
+  if (added) await ensureMembers(guild, menu);
   const p = plan(guild, member, menu, [hit.role.id], added ? 'give' : 'take');
   try {
     await run(guild, member, menu, p, 'Reaction role');
@@ -249,12 +316,12 @@ async function onReaction(reaction, user, added) {
       for (const other of message.reactions.cache.values()) if (reactionKey(other.emoji) !== key) await other.users.remove(user.id).catch(() => {});
     }
     if (added && modeOf(menu) === 'remove') await reaction.users.remove(user.id).catch(() => {});
-    if (added && p.notes.length) { await reaction.users.remove(user.id).catch(() => {}); await user.send(p.notes.join(' ')).catch(() => {}); }
+    if (added && p.notes.length) { await reaction.users.remove(user.id).catch(() => {}); await user.send({ content: p.notes.join(' '), components: require('./serverButton').sentFrom(guild) }).catch(() => {}); }
   } catch (err) { log('WARN', 'Reaction role could not change roles', { guild: guild.name, err }); }
   return true;
 }
 
 module.exports = {
-  MAX_MENUS, MAX_ROLES, MAX_ROLES_OF, TYPES, MODES, limitFor: (guildId) => require('./limits').of(guildId, 'roleMenus'),
+  MAX_MENUS, MAX_ROLES, MAX_ROLES_OF, PER_SELECT, SORTS, TYPES, MODES, sortOf, rolesOf, fix, clearPlan, limitFor: (guildId) => require('./limits').of(guildId, 'roleMenus'),
   BUTTON_STYLES, menus, saveMenus, newId, problems, build, post, refresh, handle, onReaction, plan, itemOf, typeOf, modeOf, maxRolesFor, cleanEmoji, reactionRoles,
 };

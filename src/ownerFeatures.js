@@ -58,8 +58,6 @@ const betaModal = (key) => new ModalBuilder().setCustomId(`owner:fx_bsave:${key}
 /** Server IDs found in a pasted block of text. */
 const idsIn = (text) => [...new Set(String(text).match(/\d{15,25}/g) || [])];
 
-// ── Blocked servers and approval ──────────────────────────────────────────────
-
 function viewApproval(client, note) {
   const on = approval.isOn(), list = approval.pendingList();
   const embed = new EmbedBuilder().setColor(on ? AMBER : BLUE).setTitle('Server approval').setDescription([note,

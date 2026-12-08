@@ -18,9 +18,9 @@ const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseIn
  * The message for a welcome or leave post: { content, embeds, files, allowedMentions }.
  * `target` is a member (or a user, for the preview), `count` and `joinedMs` describe the moment.
  */
-async function buildPost(guild, type, member, { count, joinedMs = null, returning = false, avatarUrl = null, mention = true, drawCard = true } = {}) {
+async function buildPost(guild, type, member, { count, joinedMs = null, returning = false, avatarUrl = null, mention = true, drawCard = true, look = null } = {}) {
   const ctx = cards.contextFor(member, { count, joinedMs, returning });
-  const post = cards.compose(guild.id, type, ctx);
+  const post = cards.compose(guild.id, type, ctx, look);
   const user = member.user || member;
   const avatar = avatarUrl || user.displayAvatarURL({ extension: 'png', size: 512 });
   const payload = { allowedMentions: mention ? { users: [member.id] } : { parse: [] } };
@@ -80,13 +80,13 @@ async function onJoin(member) {
     } catch (err) { log('WARN', 'Failed to build the welcome post', { guild: guild.name, err }); }
   }
 
-  if (member.user.bot) return;
+  if (member.user.bot) { await giveJoinRoles(member); return; }   // a bot gets no direct message, only the bot roles (if the server chose any)
 
   if (c.welcomeDm) {   // a short message to the new member, in their DMs
     try {
       const ctx = cards.contextFor(member);
       await member.send({ embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: guild.name, iconURL: guild.iconURL() || undefined })
-        .setDescription(cards.fill(c.welcomeDmText || require('./messages').plain('welcome.dm', guild.id, { server: '{server}', user: '{user}' }) || cards.DM_DEFAULT, ctx).slice(0, 4000))] });
+        .setDescription(cards.fill(c.welcomeDmText || require('./messages').plain('welcome.dm', guild.id, { server: '{server}', user: '{user}' }) || cards.DM_DEFAULT, ctx).slice(0, 4000))], components: require('./serverButton').sentFrom(guild) });
     } catch { /* their DMs are closed */ }
   }
 
@@ -99,6 +99,7 @@ const WHEN = {
   rules:      { label: 'After they accept the rules', desc: 'Once they agree in Discord\'s rules screening (Safety Setup > DM and Spam Protection)' },
   onboarding: { label: 'After they finish onboarding', desc: 'Once they finish Discord\'s onboarding questions. Needs onboarding to be switched on in Server Settings' },
   both:       { label: 'After rules and onboarding', desc: 'Both of the above' },
+  verified:   { label: 'After they pass verification', desc: 'Once they pass this server\'s verification. Needs Verification to be set up' },
 };
 const whenOf = (c) => (WHEN[c.welcomeRoleWhen] ? c.welcomeRoleWhen : 'join');
 
@@ -109,14 +110,9 @@ function ready(member, when) {
   return when === 'rules' ? rules : when === 'onboarding' ? onboarded : when === 'both' ? rules && onboarded : true;
 }
 
-/** Roles every new member gets. Skipped when verification is set up, because that decides who gets which role. */
-async function giveJoinRoles(member) {
-  const c = getGuildConfig(member.guild.id);
-  const ids = (c.welcomeRoleIds || []).filter(id => member.guild.roles.cache.has(id));
-  if (!ids.length || c.verifyRoleId || member.user?.bot || !ready(member, whenOf(c))) return;
-  const usable = ids.filter(id => { const r = member.guild.roles.cache.get(id); return r && !r.managed && r.editable && !require('./roleGuard').powerful(r).length && !member.roles.cache.has(id); });
-  if (!usable.length) return;
-  await member.roles.add(usable, 'Welcome: roles for new members').catch(err => log('WARN', 'Could not give the join roles', { guild: member.guild.name, err }));
+/** Roles every new member gets (and the bot roles for a new bot). All the rules are in src/autoRoles.js. */
+async function giveJoinRoles(member, trigger = 'join') {
+  await require('./autoRoles').apply(member, trigger).catch(err => log('WARN', 'Could not give the join roles', { guild: member.guild?.name, err }));
 }
 
 async function onLeave(member) {
@@ -136,10 +132,10 @@ async function onLeave(member) {
 async function onMemberUpdate(before, after) {
   if (after.user?.bot || !after.guild) return;
   const c = getGuildConfig(after.guild.id);
-  if (!(c.welcomeRoleIds || []).length || whenOf(c) === 'join' || !require('./features').on('welcome', after.guild.id)) return;
+  if (!(c.welcomeRoleIds || []).length || ['join', 'verified'].includes(whenOf(c)) || !require('./features').on('welcome', after.guild.id)) return;
   const changed = before.partial || before.pending !== after.pending || (before.flags?.bitfield ?? 0) !== (after.flags?.bitfield ?? 0);
   if (!changed || !after.joinedTimestamp || Date.now() - after.joinedTimestamp > 14 * 86_400_000) return;
-  await giveJoinRoles(after);
+  await giveJoinRoles(after, 'update');
 }
 
-module.exports = { buildPost, onJoin, onLeave, onMemberUpdate, giveJoinRoles, WHEN, whenOf, isReturning, hasContent, cardAllowed, CARD_BURST };
+module.exports = { buildPost, onJoin, onLeave, onMemberUpdate, giveJoinRoles, WHEN, whenOf, ready, isReturning, hasContent, cardAllowed, CARD_BURST };

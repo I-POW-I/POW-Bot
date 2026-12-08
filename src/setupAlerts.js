@@ -29,8 +29,6 @@ const ALERT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
 const PAGES = ['streamers', 'updates', 'free'];
 const owns = (page) => PAGES.includes(page);
 
-// ── Draft state (what the admin has picked but not saved yet) ─────────────────
-
 const drafts = new Map();
 const DRAFT_TTL = 20 * 60_000;
 
@@ -48,8 +46,6 @@ const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 
 const FREE_IDS = require('./freeGames').SQL_IDS;
-
-// ── Streamers ─────────────────────────────────────────────────────────────────
 
 const PLATFORM = { kick: 'Kick', twitch: 'Twitch', youtube: 'YouTube' };
 
@@ -162,8 +158,6 @@ async function handleStreamers(interaction, { guild, by, action }) {
   }
   return false;
 }
-
-// ── Game updates ──────────────────────────────────────────────────────────────
 
 const subsOf = async (guildId) => await selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS} ORDER BY game_name`, [guildId]);
 const sourceLabel = (sub) => SOURCES[parseKey(sub.app_id).source]?.label || 'Steam';
@@ -356,8 +350,6 @@ async function handleUpdates(interaction, { guild, by, action, arg, client }) {
   return false;
 }
 
-// ── Free games ────────────────────────────────────────────────────────────────
-
 const { STORES, IDS } = require('./freeGames');
 const freeRows = async (guildId) => await selectAll(`SELECT * FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guildId]);
 
@@ -429,8 +421,6 @@ async function handleFree(interaction, { guild, by, action, arg }) {
   }
   return false;
 }
-
-// ── Entry point used by setup.js ──────────────────────────────────────────────
 
 const VIEWS = {
   streamers: async (guild, user, note) => await viewStreamers(guild, user, note),

@@ -5,11 +5,6 @@
  * join times for raid detection, cooldowns). Each one used to forget an entry only when that same member came back, so the
  * entries of everyone who never returned stayed until the next restart. A table registered here is checked every ten minutes:
  * entries that are past their useful life are dropped, and if a table is still over `max` entries the oldest are dropped.
- *
- *   track('automod.recentMessages', map, { stale: olderThan(3 * 60_000) })
- *
- * `stale(value, key, now)` says an entry is no longer needed. `olderThan(ms)` covers the usual shapes: a timestamp, a list of
- * timestamps, a list of { at }, or an { at } object, judged by the newest time in it.
  */
 
 const EVERY_MS = 10 * 60_000;

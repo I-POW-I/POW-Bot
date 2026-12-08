@@ -1,0 +1,770 @@
+/**
+ * Tickets: panels members press to open a private channel (or thread) with staff.
+ *
+ * Everything an admin can change is a setting, saved in the server's config under `tickets` (see DEFAULTS). Nothing here is
+ * fixed: the buttons inside a ticket, the close style, the transcript, the form, the staff roles and the wording of every
+ * category are all chosen in /setup > Tickets. The tickets themselves are rows in the `tickets` table, their transcripts rows
+ * in `ticket_transcripts` (deleted after the number of days the server chose, 90 by default).
+ *
+ * customIds (all start with tk:)
+ *   tk:open:<panel>:<category>   a panel button          tk:menu:<panel>   a panel drop-down
+ *   tk:fm:<category>:<part>      a form part (modal)     tk:fc:<category>:<part>  Continue to the next part
+ *   tk:claim · tk:close · tk:cy (confirm close) · tk:cn · tk:cr (close with a reason) · tk:ask (ask the opener to close)
+ *   tk:rename · tk:add · tk:remove · tk:move (reassign) · tk:tr (transcript) · tk:reopen · tk:del · tk:rate:<id>:<n> · tk:mine
+ */
+
+const {
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle,
+  EmbedBuilder, AttachmentBuilder, ChannelType, PermissionFlagsBits: P, MessageFlags,
+} = require('discord.js');
+const { getGuildConfig, setGuildConfig } = require('./guildConfig');
+const database = require('./database');
+const looks = require('./ui/looks');
+const { log } = require('./logger');
+const { sentFrom } = require('./serverButton');
+
+const eph = [MessageFlags.Ephemeral];
+const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
+const COLOURS = { blue: 'Blue', grey: 'Grey', green: 'Green', red: 'Red' };
+const MAX_CATEGORIES = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_PARTS = 4, MAX_Q = 5;
+const row = (...c) => new ActionRowBuilder().addComponents(...c);
+const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The buttons inside a ticket. Each one can be switched off, renamed, given another colour or an emoji. */
+const BUTTONS = {
+  claim:      { label: 'Claim',             style: 'green', on: true,  help: 'Staff take the ticket, so everyone can see who is dealing with it' },
+  close:      { label: 'Close',             style: 'red',   on: true,  help: 'Close the ticket' },
+  closeReason: { label: 'Close with reason', style: 'grey', on: true,  help: 'Close it and say why' },
+  ask:        { label: 'Ask to close',      style: 'grey',  on: false, help: 'Staff ask the person who opened it if it can be closed' },
+  move:       { label: 'Reassign',          style: 'grey',  on: false, help: 'Hand the ticket to another staff member' },
+  add:        { label: 'Add person',        style: 'grey',  on: true,  help: 'Let someone else into the ticket' },
+  remove:     { label: 'Remove person',     style: 'grey',  on: false, help: 'Take someone out of the ticket' },
+  rename:     { label: 'Rename',            style: 'grey',  on: false, help: 'Change the ticket name' },
+  transcript: { label: 'Transcript',        style: 'grey',  on: false, help: 'Make a transcript of the chat so far' },
+};
+/** The bar under a closed ticket. */
+const CLOSED_BUTTONS = {
+  reopen:     { label: 'Reopen',     style: 'green', on: true, help: 'Open the ticket again' },
+  transcript: { label: 'Transcript', style: 'grey',  on: true, help: 'Get a transcript of the chat' },
+  delete:     { label: 'Delete',     style: 'red',   on: true, help: 'Delete the channel for good' },
+};
+const EVENTS = {
+  opened: 'A ticket is opened', claimed: 'A ticket is claimed', reassigned: 'A ticket is reassigned', added: 'Someone is added or removed',
+  closed: 'A ticket is closed', reopened: 'A ticket is reopened', deleted: 'A ticket is deleted', transcript: 'A transcript is saved', rated: 'A rating comes in',
+};
+const CLOSE_STYLES = {
+  delete:  { label: 'Delete the channel', desc: 'The channel is deleted 10 seconds after closing' },
+  archive: { label: 'Lock and keep it',   desc: 'Locked for the person who opened it, with Reopen, Transcript and Delete for staff' },
+  rename:  { label: 'Rename and move',    desc: 'Renamed to closed-<number> and moved to the closed category, locked' },
+};
+const PRESETS = {
+  support: { label: 'Support', emoji: '🎫', desc: 'Get help from the team', forms: [[{ q: 'What do you need help with?', long: true }]] },
+  bug:     { label: 'Bug report', emoji: '🐛', desc: 'Something is broken', forms: [[{ q: 'What happened?', long: true }, { q: 'How can we repeat it?', long: true }, { q: 'What did you expect?', long: false }]] },
+  report:  { label: 'Report a member', emoji: '🚩', desc: 'Tell the team about someone', forms: [[{ q: 'Who are you reporting?', long: false }, { q: 'What happened?', long: true }]] },
+  modmail: { label: 'Contact the team', emoji: '✉️', desc: 'A private line to the moderators', forms: [[{ q: 'What would you like to tell us?', long: true }]] },
+  question: { label: 'Question', emoji: '❓', desc: 'Ask anything', forms: [[{ q: 'What is your question?', long: true }]] },
+};
+
+const DEFAULTS = {
+  on: false, mode: 'channels', staffRoleIds: [], logChannelId: null, openCategoryId: null, closedCategoryId: null,
+  closeStyle: 'archive', closeConfirm: true, creatorClose: true, namePattern: '{category}-{number}',
+  limitPerUser: 3, limitPerStaff: 0, pingAfterMin: 0, pingRoleIds: [],
+  transcript: { format: 'html', to: 'log', days: 90, auto: true }, rating: false,
+  buttons: {}, closedButtons: {}, events: {}, categories: [], panels: [],
+};
+
+function settings(guildId) {
+  const t = getGuildConfig(guildId).tickets || {};
+  const merge = (def, own) => ({ ...def, ...(own && typeof own === 'object' ? own : {}) });
+  const out = { ...DEFAULTS, ...t, transcript: merge(DEFAULTS.transcript, t.transcript) };
+  out.staffRoleIds = Array.isArray(t.staffRoleIds) ? t.staffRoleIds.slice(0, 10) : [];
+  out.pingRoleIds = Array.isArray(t.pingRoleIds) ? t.pingRoleIds.slice(0, 5) : [];
+  out.categories = Array.isArray(t.categories) ? t.categories : [];
+  out.panels = Array.isArray(t.panels) ? t.panels : [];
+  out.buttons = t.buttons || {}; out.closedButtons = t.closedButtons || {}; out.events = t.events || {};
+  if (!CLOSE_STYLES[out.closeStyle]) out.closeStyle = 'archive';
+  out.transcript.days = Math.min(365, Math.max(1, Number(out.transcript.days) || 90));
+  return out;
+}
+const save = (guildId, patch) => setGuildConfig(guildId, { tickets: { ...(getGuildConfig(guildId).tickets || {}), ...patch } });
+const eventOn = (st, key) => st.events[key] !== false;
+
+/** A button's current look: the default with whatever the server changed. */
+function buttonLook(st, key, closed = false) {
+  const def = (closed ? CLOSED_BUTTONS : BUTTONS)[key], own = (closed ? st.closedButtons : st.buttons)[key] || {};
+  return { on: own.on == null ? def.on : own.on !== false, label: clip(own.label || def.label, 80), style: STYLE[own.style] ? own.style : def.style, emoji: own.emoji || null };
+}
+function makeButton(id, look) {
+  const b = new ButtonBuilder().setCustomId(id).setLabel(look.label).setStyle(STYLE[look.style]);
+  if (look.emoji) { try { b.setEmoji(look.emoji); } catch { /* an emoji Discord does not accept is left out */ } }
+  return b;
+}
+
+const categoryOf = (st, key) => st.categories.find(c => c.key === key) || null;
+const panelOf = (st, id) => st.panels.find(p => p.id === id) || null;
+const newKey = (list, base) => { let k = String(base).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'ticket', n = 1, key = k; while (list.some(x => (x.key || x.id) === key)) key = `${k}-${++n}`; return key; };
+
+/** Fill {user} {category} {number} {server} {staff}. */
+const fill = (text, v) => String(text ?? '').replace(/\{(user|category|number|server|staff|id)\}/gi, (_, k) => (v[k.toLowerCase()] ?? ''));
+
+function isStaff(member, st, cat = null) {
+  if (!member) return false;
+  if (member.permissions?.has(P.Administrator) || member.permissions?.has(P.ManageGuild)) return true;
+  const roles = new Set([...st.staffRoleIds, ...(cat?.staffRoleIds || [])]);
+  return [...roles].some(id => member.roles?.cache?.has(id));
+}
+const staffRolesFor = (st, cat) => [...new Set([...(cat?.staffRoleIds?.length ? cat.staffRoleIds : st.staffRoleIds)])];
+
+/** The look of a panel: how it is drawn (message, embed, embed with fields, container) and the layout of what is in it. */
+const LAYOUTS = {
+  clean:    { label: 'Clean',    desc: 'A title, one line and the buttons' },
+  classic:  { label: 'Classic',  desc: 'A title, text, a list of what each button is for, and the buttons' },
+  compact:  { label: 'Compact',  desc: 'One line and the buttons, nothing else' },
+  dropdown: { label: 'Drop-down', desc: 'The same text with a menu instead of buttons' },
+  custom:   { label: 'Your own', desc: 'Built block by block in the message builder' },
+};
+
+function panelRows(st, panel, preview = false) {
+  const cats = (panel.buttons || []).map(b => ({ b, c: categoryOf(st, b.category) })).filter(x => x.c);
+  if (panel.layout === 'dropdown' || panel.dropdown) {
+    const menu = new StringSelectMenuBuilder().setCustomId(`tk:menu:${panel.id}`).setPlaceholder(clip(panel.placeholder || 'Choose what you need help with', 150)).addOptions(cats.slice(0, 25).map(({ b, c }) => {
+      const o = { label: clip(b.label || c.label, 100), value: c.key, description: clip(c.desc || '', 100) || undefined };
+      if (b.emoji || c.emoji) o.emoji = b.emoji || c.emoji;
+      return o;
+    }));
+    return cats.length ? [row(menu.setDisabled(preview))] : [];
+  }
+  const perRow = panel.buttonRows === 2 ? Math.ceil(cats.length / 2) : panel.buttonRows === 'stack' ? 1 : MAX_PANEL_BUTTONS;
+  const buttons = cats.slice(0, MAX_PANEL_BUTTONS).map(({ b, c }) => makeButton(`tk:open:${panel.id}:${c.key}`, { label: b.label || c.label, style: b.colour || 'blue', emoji: b.emoji || c.emoji || null }).setDisabled(preview));
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += Math.max(1, perRow)) rows.push(row(...buttons.slice(i, i + Math.max(1, perRow))));
+  return rows.slice(0, 5);
+}
+
+/** A spec (see src/ui/looks.js) for a panel, in its layout. */
+function panelSpec(guild, st, panel, preview = false) {
+  const cats = (panel.buttons || []).map(b => ({ b, c: categoryOf(st, b.category) })).filter(x => x.c);
+  const title = fill(panel.title ?? 'Need help?', { server: guild.name });
+  const text = fill(panel.text ?? 'Press a button below to open a private ticket with the team.', { server: guild.name });
+  const blocks = [];
+  if (panel.layout === 'custom' && Array.isArray(panel.blocks) && panel.blocks.length) {
+    for (const b of panel.blocks) if (b?.text) blocks.push({ type: 'text', value: fill(b.text, { server: guild.name }) });
+  } else if (panel.layout === 'compact') blocks.push({ type: 'text', value: text.split('\n')[0] });
+  else {
+    blocks.push({ type: 'text', value: text });
+    if (panel.layout === 'classic' && cats.length) blocks.push({ type: 'text', value: cats.map(({ b, c }) => `${b.emoji || c.emoji ? `${b.emoji || c.emoji} ` : ''}**${b.label || c.label}**${c.desc ? `: ${c.desc}` : ''}${c.hours ? ` (${c.hours})` : ''}`).join('\n') });
+  }
+  if (!panel.layout || panel.layout === 'clean' || panel.layout === 'dropdown') {
+    const hours = cats.filter(x => x.c.hours).map(x => `${x.b.label || x.c.label}: ${x.c.hours}`);
+    if (hours.length) blocks.push({ type: 'text', value: `-# ${hours.join(' · ')}` });
+  }
+  return { title: panel.layout === 'compact' ? null : title, blocks, rows: panelRows(st, panel, preview), footer: panel.footer || undefined, label: guild.name };
+}
+
+const lookOf = (panel) => ({ style: panel.format || 'container', banner: panel.banner === true, colour: Number.isInteger(panel.colour) ? panel.colour : 0x5865F2 });
+
+/** The message for a panel, ready to send. `forPreview` swaps the live buttons for ones that do nothing. */
+function panelMessage(guild, st, panel, preview = false) {
+  return looks.render(panelSpec(guild, st, panel, preview), lookOf(panel), guild);
+}
+
+/** Post a panel in its channel, or edit the one that is already there. Returns { ok, message?, text? }. */
+async function postPanel(guild, panelId) {
+  const st = settings(guild.id), panel = panelOf(st, panelId);
+  if (!panel) return { ok: false, text: 'That panel no longer exists.' };
+  if (!(panel.buttons || []).some(b => categoryOf(st, b.category))) return { ok: false, text: 'Add at least one category to the panel first.' };
+  const channel = guild.channels.cache.get(panel.channelId);
+  if (!channel?.isTextBased()) return { ok: false, text: 'Pick the channel the panel goes in first.' };
+  const me = channel.permissionsFor(guild.members.me);
+  const lacking = ['ViewChannel', 'SendMessages', 'EmbedLinks'].filter(f => !me?.has(P[f]));
+  if (lacking.length) return { ok: false, text: `I am missing ${lacking.join(', ')} in ${channel}.` };
+  const out = panelMessage(guild, st, panel);
+  let message = null;
+  if (panel.messageId) {
+    const old = await channel.messages.fetch(panel.messageId).catch(() => null);
+    if (old && old.author?.id === guild.client.user.id) {
+      if (looks.isContainer(old) === out.container) message = await old.edit(out.edit).catch(() => null);
+      else { await old.delete().catch(() => {}); }   // a container can never become an ordinary message, so the old one goes
+    }
+  }
+  if (!message) message = await channel.send(out.send).catch(err => { log('WARN', 'Ticket panel not posted', { guild: guild.name, err }); return null; });
+  if (!message) return { ok: false, text: 'Discord refused the message. Check my permissions in that channel.' };
+  save(guild.id, { panels: st.panels.map(p => (p.id === panel.id ? { ...p, messageId: message.id } : p)) });
+  return { ok: true, message };
+}
+
+const drafts = new Map();   // `${guild}:${user}:${category}` -> { answers: [], expires }
+const DRAFT_TTL = 20 * 60_000;
+const draftKey = (i, cat) => `${i.guild.id}:${i.user.id}:${cat}`;
+const sweepDrafts = () => { const now = Date.now(); for (const [k, v] of drafts) if (v.expires < now) drafts.delete(k); };
+
+const formsOf = (cat) => (Array.isArray(cat.forms) ? cat.forms : []).map(part => (Array.isArray(part) ? part : []).filter(q => q?.q).slice(0, MAX_Q)).filter(p => p.length).slice(0, MAX_FORM_PARTS);
+
+function formModal(cat, part) {
+  const forms = formsOf(cat), qs = forms[part] || [];
+  const m = new ModalBuilder().setCustomId(`tk:fm:${cat.key}:${part}`).setTitle(clip(forms.length > 1 ? `${cat.label} (${part + 1} of ${forms.length})` : cat.label, 45));
+  m.addComponents(...qs.map((q, i) => row(new TextInputBuilder().setCustomId(`q${i}`).setLabel(clip(q.q, 45)).setPlaceholder(q.q.length > 45 ? clip(q.q, 100) : '').setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.optional !== true).setMaxLength(q.long ? 1000 : 200))));
+  return m;
+}
+
+async function countOpen(guildId, userId, category = null) {
+  const r = await database.selectOne(`SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND user_id = ? AND status = 'open'${category ? ' AND category = ?' : ''}`, category ? [guildId, userId, category] : [guildId, userId]);
+  return Number(r?.n || 0);
+}
+
+/** May this person open a ticket in this category right now? */
+async function canOpen(interaction, st, cat) {
+  if (!st.on) return { ok: false, text: 'Tickets are switched off in this server right now.' };
+  if (cat.open === false) return { ok: false, text: 'This kind of ticket is closed at the moment.' };
+  if (cat.requireRoleIds?.length && !cat.requireRoleIds.some(id => interaction.member.roles.cache.has(id))) return { ok: false, text: `You need ${cat.requireRoleIds.map(id => `<@&${id}>`).join(' or ')} to open this kind of ticket.` };
+  if (cat.blockRoleIds?.length && cat.blockRoleIds.some(id => interaction.member.roles.cache.has(id))) return { ok: false, text: 'You can\'t open this kind of ticket.' };
+  if (st.limitPerUser && await countOpen(interaction.guild.id, interaction.user.id) >= st.limitPerUser) return { ok: false, text: `You already have ${st.limitPerUser} open ticket${st.limitPerUser === 1 ? '' : 's'}. Close one first.` };
+  if (cat.limit && await countOpen(interaction.guild.id, interaction.user.id, cat.key) >= cat.limit) return { ok: false, text: `You already have ${cat.limit} open ${cat.label} ticket${cat.limit === 1 ? '' : 's'}.` };
+  const me = interaction.guild.members.me;
+  if (st.mode === 'channels' && !me.permissions.has(P.ManageChannels)) return { ok: false, text: 'I am missing the Manage Channels permission, so I can\'t make the ticket. Tell a server admin.' };
+  return { ok: true };
+}
+
+/** A panel button or menu choice. Shows the form, or opens the ticket straight away. */
+async function start(interaction, panelId, catKey) {
+  const features = require('./features');
+  if (!features.on('tickets', interaction.guild.id)) return interaction.reply({ ...features.offReply('tickets', interaction.guild.id, interaction.guild.name), flags: eph });
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
+  if (!cat) return interaction.reply({ content: 'That kind of ticket was removed. Ask a server admin to repost the panel.', flags: eph });
+  const can = await canOpen(interaction, st, cat);
+  if (!can.ok) return interaction.reply({ content: `⚠️ ${can.text}`, flags: eph });
+  sweepDrafts();
+  drafts.set(draftKey(interaction, cat.key), { answers: [], panel: panelId, expires: Date.now() + DRAFT_TTL });
+  if (formsOf(cat).length) return interaction.showModal(formModal(cat, 0));
+  await interaction.deferReply({ flags: eph });
+  return create(interaction, st, cat, panelId, []);
+}
+
+async function formPart(interaction, catKey, part) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey), forms = cat ? formsOf(cat) : [];
+  const d = drafts.get(draftKey(interaction, catKey));
+  if (!cat || !forms[part] || !d || d.expires < Date.now()) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
+  const answers = forms[part].map((q, i) => ({ q: q.q, a: interaction.fields.getTextInputValue(`q${i}`).trim() }));
+  d.answers = [...d.answers.slice(0, forms.slice(0, part).reduce((n, p) => n + p.length, 0)), ...answers];
+  d.expires = Date.now() + DRAFT_TTL;
+  if (part + 1 < forms.length) {
+    return interaction.reply({ content: `Part ${part + 1} of ${forms.length} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`tk:fc:${catKey}:${part + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
+  }
+  await interaction.deferReply({ flags: eph });
+  drafts.delete(draftKey(interaction, catKey));
+  return create(interaction, st, cat, d.panel, d.answers);
+}
+
+async function formContinue(interaction, catKey, part) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey), forms = cat ? formsOf(cat) : [];
+  const d = drafts.get(draftKey(interaction, catKey));
+  if (!cat || !forms[part] || !d || d.expires < Date.now()) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(cat, part));
+}
+
+async function nextNumber(guildId) {
+  const r = await database.selectOne('SELECT MAX(number) AS n FROM tickets WHERE guild_id = ?', [guildId]);
+  return Number(r?.n || 0) + 1;
+}
+
+const channelName = (pattern, v) => fill(pattern || '{category}-{number}', v).toLowerCase().replace(/[^a-z0-9À-￿ _-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 90) || `ticket-${v.number}`;
+
+function overwritesFor(guild, st, cat, opener) {
+  const me = guild.members.me.id;
+  const see = [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AttachFiles, P.EmbedLinks];
+  const list = [
+    { id: guild.id, deny: [P.ViewChannel] },
+    { id: opener.id, allow: see },
+    { id: me, allow: [...see, P.ManageChannels, P.ManageMessages] },
+  ];
+  for (const id of staffRolesFor(st, cat)) if (guild.roles.cache.has(id)) list.push({ id, allow: [...see, P.ManageMessages] });
+  return list;
+}
+
+const locks = new Map();   // one ticket is made at a time per server, so numbers never repeat and the limits hold when a button is pressed twice
+async function create(interaction, st, cat, panelId, answers) {
+  const gid = interaction.guild.id, prev = locks.get(gid) || Promise.resolve();
+  const run = prev.then(() => make(interaction, st, cat, panelId, answers)).catch(err => { log('ERROR', 'Ticket creation failed', { err }); return interaction.editReply({ content: '⚠️ Something went wrong making your ticket. Try again in a moment.' }).catch(() => {}); });
+  locks.set(gid, run.finally(() => { if (locks.get(gid) === run) locks.delete(gid); }));
+  return run;
+}
+
+/** Make the ticket for a person who pressed a button or a form: checks the limits again, then builds it. */
+async function make(interaction, st, cat, panelId, answers) {
+  const again = await canOpen(interaction, st, cat);
+  if (!again.ok) return interaction.editReply({ content: `⚠️ ${again.text}` });
+  const r = await build({ guild: interaction.guild, member: interaction.member, st, cat, panelId, answers, host: interaction.channel });
+  if (!r.ok) return interaction.editReply({ content: `⚠️ ${r.text}` });
+  return interaction.editReply({ content: `Your ticket is ready: ${r.channel}`, components: [row(new ButtonBuilder().setLabel('Go to your ticket').setStyle(ButtonStyle.Link).setURL(r.channel.url))] });
+}
+
+/**
+ * Make a ticket for someone without a button press (used by applications for interviews). Runs in the same queue as
+ * ordinary tickets. Returns { ok, channel } or { ok: false, text }.
+ */
+function openFor({ guild, member, cat, answers = [], host = null, intro = null }) {
+  const st = settings(guild.id), prev = locks.get(guild.id) || Promise.resolve();
+  const run = prev.then(() => build({ guild, member, st, cat, panelId: null, answers, host, intro })).catch(err => { log('ERROR', 'Ticket creation failed', { err }); return { ok: false, text: 'Something went wrong making the ticket.' }; });
+  locks.set(guild.id, run.finally(() => { if (locks.get(guild.id) === run) locks.delete(guild.id); }));
+  return run;
+}
+
+async function build({ guild, member, st, cat, panelId, answers, host = null, intro = null }) {
+  const number = await nextNumber(guild.id);
+  const vars = { user: member.displayName, category: cat.label, number: String(number).padStart(4, '0'), server: guild.name, id: String(number) };
+  let channel = null, thread = 0;
+  try {
+    if (st.mode === 'threads') {
+      const panel = panelOf(st, panelId), place = guild.channels.cache.get(panel?.channelId) || host;
+      if (!place?.threads) throw new Error('no thread host');
+      channel = await place.threads.create({ name: channelName(st.namePattern, vars), type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080, reason: `Ticket ${number}` });
+      await channel.members.add(member.id).catch(() => {});
+      thread = 1;
+    } else {
+      const parentId = [cat.openCategoryId, st.openCategoryId].find(id => id && guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
+      channel = await guild.channels.create({ name: channelName(st.namePattern, vars), type: ChannelType.GuildText, parent: parentId || undefined, topic: clip(`${cat.label} ticket for ${member.user.tag} (${member.id})`, 1000), permissionOverwrites: overwritesFor(guild, st, cat, member), reason: `Ticket ${number} opened for ${member.user.tag}` });
+    }
+  } catch (err) {
+    log('WARN', 'Could not make a ticket', { guild: guild.name, err });
+    return { ok: false, text: 'I could not make the ticket. I may be missing permissions (Manage Channels, or Create Private Threads). Tell a server admin.' };
+  }
+  const saved = await database.run('INSERT INTO tickets (guild_id, number, category, channel_id, user_id, status, opened_at, answers, panel_id, thread) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [guild.id, number, cat.key, channel.id, member.id, 'open', Date.now(), JSON.stringify(answers), panelId || null, thread]);
+  if (!saved) { await channel.delete('Ticket could not be saved').catch(() => {}); return { ok: false, text: 'I could not save the ticket. Try again in a moment.' }; }
+  const t = await database.selectOne('SELECT * FROM tickets WHERE channel_id = ?', [channel.id]);
+  openIds.add(channel.id);
+  const staffPing = staffRolesFor(st, cat).map(id => `<@&${id}>`).join(' ');
+  const welcome = await channel.send({ ...welcomeMessage(guild, st, cat, t, member, answers, vars), allowedMentions: { users: [member.id] } }).catch(() => null);
+  if (welcome) {
+    if (intro) await channel.send({ content: clip(intro, 1900), allowedMentions: { parse: [] } }).catch(() => {});
+    if (thread && staffPing) await channel.send({ content: staffPing, allowedMentions: { roles: staffRolesFor(st, cat) } }).catch(() => {});
+    if (cat.pinWelcome !== false && !thread) welcome.pin().catch(() => {});
+  }
+  await logEvent(guild, st, 'opened', { ticket: t, text: `${member} opened ${channel} (${cat.label}).`, colour: 0x57F287 });
+  return { ok: true, channel, ticket: t };
+}
+
+function welcomeMessage(guild, st, cat, t, member, answers, vars, preview = false) {
+  const w = cat.welcome || {};
+  const spec = {
+    title: fill(w.title || '{category} ticket', vars),
+    blocks: [
+      { type: 'text', value: fill(w.text || 'Thanks for opening a ticket, {user}. Someone from the team will be with you soon. Tell us as much as you can while you wait.', vars) },
+      ...(answers.length ? [{ type: 'text', value: answers.map(a => `**${clip(a.q, 200)}**\n${clip(a.a, 900)}`).join('\n\n') }] : []),
+    ],
+    rows: ticketBar(st, t, preview),
+    footer: `Ticket ${vars.number}`,
+  };
+  const out = looks.render(spec, { style: w.format || st.welcomeFormat || 'container', banner: false, colour: Number.isInteger(w.colour) ? w.colour : 0x5865F2 }, guild);
+  return out.container ? out.send : { ...out.send, content: `${member}` };
+}
+
+/** The buttons inside a ticket, as the server set them. */
+function ticketBar(st, t, preview = false) {
+  const keys = Object.keys(BUTTONS).filter(k => buttonLook(st, k).on);
+  const claimed = t.claimed_by;
+  const buttons = keys.map(k => {
+    const look = buttonLook(st, k);
+    if (k === 'claim' && claimed) return makeButton('tk:claim', { ...look, label: 'Claimed', style: 'grey' }).setDisabled(true);
+    return makeButton(`tk:${k === 'closeReason' ? 'cr' : k === 'transcript' ? 'tr' : k}`, look).setDisabled(preview);
+  });
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += 5) rows.push(row(...buttons.slice(i, i + 5)));
+  return rows;
+}
+
+const openIds = new Set();   // channel ids of open tickets, so a message in any other channel costs nothing
+const ticketOf = (channelId) => database.selectOne('SELECT * FROM tickets WHERE channel_id = ?', [channelId]);
+const isTicketChannel = (id) => openIds.has(id);
+
+async function loadOpen() {
+  openIds.clear();
+  for (const r of await database.selectAll("SELECT channel_id FROM tickets WHERE status = 'open'")) if (r.channel_id) openIds.add(r.channel_id);
+}
+
+async function logEvent(guild, st, event, { ticket, text, colour = 0x5865F2, files = [], by = null }) {
+  if (!eventOn(st, event) || !st.logChannelId) return;
+  const ch = guild.channels.cache.get(st.logChannelId);
+  if (!ch?.isTextBased()) return;
+  const e = new EmbedBuilder().setColor(colour).setAuthor({ name: `Tickets · ${EVENTS[event] || event}` }).setDescription(clip(text, 3000)).setTimestamp();
+  if (ticket) e.setFooter({ text: `Ticket ${String(ticket.number).padStart(4, '0')}${ticket.category ? ` · ${ticket.category}` : ''}` });
+  if (by) e.addFields({ name: 'By', value: `${by}`, inline: true });
+  await ch.send({ embeds: [e], files, allowedMentions: { parse: [] } }).catch(err => log('WARN', 'Ticket log not sent', { guild: guild.name, err }));
+}
+
+async function guard(interaction) {
+  const t = await ticketOf(interaction.channelId);
+  if (!t) { await interaction.reply({ content: 'This isn\'t a ticket.', flags: eph }); return null; }
+  const st = settings(interaction.guild.id), cat = categoryOf(st, t.category);
+  return { t, st, cat, staff: isStaff(interaction.member, st, cat), owner: interaction.user.id === t.user_id };
+}
+
+async function claim(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can claim a ticket.', flags: eph });
+  if (g.t.status !== 'open') return interaction.reply({ content: 'This ticket is closed.', flags: eph });
+  if (g.t.claimed_by) return interaction.reply({ content: `<@${g.t.claimed_by}> already claimed this ticket.`, flags: eph, allowedMentions: { parse: [] } });
+  if (g.st.limitPerStaff) {
+    const n = Number((await database.selectOne("SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND claimed_by = ? AND status = 'open'", [interaction.guild.id, interaction.user.id]))?.n || 0);
+    if (n >= g.st.limitPerStaff) return interaction.reply({ content: `You already have ${n} claimed tickets. Close one before you take another.`, flags: eph });
+  }
+  await database.run('UPDATE tickets SET claimed_by = ?, staff_replied_at = ? WHERE id = ?', [interaction.user.id, Date.now(), g.t.id]);
+  const fresh = await ticketOf(interaction.channelId);
+  const comps = await rebuildBar(interaction, g.st, fresh);
+  await interaction.update(looks.isContainer(interaction.message) ? { components: comps, flags: MessageFlags.IsComponentsV2 } : { components: comps }).catch(async () => { await interaction.deferUpdate().catch(() => {}); });
+  await interaction.channel.send({ content: `${interaction.member} will look after this ticket.`, allowedMentions: { users: [interaction.user.id] } }).catch(() => {});
+  await logEvent(interaction.guild, g.st, 'claimed', { ticket: fresh, text: `${interaction.member} claimed <#${fresh.channel_id}>.`, colour: 0x57F287 });
+  return true;
+}
+
+/** The welcome message's own components with the bar replaced (works for containers and for ordinary messages). */
+async function rebuildBar(interaction, st, t) {
+  const msg = interaction.message;
+  if (looks.isContainer(msg)) {
+    const cat = categoryOf(st, t.category) || { label: t.category || 'Ticket', key: t.category };
+    const opener = await interaction.guild.members.fetch(t.user_id).catch(() => null);
+    const out = welcomeMessage(interaction.guild, st, cat, t, opener || interaction.member, safeJson(t.answers), { user: opener?.displayName || 'there', category: cat.label, number: String(t.number).padStart(4, '0'), server: interaction.guild.name, id: String(t.number) });
+    return out.components;
+  }
+  return ticketBar(st, t);
+}
+const safeJson = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+
+async function askClose(interaction, reason = null) {
+  const g = await guard(interaction); if (!g) return true;
+  if (g.t.status !== 'open') return interaction.reply({ content: 'This ticket is already closed.', flags: eph });
+  if (!g.staff && !(g.owner && g.st.creatorClose)) return interaction.reply({ content: 'You can\'t close this ticket.', flags: eph });
+  if (g.st.closeConfirm && !reason) {
+    return interaction.reply({ content: 'Close this ticket?', components: [row(
+      new ButtonBuilder().setCustomId('tk:cy').setLabel('Yes, close it').setStyle(ButtonStyle.Danger), new ButtonBuilder().setCustomId('tk:cn').setLabel('No').setStyle(ButtonStyle.Secondary))], flags: eph });
+  }
+  await interaction.deferReply({ flags: eph });
+  return closeTicket(interaction, g, reason);
+}
+
+async function reasonForm(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff && !(g.owner && g.st.creatorClose)) return interaction.reply({ content: 'You can\'t close this ticket.', flags: eph });
+  return interaction.showModal(new ModalBuilder().setCustomId('tk:crm').setTitle('Close this ticket').addComponents(row(
+    new TextInputBuilder().setCustomId('reason').setLabel('Why is it being closed?').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500))));
+}
+
+/** Everything that happens when a ticket closes: transcript, DM, log, rating, and the close style. */
+async function closeTicket(interaction, g, reason = null) {
+  const { st } = g, guild = interaction.guild;
+  let t = g.t;
+  const claimedFirst = await database.run("UPDATE tickets SET status = 'closed', closed_at = ?, closed_by = ?, close_reason = ? WHERE id = ? AND status = 'open'", [Date.now(), interaction.user.id, reason ? clip(reason, 500) : null, t.id]);
+  if (!claimedFirst) return interaction.editReply({ content: 'This ticket is already closed.' });
+  t = await ticketOf(t.channel_id);
+  openIds.delete(t.channel_id);
+  const channel = interaction.channel;
+  await interaction.editReply({ content: 'Closing the ticket…' }).catch(() => {});
+  let transcript = null;
+  if (st.transcript.auto && st.transcript.format !== 'off') transcript = await makeTranscript(channel, t, st).catch(err => { log('WARN', 'Transcript failed', { guild: guild.name, err }); return null; });
+  const files = transcript ? [new AttachmentBuilder(Buffer.from(transcript.body, 'utf8'), { name: transcript.name })] : [];
+  const opener = await guild.members.fetch(t.user_id).catch(() => null);
+  const summary = `${interaction.member} closed <#${t.channel_id}>${reason ? `\n**Reason:** ${clip(reason, 500)}` : ''}\n**Opened by:** <@${t.user_id}>${t.claimed_by ? ` · **Claimed by:** <@${t.claimed_by}>` : ''}`;
+  if (transcript && ['log', 'both'].includes(st.transcript.to)) await logEvent(guild, st, 'closed', { ticket: t, text: `${summary}\nA transcript is attached.`, colour: 0xED4245, files });
+  else await logEvent(guild, st, 'closed', { ticket: t, text: summary, colour: 0xED4245 });
+  if (opener) {
+    const dm = { embeds: [new EmbedBuilder().setColor(0xED4245).setTitle('Your ticket was closed').setDescription(clip(`Your ${g.cat?.label || ''} ticket (${String(t.number).padStart(4, '0')}) in **${guild.name}** was closed.${reason ? `\n\n**Reason:** ${clip(reason, 500)}` : ''}${transcript && ['dm', 'both'].includes(st.transcript.to) ? '\n\nThe transcript is attached.' : ''}`, 3000))], components: sentFrom(guild), files: transcript && ['dm', 'both'].includes(st.transcript.to) ? files : [] };
+    const sent = await opener.send(dm).catch(() => null);
+    if (st.rating && sent) await opener.send({ content: 'How was the help you got?', components: [row(...[1, 2, 3, 4, 5].map(n => new ButtonBuilder().setCustomId(`tk:rate:${t.id}:${n}`).setLabel(`${n}`).setStyle(ButtonStyle.Secondary)))] }).catch(() => {});
+  }
+  return afterClose(channel, st, g.cat, t, interaction);
+}
+
+async function afterClose(channel, st, cat, t, interaction) {
+  const guild = channel.guild;
+  const sendBar = () => channel.send({ ...closedMessage(st, t), allowedMentions: { parse: [] } }).catch(() => {});
+  if (t.thread) {
+    if (st.closeStyle === 'delete') {
+      await channel.send('This ticket will be deleted in 10 seconds.').catch(() => {});
+      setTimeout(() => { channel.delete('Ticket closed').then(() => logEvent(guild, st, 'deleted', { ticket: t, text: `Ticket ${String(t.number).padStart(4, '0')} was deleted after closing.`, colour: 0x95A5A6 })).catch(() => {}); }, 10_000).unref?.();
+      return;
+    }
+    await sendBar();
+    await channel.setLocked(true).catch(() => {});   // stays unarchived so Reopen, Transcript and Delete can still be pressed; Discord archives it by itself later
+    return;
+  }
+  if (st.closeStyle === 'delete') {
+    await channel.send('This ticket will be deleted in 10 seconds.').catch(() => {});
+    setTimeout(() => { channel.delete('Ticket closed').then(() => logEvent(guild, st, 'deleted', { ticket: t, text: `Ticket ${String(t.number).padStart(4, '0')} was deleted after closing.`, colour: 0x95A5A6 })).catch(() => {}); }, 10_000).unref?.();
+    return;
+  }
+  for (const id of [t.user_id, ...safeJson(t.added)]) await channel.permissionOverwrites.edit(id, { SendMessages: false, AddReactions: false }).catch(() => {});
+  if (st.closeStyle === 'rename') {
+    const parentId = [cat?.closedCategoryId, st.closedCategoryId].find(id => id && guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
+    await channel.setName(`closed-${String(t.number).padStart(4, '0')}`).catch(() => {});
+    if (parentId) await channel.setParent(parentId, { lockPermissions: false }).catch(() => {});
+  }
+  await sendBar();
+}
+
+function closedMessage(st, t) {
+  const buttons = Object.keys(CLOSED_BUTTONS).filter(k => buttonLook(st, k, true).on).map(k => makeButton(`tk:${k === 'transcript' ? 'tr' : k === 'delete' ? 'del' : k}`, buttonLook(st, k, true)));
+  return { content: `Ticket ${String(t.number).padStart(4, '0')} is closed.`, components: buttons.length ? [row(...buttons)] : [] };
+}
+
+async function reopen(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can reopen a ticket.', flags: eph });
+  if (g.t.status === 'open') return interaction.reply({ content: 'This ticket is already open.', flags: eph });
+  const ch = interaction.channel;
+  if (g.t.thread) { await ch.setLocked(false).catch(() => {}); await ch.setArchived(false).catch(() => {}); }
+  else {
+    for (const id of [g.t.user_id, ...safeJson(g.t.added)]) await ch.permissionOverwrites.edit(id, { SendMessages: true, ViewChannel: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
+    const parentId = [g.cat?.openCategoryId, g.st.openCategoryId].find(id => id && interaction.guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
+    await ch.setName(channelName(g.st.namePattern, { user: '', category: g.cat?.label || g.t.category || 'ticket', number: String(g.t.number).padStart(4, '0'), server: interaction.guild.name, id: String(g.t.number) })).catch(() => {});
+    if (parentId) await ch.setParent(parentId, { lockPermissions: false }).catch(() => {});
+  }
+  await database.run("UPDATE tickets SET status = 'open', closed_at = NULL, closed_by = NULL, close_reason = NULL, pinged = 0 WHERE id = ?", [g.t.id]);
+  openIds.add(g.t.channel_id);
+  await interaction.update({ content: `Ticket ${String(g.t.number).padStart(4, '0')} was reopened by ${interaction.member}.`, components: [], allowedMentions: { parse: [] } });
+  await logEvent(interaction.guild, g.st, 'reopened', { ticket: g.t, text: `${interaction.member} reopened <#${g.t.channel_id}>.`, colour: 0x57F287 });
+  return true;
+}
+
+async function deleteTicket(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can delete a ticket.', flags: eph });
+  if (g.t.status === 'open') return interaction.reply({ content: 'Close the ticket first.', flags: eph });
+  await interaction.reply({ content: 'Deleting this ticket in 5 seconds.', flags: eph });
+  await logEvent(interaction.guild, g.st, 'deleted', { ticket: g.t, text: `${interaction.member} deleted ticket ${String(g.t.number).padStart(4, '0')}.`, colour: 0x95A5A6 });
+  setTimeout(() => interaction.channel.delete(`Ticket deleted by ${interaction.user.tag}`).catch(() => {}), 5_000).unref?.();
+  return true;
+}
+
+async function userPicker(interaction, mode) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can do that.', flags: eph });
+  if (g.t.status !== 'open') return interaction.reply({ content: 'This ticket is closed.', flags: eph });
+  const label = { add: 'Who should be added?', remove: 'Who should be removed?', move: 'Who should take over this ticket?' }[mode];
+  return interaction.reply({ content: label, components: [row(new UserSelectMenuBuilder().setCustomId(`tk:${mode}pick`).setPlaceholder('Pick a person').setMinValues(1).setMaxValues(mode === 'move' ? 1 : 5))], flags: eph });
+}
+
+async function userPicked(interaction, mode, idsIn = null) {
+  const answer = (content) => (interaction.isMessageComponent() ? interaction.update({ content, components: [], allowedMentions: { parse: [] } }) : interaction.reply({ content, flags: eph, allowedMentions: { parse: [] } }));
+  const t = await ticketOf(interaction.channelId);
+  if (!t) return answer('This isn\'t a ticket.');
+  const st = settings(interaction.guild.id), cat = categoryOf(st, t.category);
+  if (!isStaff(interaction.member, st, cat)) return answer('Only staff can do that.');
+  if (t.status !== 'open') return answer('This ticket is closed.');
+  const ids = [...(idsIn || interaction.values)].filter(id => id !== t.user_id || mode === 'move');
+  const added = safeJson(t.added);
+  const ch = interaction.channel;
+  const members = [];
+  for (const id of ids) { const m = await interaction.guild.members.fetch(id).catch(() => null); if (m && !m.user.bot) members.push(m); }
+  if (!members.length) return answer('I can\'t use that person (a bot, or someone who isn\'t in the server).');
+  if (mode === 'add') {
+    for (const m of members) { if (t.thread) await ch.members.add(m.id).catch(() => {}); else await ch.permissionOverwrites.edit(m.id, { ViewChannel: true, SendMessages: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {}); if (!added.includes(m.id)) added.push(m.id); }
+    await database.run('UPDATE tickets SET added = ? WHERE id = ?', [JSON.stringify(added), t.id]);
+    await ch.send({ content: `${members.join(' ')} ${members.length === 1 ? 'was' : 'were'} added by ${interaction.member}.`, allowedMentions: { users: members.map(m => m.id) } }).catch(() => {});
+    await logEvent(interaction.guild, st, 'added', { ticket: t, text: `${interaction.member} added ${members.join(', ')} to <#${t.channel_id}>.`, colour: 0x5865F2 });
+  } else if (mode === 'remove') {
+    for (const m of members) { if (t.thread) await ch.members.remove(m.id).catch(() => {}); else await ch.permissionOverwrites.delete(m.id).catch(() => {}); }
+    await database.run('UPDATE tickets SET added = ? WHERE id = ?', [JSON.stringify(added.filter(id => !members.some(m => m.id === id))), t.id]);
+    await ch.send({ content: `${members.join(' ')} ${members.length === 1 ? 'was' : 'were'} removed by ${interaction.member}.`, allowedMentions: { parse: [] } }).catch(() => {});
+    await logEvent(interaction.guild, st, 'added', { ticket: t, text: `${interaction.member} removed ${members.join(', ')} from <#${t.channel_id}>.`, colour: 0xFAA61A });
+  } else {
+    const to = members[0];
+    if (!isStaff(to, st, cat)) return answer(`${to} isn't on the staff for this ticket.`);
+    await database.run('UPDATE tickets SET claimed_by = ? WHERE id = ?', [to.id, t.id]);
+    await ch.send({ content: `${to} now has this ticket (handed over by ${interaction.member}).`, allowedMentions: { users: [to.id] } }).catch(() => {});
+    await logEvent(interaction.guild, st, 'reassigned', { ticket: t, text: `${interaction.member} gave <#${t.channel_id}> to ${to}.`, colour: 0x5865F2 });
+  }
+  return answer('Done.');
+}
+
+async function renameForm(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can rename a ticket.', flags: eph });
+  return interaction.showModal(new ModalBuilder().setCustomId('tk:rnm').setTitle('Rename this ticket').addComponents(row(new TextInputBuilder().setCustomId('name').setLabel('New name').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(90).setValue(clip(interaction.channel.name, 90)))));
+}
+
+async function renameDone(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can rename a ticket.', flags: eph });
+  const name = channelName('{user}', { user: interaction.fields.getTextInputValue('name'), number: g.t.number });
+  await interaction.channel.setName(name).catch(() => {});
+  return interaction.reply({ content: `Renamed to **${name}**.`, flags: eph });
+}
+
+async function askOpener(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can do that.', flags: eph });
+  await interaction.reply({ content: 'Asked.', flags: eph });
+  return interaction.channel.send({ content: `<@${g.t.user_id}>, ${interaction.member} would like to close this ticket. Is there anything else you need?`, components: [row(new ButtonBuilder().setCustomId('tk:close').setLabel('Close it').setStyle(ButtonStyle.Danger))], allowedMentions: { users: [g.t.user_id] } }).catch(() => {});
+}
+
+async function collect(channel, max = 1500) {
+  const all = []; let before;
+  while (all.length < max) {
+    const batch = await channel.messages.fetch({ limit: 100, before }).catch(() => null);
+    if (!batch?.size) break;
+    all.push(...batch.values()); before = batch.last().id;
+    if (batch.size < 100) break;
+  }
+  return all.reverse();
+}
+
+/** Build the transcript text (or HTML) of a ticket and store it. Returns { name, body, id } or null when transcripts are off. */
+async function makeTranscript(channel, t, st, format = null) {
+  const fmt = format || st.transcript.format;
+  if (fmt === 'off') return null;
+  const tz = require('./timezone').zoneOf(channel.guild.id);
+  const when = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: tz, hour12: true, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const msgs = await collect(channel);
+  const lines = msgs.map(m => ({ at: when(m.createdTimestamp), who: m.author?.tag || 'unknown', bot: !!m.author?.bot, text: [m.content, ...m.embeds.map(e => [e.title, e.description].filter(Boolean).join(' — '))].filter(Boolean).join('\n'), files: [...m.attachments.values()].map(a => a.url) }));
+  const head = `Ticket ${String(t.number).padStart(4, '0')} · ${t.category || ''} · opened by ${t.user_id} · ${msgs.length} message${msgs.length === 1 ? '' : 's'}${msgs.length >= 1500 ? ' (the first 1500)' : ''}`;
+  let body, name;
+  if (fmt === 'text') {
+    body = `${head}\nTimes are in ${tz}.\n\n${lines.map(l => `[${l.at}] ${l.who}: ${l.text}${l.files.length ? `\n  Files: ${l.files.join(' ')}` : ''}`).join('\n')}\n`;
+    name = `ticket-${String(t.number).padStart(4, '0')}.txt`;
+  } else {
+    body = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(head)}</title><style>body{font:14px system-ui,sans-serif;background:#313338;color:#dbdee1;margin:0;padding:24px}h1{font-size:16px;color:#fff}.m{padding:6px 0;border-bottom:1px solid #3f4147}.w{font-weight:600;color:#fff}.b{background:#5865f2;color:#fff;border-radius:3px;padding:0 4px;font-size:11px;margin-left:4px}.t{color:#949ba4;font-size:12px;margin-left:8px}.c{white-space:pre-wrap;word-break:break-word}a{color:#00a8fc}</style></head><body><h1>${esc(head)}</h1><p class="t">Times are in ${esc(tz)}.</p>${lines.map(l => `<div class="m"><span class="w">${esc(l.who)}</span>${l.bot ? '<span class="b">BOT</span>' : ''}<span class="t">${esc(l.at)}</span><div class="c">${esc(l.text)}</div>${l.files.map(u => `<div><a href="${esc(u)}">${esc(u)}</a></div>`).join('')}</div>`).join('')}</body></html>`;
+    name = `ticket-${String(t.number).padStart(4, '0')}.html`;
+  }
+  if (body.length > 900_000) body = `${body.slice(0, 900_000)}\n[cut: too long]`;
+  const now = Date.now();
+  await database.run('INSERT INTO ticket_transcripts (guild_id, ticket_id, format, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [channel.guild.id, t.id, fmt, body, now, now + st.transcript.days * 86_400_000]);
+  return { name, body };
+}
+
+async function transcriptNow(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.staff) return interaction.reply({ content: 'Only staff can get a transcript.', flags: eph });
+  await interaction.deferReply({ flags: eph });
+  const fmt = g.st.transcript.format === 'off' ? 'html' : g.st.transcript.format;
+  const tr = await makeTranscript(interaction.channel, g.t, g.st, fmt).catch(() => null);
+  if (!tr) return interaction.editReply({ content: 'I could not make the transcript.' });
+  const file = new AttachmentBuilder(Buffer.from(tr.body, 'utf8'), { name: tr.name });
+  await logEvent(interaction.guild, g.st, 'transcript', { ticket: g.t, text: `${interaction.member} saved a transcript of <#${g.t.channel_id}>.`, files: ['log', 'both'].includes(g.st.transcript.to) ? [file] : [] });
+  return interaction.editReply({ content: `Here is the transcript. It is kept for ${g.st.transcript.days} days.`, files: [new AttachmentBuilder(Buffer.from(tr.body, 'utf8'), { name: tr.name })] });
+}
+
+async function rate(interaction, id, n) {
+  const t = await database.selectOne('SELECT * FROM tickets WHERE id = ?', [Number(id)]);
+  const score = Number(n);
+  if (!t || t.user_id !== interaction.user.id || !(score >= 1 && score <= 5)) return interaction.reply({ content: 'That rating can\'t be saved.', flags: eph });
+  if (t.rating) return interaction.update({ content: `Thanks, you already rated this ${t.rating} out of 5.`, components: [] });
+  await database.run('UPDATE tickets SET rating = ? WHERE id = ?', [score, t.id]);
+  await interaction.update({ content: `Thanks. You gave ${score} out of 5.`, components: [] });
+  const guild = interaction.client.guilds.cache.get(t.guild_id);
+  if (guild) await logEvent(guild, settings(guild.id), 'rated', { ticket: t, text: `<@${t.user_id}> rated ticket ${String(t.number).padStart(4, '0')}: **${score} out of 5**.`, colour: 0xFAA61A });
+  return true;
+}
+
+/** Every minute: ping staff in tickets nobody has answered. */
+async function pingSweep(client) {
+  for (const guild of client.guilds.cache.values()) {
+    const st = settings(guild.id);
+    if (!st.on || !st.pingAfterMin || !require('./features').on('tickets', guild.id)) continue;
+    const due = await database.selectAll("SELECT * FROM tickets WHERE guild_id = ? AND status = 'open' AND pinged = 0 AND staff_replied_at IS NULL AND opened_at < ?", [guild.id, Date.now() - st.pingAfterMin * 60_000]);
+    for (const t of due) {
+      const ch = guild.channels.cache.get(t.channel_id) || await guild.channels.fetch(t.channel_id).catch(() => null);
+      await database.run('UPDATE tickets SET pinged = 1 WHERE id = ?', [t.id]);
+      if (!ch) { await database.run("UPDATE tickets SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'open'", [Date.now(), t.id]); openIds.delete(t.channel_id); continue; }
+      const roles = st.pingRoleIds.length ? st.pingRoleIds : staffRolesFor(st, categoryOf(st, t.category));
+      await ch.send({ content: `${roles.map(id => `<@&${id}>`).join(' ')} nobody has answered this ticket yet.`.trim(), allowedMentions: { roles } }).catch(() => {});
+    }
+  }
+}
+
+/** A ticket channel (or thread) was deleted by hand: the ticket is closed in the records so it stops counting toward limits. */
+async function onChannelDelete(channel) {
+  if (!channel?.id || !openIds.has(channel.id)) return;
+  openIds.delete(channel.id);
+  await database.run("UPDATE tickets SET status = 'closed', closed_at = ?, close_reason = COALESCE(close_reason, 'Channel deleted') WHERE channel_id = ? AND status = 'open'", [Date.now(), channel.id]);
+}
+
+/** A staff message in a ticket counts as the first answer. Called from the message event. */
+async function noteMessage(message) {
+  if (!message.guild || message.author?.bot || !openIds.has(message.channelId)) return;
+  const st = settings(message.guild.id);
+  const t = await ticketOf(message.channelId);
+  if (!t || t.staff_replied_at || message.author.id === t.user_id) return;
+  if (isStaff(message.member, st, categoryOf(st, t.category))) await database.run('UPDATE tickets SET staff_replied_at = ? WHERE id = ?', [Date.now(), t.id]);
+}
+
+async function mine(guild, user) {
+  const rows = await database.selectAll('SELECT * FROM tickets WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT 15', [guild.id, user.id]);
+  const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Tickets · Your tickets' }).setTitle('Your tickets');
+  e.setDescription(rows.length ? rows.map(r => `**${String(r.number).padStart(4, '0')}** · ${r.category || 'ticket'} · ${r.status === 'open' ? (guild.channels.cache.has(r.channel_id) ? `open: <#${r.channel_id}>` : 'open') : `closed <t:${Math.floor((r.closed_at || r.opened_at) / 1000)}:R>`}`).join('\n') : 'You haven\'t opened a ticket in this server.');
+  return { embeds: [e], flags: eph };
+}
+
+async function stats(guild) {
+  const one = async (sql, args = []) => Number((await database.selectOne(sql, [guild.id, ...args]))?.n || 0);
+  const open = await one("SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND status = 'open'");
+  const total = await one('SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ?');
+  const week = await one('SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND opened_at > ?', [Date.now() - 7 * 86_400_000]);
+  const avg = (await database.selectOne('SELECT AVG(rating) AS a, COUNT(rating) AS n FROM tickets WHERE guild_id = ? AND rating IS NOT NULL', [guild.id])) || {};
+  const top = await database.selectAll('SELECT claimed_by AS id, COUNT(*) AS n FROM tickets WHERE guild_id = ? AND claimed_by IS NOT NULL GROUP BY claimed_by ORDER BY n DESC LIMIT 5', [guild.id]);
+  const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Tickets · Stats' }).setTitle('Ticket stats').addFields(
+    { name: 'Open now', value: String(open), inline: true }, { name: 'Last 7 days', value: String(week), inline: true }, { name: 'All time', value: String(total), inline: true },
+    { name: 'Ratings', value: avg.n ? `${Number(avg.a).toFixed(1)} out of 5 (${avg.n})` : 'None yet', inline: true },
+    { name: 'Most tickets claimed', value: top.length ? top.map((r, i) => `${i + 1}. <@${r.id}> · ${r.n}`).join('\n') : 'Nobody yet' });
+  return { embeds: [e], flags: eph, allowedMentions: { parse: [] } };
+}
+
+async function handle(interaction) {
+  const id = interaction.customId;
+  if (!id?.startsWith('tk:')) return false;
+  const [, action, a, b] = id.split(':');
+  if (action === 'rate') { try { await rate(interaction, a, b); } catch (err) { log('ERROR', 'Ticket rating failed', { err }); } return true; }
+  if (!interaction.guild) return false;
+  try {
+    if (action === 'open') { await start(interaction, a, b); return true; }
+    if (action === 'menu' && interaction.isStringSelectMenu()) { await start(interaction, a, interaction.values[0]); return true; }
+    if (action === 'fm' && interaction.isModalSubmit()) { await formPart(interaction, a, Number(b) || 0); return true; }
+    if (action === 'fc') { await formContinue(interaction, a, Number(b) || 0); return true; }
+    if (action === 'claim') { await claim(interaction); return true; }
+    if (action === 'close') { await askClose(interaction); return true; }
+    if (action === 'cr') { await reasonForm(interaction); return true; }
+    if (action === 'crm') {
+      const g = await guard(interaction); if (!g) return true;
+      if (!g.staff && !(g.owner && g.st.creatorClose)) { await interaction.reply({ content: 'You can\'t close this ticket.', flags: eph }); return true; }
+      await interaction.deferReply({ flags: eph });
+      await closeTicket(interaction, g, interaction.fields.getTextInputValue('reason').trim() || null);
+      return true;
+    }
+    if (action === 'cy') {
+      const g = await guard(interaction); if (!g) return true;
+      if (!g.staff && !(g.owner && g.st.creatorClose)) { await interaction.update({ content: 'You can\'t close this ticket.', components: [] }); return true; }
+      await interaction.deferUpdate();
+      await closeTicket(interaction, g, null);
+      return true;
+    }
+    if (action === 'cn') { await interaction.update({ content: 'Okay, it stays open.', components: [] }); return true; }
+    if (['add', 'remove', 'move'].includes(action)) { await userPicker(interaction, action); return true; }
+    if (['addpick', 'removepick', 'movepick'].includes(action)) { await userPicked(interaction, action.replace('pick', '')); return true; }
+    if (action === 'rename') { await renameForm(interaction); return true; }
+    if (action === 'rnm') { await renameDone(interaction); return true; }
+    if (action === 'ask') { await askOpener(interaction); return true; }
+    if (action === 'tr') { await transcriptNow(interaction); return true; }
+    if (action === 'reopen') { await reopen(interaction); return true; }
+    if (action === 'del') { await deleteTicket(interaction); return true; }
+    if (action === 'mine') { await interaction.reply(await mine(interaction.guild, interaction.user)); return true; }
+  } catch (err) {
+    log('ERROR', 'Ticket interaction failed', { id, err });
+    const msg = { content: '⚠️ Something went wrong with that ticket action. Try again, or tell a server admin.', flags: eph };
+    try { if (interaction.deferred || interaction.replied) await interaction.followUp(msg); else await interaction.reply(msg); } catch { /* nothing more can be done */ }
+    return true;
+  }
+  return false;
+}
+
+function startTicker(client) {
+  loadOpen().catch(err => log('WARN', 'Could not load open tickets', { err }));
+  const t = setInterval(() => pingSweep(client).catch(err => log('WARN', 'Ticket ping sweep failed', { err })), 60_000);
+  t.unref?.();
+}
+
+module.exports = {
+  BUTTONS, CLOSED_BUTTONS, EVENTS, CLOSE_STYLES, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_CATEGORIES, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_PARTS, MAX_Q,
+  settings, save, buttonLook, categoryOf, panelOf, newKey, formsOf, fill, isStaff, staffRolesFor,
+  panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep,
+  userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
+};

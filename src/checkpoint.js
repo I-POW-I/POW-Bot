@@ -4,11 +4,6 @@
  * A channel that exists only to catch spam bots and hacked accounts. They post the same message in every channel
  * they can see, so one of those posts lands here. Real members have no reason to type in it, so whoever does is
  * dealt with automatically and the action is logged.
- *
- * Staff pick the channel (or let the bot create it), what happens to anyone who posts there, and where it is logged.
- * Members with a staff permission, and any roles the server chooses, are never actioned.
- *
- * Settings live in the server's config under `checkpoint` (see settings()).
  */
 
 const discord = require('discord.js');
@@ -52,16 +47,12 @@ function actionText(s) {
   return s.action === 'timeout' ? `timed out for ${duration(TIMEOUTS[s.timeout])}` : ACTIONS[s.action].short;
 }
 
-// ── Who is never actioned ─────────────────────────────────────────────────────
-
 function isExempt(member, s) {
   if (!member) return false;
   if (member.id === member.guild.ownerId) return true;
   if (require('./staff').isStaff(member)) return true;
   return s.exemptRoleIds.some(id => member.roles.cache.has(id));
 }
-
-// ── The warning message in the channel ────────────────────────────────────────
 
 const STATS_ID = 'checkpoint:stats';
 const canContainer = () => typeof discord.ContainerBuilder === 'function' && typeof discord.SectionBuilder === 'function' && typeof discord.ThumbnailBuilder === 'function';
@@ -77,7 +68,7 @@ const logoOf = (guild) => guild?.client?.user?.displayAvatarURL?.({ extension: '
  * (/setup > Security Check Point > Edit the warning message). The colour bar only shows when the server picked a colour.
  * A server whose Discord cannot show containers gets the classic embed.
  */
-function warningMessage(s, guild) {
+function warningMessage(s, guild, { demo = false } = {}) {
   const messages = require('./messages'), t = messages.render('checkpoint.warning', guild?.id, { server: guild?.name || '', action: actionText(s) });
   if (!canContainer()) return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
   const logo = logoOf(guild);
@@ -86,7 +77,7 @@ function warningMessage(s, guild) {
   if (t.colour !== messages.get('checkpoint.warning').colour) box.setAccentColor(t.colour);
   if (logo) box.addSectionComponents(new discord.SectionBuilder().addTextDisplayComponents(text).setThumbnailAccessory(new discord.ThumbnailBuilder().setURL(logo)));
   else box.addTextDisplayComponents(text);
-  box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(STATS_ID).setEmoji('🪤').setLabel(`${NOUN[s.action] || 'Caught'}: ${num(s.caught)}`).setStyle(ButtonStyle.Secondary)));
+  box.addActionRowComponents(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(STATS_ID).setEmoji('🪤').setLabel(`${NOUN[s.action] || 'Caught'}: ${num(s.caught)}`).setStyle(ButtonStyle.Secondary).setDisabled(demo)));
   return { components: [box], flags: MessageFlags.IsComponentsV2 };
 }
 
@@ -152,12 +143,16 @@ const INTRO = [
 ].join('\n\n');
 
 /** The private page behind the count button: what a Check Point is, this server's numbers and the numbers for every server POW-Bot is in. */
-async function statsCard(guild) {
-  const s = settings(guild.id), week = Date.now() - 7 * 86_400_000;
-  const like = 'Security Check Point:%';
-  const lastWeek = Number((await selectOne('SELECT COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND reason LIKE ? AND created_at >= ?', [guild.id, like, week]).catch(() => null))?.n || 0);
-  const last = Number((await selectOne('SELECT MAX(created_at) AS at FROM mod_cases WHERE guild_id = ? AND reason LIKE ?', [guild.id, like]).catch(() => null))?.at || 0);
-  const total = Math.max(await lifetimeTotal(), Number(s.caught || 0)), servers = guild.client?.guilds?.cache?.size || 1;
+async function statsCard(guild, demo = null) {
+  let s = settings(guild.id), lastWeek, last, total;
+  if (demo) { s = { ...s, caught: demo.caught }; ({ lastWeek, last, total } = demo); }   // /demo: made-up numbers, nothing read or counted
+  else {
+    const week = Date.now() - 7 * 86_400_000, like = 'Security Check Point:%';
+    lastWeek = Number((await selectOne('SELECT COUNT(*) AS n FROM mod_cases WHERE guild_id = ? AND reason LIKE ? AND created_at >= ?', [guild.id, like, week]).catch(() => null))?.n || 0);
+    last = Number((await selectOne('SELECT MAX(created_at) AS at FROM mod_cases WHERE guild_id = ? AND reason LIKE ?', [guild.id, like]).catch(() => null))?.at || 0);
+    total = Math.max(await lifetimeTotal(), Number(s.caught || 0));
+  }
+  const servers = guild.client?.guilds?.cache?.size || 1;
   const joke = JOKES[Math.floor(Math.random() * JOKES.length)].split('\n').map(l => `-# ${l}`).join('\n');
 
   if (!canContainer()) {
@@ -213,8 +208,6 @@ async function createChannel(guild, by) {
   });
 }
 
-// ── Checks ─────────────────────────────────────────────────────────────────────
-
 /** Plain-language problems that would stop it working. Empty means it is ready. */
 function diagnose(guild) {
   const s = settings(guild.id), me = guild.members.me, problems = [];
@@ -236,8 +229,6 @@ function diagnose(guild) {
   }
   return problems;
 }
-
-// ── The log entry ─────────────────────────────────────────────────────────────
 
 const trim = (text, n) => (text.length > n ? text.slice(0, n - 1) + '…' : text);
 
@@ -265,13 +256,11 @@ async function sendLog(guild, s, embed, { test = false } = {}) {
   if (channel?.isTextBased()) await channel.send({ embeds: [embed] }).catch(err => log('WARN', 'Security Check Point: could not write the log', { guild: guild.name, err }));
 }
 
-// ── The action ─────────────────────────────────────────────────────────────────
-
 const inFlight = new Set();   // one action per member at a time, however many messages they post
 
 function dmFor(guild, s) {
   const t = require('./messages').render(`checkpoint.dm.${s.action}`, guild.id, { server: guild.name, action: actionText(s), duration: duration(TIMEOUTS[s.timeout]) });
-  return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)] };
+  return { embeds: [new EmbedBuilder().setColor(t.colour).setTitle(t.title).setDescription(t.description)], components: require('./serverButton').sentFrom(guild) };
 }
 
 /** Do what the server chose. Returns { ok, text } and never throws. */

@@ -1,17 +1,6 @@
 /**
  * Join to create: members who join the "hub" voice channel get a voice channel of their own, and are moved into it.
  * The room is deleted as soon as it is empty.
- *
- * The creator runs the room from a card posted in its chat: rename it, set a limit, lock it, switch its chat on or off. When
- * the creator has left and others are still inside, one of them can take the room over. (src/tempVoiceRoom.js handles the buttons.)
- *
- * Saved per server as
- *   tempVoice: { hubId, name, limit, chat, blocked, useAutomod, cooldown, rooms: { <channelId>: <ownerId> } }
- *     name        a ready-made pattern or the server's own, with {user} for the creator and {n} for a running number
- *     chat        'creator' (the creator chooses, starts on) · 'on' (always) · 'off' (never)
- *     blocked     words a room name may not contain (* is a wildcard), on top of the server's AutoMod list when useAutomod is on
- *     cooldown    seconds before the same member can make another room
- * The list of rooms is kept so rooms are still cleaned up after a restart.
  */
 
 const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
@@ -52,8 +41,6 @@ const save = (guildId, s) => setGuildConfig(guildId, { tempVoice: { hubId: s.hub
 const reset = (guildId) => { const s = settings(guildId); save(guildId, { hubId: s.hubId, rooms: s.rooms, name: NAMES[0][0], limit: 0, chat: 'creator', blocked: [], useAutomod: true, cooldown: DEFAULT_COOLDOWN }); };
 const isDefault = (s) => s.name === NAMES[0][0] && !s.limit && s.chat === 'creator' && !s.blocked.length && s.useAutomod && s.cooldown === DEFAULT_COOLDOWN;
 
-// ── Blocked words ─────────────────────────────────────────────────────────────
-
 const LOOKS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
 /** The name with the usual letter swaps undone and everything but letters and numbers removed: "b4d w0rd" becomes "badword". */
 const squash = (text) => String(text).toLowerCase().replace(/[013457@$!]/g, c => LOOKS[c]).replace(/[^\p{L}\p{N}]/gu, '');
@@ -74,8 +61,6 @@ function blockedBy(name, guildId) {
   return null;
 }
 
-// ── Names ─────────────────────────────────────────────────────────────────────
-
 const recent = new Map();   // user → last creation time, so mashing the hub cannot spam channels
 expiry.track('tempVoice.recent', recent, { stale: expiry.olderThan(60 * 60_000) });
 
@@ -94,8 +79,6 @@ function roomName(s, member, guild) {
   return base.replace('{n}', Date.now() % 1000);
 }
 
-// ── Renaming: Discord allows two renames of a channel every ten minutes ───────
-
 const RENAME_WINDOW = 10 * 60_000, RENAME_MAX = 2;
 const renames = new Map();   // channelId → times of its latest renames
 expiry.track('tempVoice.renames', renames, { stale: expiry.olderThan(RENAME_WINDOW + 60_000) });
@@ -105,8 +88,6 @@ function renameWait(channelId, now = Date.now()) {
   return list.length >= RENAME_MAX ? list[0] + RENAME_WINDOW - now : 0;
 }
 const noteRename = (channelId, now = Date.now()) => renames.set(channelId, [...(renames.get(channelId) || []).filter(t => now - t < RENAME_WINDOW), now]);
-
-// ── The room ──────────────────────────────────────────────────────────────────
 
 /** What is switched for everyone in the room right now. */
 function state(channel) {

@@ -15,6 +15,10 @@ const DELEGATES = [
   () => require('../src/verification').handleInteraction, // verify button, human check, "Why?"
   () => require('../src/onboarding').handleInteraction,   // the Get started steps
   () => require('../src/checkpoint').handleComponent,     // the count button on the Check Point warning
+  () => require('../src/applications').handle,           // application panel buttons, forms, review buttons and the direct message steps (ap:)
+  () => require('../src/messageBuilder').handle,         // role and reply buttons on messages from the builder (mb:)
+  () => require('../src/inviteTracker').handle,          // the Yes / No on /invites reset (inv:)
+  () => require('../src/tickets').handle,                // ticket panel buttons, forms and the buttons inside a ticket (tk:)
   () => require('../src/channelStep').handle,             // the "create these channels?" step and removing what the bot made
   () => require('../commands/help').handleComponent,      // /help category menu
   () => require('../commands/privacy').handleComponent,   // /privacy delete buttons
@@ -46,24 +50,20 @@ async function writeUseLog(client, interaction, type, colour, title, extra = [])
 
 async function handle(interaction, client) {
 
-    // ── Autocomplete (used by /owner) ─────────────────────────────────────────
     if (interaction.isAutocomplete()) {
       const cmd = client.commands.get(interaction.commandName);
       if (cmd?.autocomplete) { try { await cmd.autocomplete(interaction, client); } catch { /* suggestions are best-effort */ } }
       return;
     }
 
-    // ── Components owned by other modules ─────────────────────────────────────
     for (const load of DELEGATES) {
       if (await load()(interaction, client)) return;
     }
 
-    // ── Slash commands ────────────────────────────────────────────────────────
     if (interaction.isChatInputCommand()) {
       const command = client.commands.get(interaction.commandName);
       if (!command) return;
 
-      // ── Log every slash command use to console and command log channel ────────
       function resolveArg(o, guild) {
         if (o.type === 1 || o.type === 2) return '[' + o.name + ']';
         if (o.type === 7) { const ch = guild?.channels.cache.get(String(o.value)); return o.name + ':#' + (ch?.name || o.value); }
@@ -98,18 +98,14 @@ async function handle(interaction, client) {
 
 
     
-    // ── Role menus: members picking their own roles ────────────────────────────
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && interaction.customId.startsWith('rolemenu:') && await require('../src/roleMenus').handle(interaction)) return;
 
-    // ── Voice panel menus (join and move pickers, More, member lookup) ─────────
     if (!interaction.isButton() && await require('../src/voicePanel').handle(interaction, client)) return;
 
-    // ── Changelog: pick an older update ────────────────────────────────────────
     if (interaction.isStringSelectMenu() && interaction.customId === 'cl:pick') {
       return interaction.update(await require('../src/announcements').changelogView(Number(interaction.values[0])));
     }
 
-    // ── Leaderboard period select ──────────────────────────────────────────────
     if (interaction.isStringSelectMenu() && interaction.customId === 'lb:period') {
       await interaction.deferUpdate();
       return interaction.editReply(await require('../src/leaderboard').view(interaction.guild, interaction.values[0], interaction.user.id));
@@ -117,17 +113,12 @@ async function handle(interaction, client) {
 
     if (!interaction.isButton()) return;
 
-    // ── Patch notes: "Read the rest" and its pages (private to whoever pressed it) ──
     if (interaction.customId.startsWith('patch:') && await require('../src/patchReader').handle(interaction)) return;
 
-    // ── Log button use to console and command log channel ─────────────────────
     log('INFO', `Button: ${interaction.customId}`, { user: interaction.user.tag, guild: interaction.guild?.name || 'DM' });
     if (!String(interaction.customId).startsWith('owner:')) await writeUseLog(client, interaction, 'cmdButton', 0x9C59D1, `Button: ${BUTTON_LABELS[interaction.customId] || interaction.customId}`);
-    // ── Voice panel buttons (join, move, leave, cards, busy times, recap, Wrapped) ──
     if (await require('../src/voicePanel').handle(interaction, client)) return;
 }
-
-// ── Safety net, global gates, and the exported handler ───────────────────────
 
 const EXPIRED_CODES = new Set([10062, 40060]);   // Unknown interaction · already acknowledged
 

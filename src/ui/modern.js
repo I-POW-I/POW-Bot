@@ -1,23 +1,6 @@
 /**
  * The new look for /setup and /owner: Discord's own "components" layout (a container with text, dividers and the buttons
  * inside it) instead of an embed. It reads better on a phone, the text can be selected and nothing has to be drawn first.
- *
- * Nothing in the screens themselves changes. They keep building an embed and rows of buttons; the send methods of an
- * interaction are wrapped once (like ui/patch.js does for cards) and the embed is turned into the new layout on its way out.
- *
- * Things Discord decides, and what is done about them:
- *   - A message in the new layout can never go back to a classic one, and a classic one is left as it is. So every open
- *     screen keeps the look it started with: the choice is made when a screen is first opened, and later edits follow it.
- *   - The new layout has no `content` or `embeds`, at most 40 components in all (buttons and menus count) and 4000
- *     characters of text in the whole message. Text is trimmed to fit and the layout is simplified if it is still too big.
- *   - If Discord refuses a message either way, the other look is tried once. A screen that is already in the new layout
- *     and still cannot be sent gets a short "open it again" card, so nobody is left with a dead panel.
- *
- * It applies only to messages that are screens of /setup or /owner (they carry buttons whose ids start with setup: or owner:).
- * Previews of real posts, replies to other commands and everything in a channel stay exactly as they were.
- *
- * Switched off bot-wide with the "Container screens" switch in /owner, or per server by choosing Always embeds for Setup
- * screens in /setup > Display.
  */
 
 const discord = require('discord.js');
@@ -35,12 +18,8 @@ const EMPTY = '-# (nothing to show)';   // a message in the new layout needs som
 
 const supported = () => typeof discord.ContainerBuilder === 'function' && typeof discord.TextDisplayBuilder === 'function' && !!V2;
 
-// ── Flags ─────────────────────────────────────────────────────────────────────
-
 const bits = (f) => { try { return Number(new MessageFlagsBitField(f ?? 0).bitfield); } catch { return 0; } };
 const hasV2 = (f) => (bits(f) & V2) !== 0;
-
-// ── Text ──────────────────────────────────────────────────────────────────────
 
 /** Cut to n characters, without leaving half a mention or emoji code at the end. */
 function clip(text, n) {
@@ -92,8 +71,6 @@ function fit(parts, budget = MAX_TEXT) {
     }
   }
 }
-
-// ── Building ──────────────────────────────────────────────────────────────────
 
 const text = (s) => new discord.TextDisplayBuilder().setContent(s);
 const divider = () => new discord.SeparatorBuilder().setDivider(true).setSpacing(discord.SeparatorSpacingSize.Small);
@@ -192,8 +169,6 @@ const notice = () => ({
   flags: V2,
 });
 
-// ── Which look ────────────────────────────────────────────────────────────────
-
 function featureOn() {
   try { return require('../globalConfig').featureEnabled('modernPanels'); } catch { return true; }
 }
@@ -245,8 +220,6 @@ function choose(source, op, payload) {
   if (known) return known;
   return messageIsV2(source.message) === true ? 'v2' : 'classic';
 }
-
-// ── Wrapping ──────────────────────────────────────────────────────────────────
 
 const isDiscordRefusal = (err) => err && (err.code === 50035 || /components?|v2|legacy/i.test(String(err.message)));
 

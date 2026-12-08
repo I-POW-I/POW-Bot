@@ -69,8 +69,6 @@ async function updatePrompt(guild) {
   try { const ch = await guild.channels.fetch(s.channelId), m = await ch?.messages.fetch(s.messageId); if (!m) return false; await m.edit(buildPrompt(guild)); return true; } catch { return false; }
 }
 
-// ── The steps a member sees ───────────────────────────────────────────────────
-
 function stepView(guild, user, step) {
   const s = settings(guild.id), vars = { server: guild.name };
   if (step === 'rules') return { embeds: [messages.embedOf('onboarding.rules', guild.id, { ...vars, rules: s.rules })], components: [row(btn(`ob:accept:${guild.id}`, 'I accept', ButtonStyle.Success))] };

@@ -5,10 +5,6 @@
  *   Kick:    https://kick.com/xqc
  *   Twitch:  https://twitch.tv/shroud  or  https://www.twitch.tv/shroud
  *   YouTube: https://youtube.com/@MrBeast
- *            https://youtube.com/channel/UCxxxxxxx
- *            https://www.youtube.com/c/channelname
- *
- * Returns: { platform, username, displayHint } or null if unrecognised
  */
 
 function parseStreamerUrl(input) {
@@ -26,21 +22,18 @@ function parseStreamerUrl(input) {
   const host     = parsed.hostname.replace(/^(?:www\.|m\.)/, '');   // www.kick.com and the phone links (m.youtube.com) are the same sites
   const segments = parsed.pathname.split('/').filter(Boolean);
 
-  // ── Kick ────────────────────────────────────────────────────────────────────
   if (host === 'kick.com') {
     const username = segments[0]?.toLowerCase();
     if (!username) return null;
     return { platform: 'kick', username, displayHint: username };
   }
 
-  // ── Twitch ──────────────────────────────────────────────────────────────────
   if (host === 'twitch.tv') {
     const username = segments[0]?.toLowerCase();
     if (!username) return null;
     return { platform: 'twitch', username, displayHint: username };
   }
 
-  // ── YouTube ─────────────────────────────────────────────────────────────────
   if (host === 'youtube.com' || host === 'youtu.be') {
     // /channel/UCxxxxxxx  — already a channel ID
     if (segments[0] === 'channel' && segments[1]) {

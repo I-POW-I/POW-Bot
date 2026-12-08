@@ -1,10 +1,10 @@
 /**
  * /setup > Community tools: one hub and a page for each tool.
- *   suggest   channel, on/off, threads, DM to the author          (engine: src/suggestions.js)
+ *   suggest   channel, voting, limits, look, review and decision channels   (engine: src/suggestions.js; sub-pages: rules, look, staff)
  *   replies   custom commands and keyword replies                  (src/customReplies.js)
  *   autopost  scheduled announcements                              (src/autoposts.js)
  *   statchan  stat channels                                        (src/statChannels.js)
- *   events    where event reminders go                             (src/serverEvents.js)
+ *   events    where event posts and reminders go, RSVP post default  (src/serverEvents.js)
  * Giveaways have no page: /giveaway does everything. customIds: setup:<page>[:<action>[:<arg>]]
  */
 
@@ -29,11 +29,10 @@ const input = (id, label, style, value, max, placeholder, required = true) => ro
 const embedOf = (title, desc) => new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Setup · Community & voice' }).setTitle(title).setDescription(desc.filter(v => v != null).join('\n'));
 const back = row(backButton('home', 'Back to setup'));
 
-// ── Hub ───────────────────────────────────────────────────────────────────────
-
 async function viewCommunity(guild, user, note) {
   const s = sg.settings(guild.id), r = cr.settings(guild.id), posts = await ap.all(guild.id), replies = await cr.all(guild.id), running = await gw.list(guild.id), stats = sc.list(guild.id), ev = se.settings(guild.id);
-  const embed = embedOf('Community tools', [note, 'Pick a tool to set it up.', '',
+  const fresh = !(s.on && s.channelId) && !r.on && !posts.length && !stats.length && !ev.channelId;
+  const embed = embedOf('Community tools', [note, fresh ? '**New here?** Suggestions is the quickest to start: pick a channel and members can post ideas and vote. Custom replies, scheduled posts, stat channels and events can wait until you want them.' : null, 'Pick a tool to set it up.', '',
     `🎁 **Giveaways:** ${running.length} running · run \`/giveaway\` (no setup needed)`,
     `💡 **Suggestions:** ${s.on && s.channelId ? `on in ${chan(s.channelId)}` : 'off'}`,
     `💬 **Custom replies:** ${r.on ? `on · ${replies.length} saved` : 'off'}`,
@@ -46,16 +45,41 @@ async function viewCommunity(guild, user, note) {
     { label: 'Events', value: 'events', emoji: '📅', description: 'Where event reminders are posted' })), row(backButton('home', 'Back to setup'))] };
 }
 
-// ── Suggestions ───────────────────────────────────────────────────────────────
+const optChannelSelect = (id, placeholder, current) => {
+  const m = new ChannelSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1);
+  if (current) m.setDefaultChannels(current);
+  return row(m);
+};
+const optRoleSelect = (id, placeholder, current) => kit.roleSelect(id, placeholder, current, true);
+const roleOf = (id) => id ? `<@&${id}>` : '*not set*';
+/** Which sub-page of Suggestions each action belongs to, so the page stays where the person was. */
+const SUGGEST_SUB = { rl: 'rules', vrl: 'rules', lim: 'rules', limm: 'rules', aut: 'rules', autm: 'rules', anon: 'rules', btn: 'look', btnm: 'look', col: 'look', colm: 'look', cnt: 'look', hide: 'look', rvch: 'staff', rvon: 'staff', dch: 'staff', prl: 'staff' };
 
-function viewSuggest(guild, user, note) {
-  const s = sg.settings(guild.id);
-  return { embeds: [embedOf('Suggestions', [note, 'Members post ideas with `/suggest`. Everyone votes with two buttons, and staff decide with `/suggestion` (approved, denied, considered, implemented).', '',
-    `**Channel:** ${chan(s.channelId)} · ${onOff(s.on)}`, `**Discussion thread on each one:** ${onOff(s.threads)}`, `**Tell the author when staff decide:** ${onOff(s.dm)}`])],
-  components: [channelSelect('setup:suggest:chn', 'Which channel for suggestions?', s.channelId), row(button('setup:suggest:tg', s.on ? 'Suggestions on' : 'Suggestions off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary, !s.channelId), button('setup:suggest:th', `Threads: ${onOff(s.threads)}`), button('setup:suggest:dm', `Tell author: ${onOff(s.dm)}`)), back] };
+async function viewSuggest(guild, user, note, sub = null) {
+  const s = sg.settings(guild.id), backToSuggest = backButton('suggest', 'Back to suggestions');
+  if (sub === 'rules') return { embeds: [embedOf('Suggestions: rules and limits', [note, 'Who can post and vote, and how often.', '',
+    `**Who may post:** ${s.roleId ? roleOf(s.roleId) : 'everyone'}`, `**Who may vote:** ${s.voteRoleId ? roleOf(s.voteRoleId) : 'everyone'}`,
+    `**Wait between suggestions:** ${s.cooldown ? `${s.cooldown} minute${s.cooldown === 1 ? '' : 's'}` : 'none'}`, `**Most waiting at once, per member:** ${s.maxOpen || 'no limit'}`,
+    `**Approve by itself at:** ${s.autoUp ? `${s.autoUp} votes for` : 'off'}`, `**Deny by itself at:** ${s.autoDown && s.votes === 'both' ? `${s.autoDown} votes against` : 'off'}${s.votes === 'up' && s.autoDown ? ' (needs down votes on)' : ''}`,
+    `**Anonymous suggestions:** ${onOff(s.anon)} (staff can still see who wrote them)`])],
+  components: [optRoleSelect('setup:suggest:rl', 'Only this role may post (leave empty for everyone)', s.roleId), optRoleSelect('setup:suggest:vrl', 'Only this role may vote (leave empty for everyone)', s.voteRoleId),
+    row(button('setup:suggest:lim', 'Waiting time and limit…'), button('setup:suggest:aut', 'Auto approve / deny…'), button('setup:suggest:anon', `Anonymous: ${onOff(s.anon)}`, s.anon ? ButtonStyle.Success : ButtonStyle.Secondary)), row(backToSuggest)] };
+  if (sub === 'look') {
+    const sample = { id: 12, guild_id: guild.id, title: 'Movie night channel', text: 'A place to plan movie nights and vote on what to watch.', status: 'open', author_id: user.id, anon: 0, created_at: Date.now() }, votes = { up: 5, down: 2 };
+    const preview = sg.rows(sample, votes, s).map(r => { r.components.forEach(c => c.setDisabled(true)); return r; });
+    return { embeds: [embedOf('Suggestions: look', [note, 'This is how a suggestion will look (the buttons below the preview do not work).']), await sg.embed(sample, votes, s)],
+      components: [...preview, row(button('setup:suggest:btn', 'Button wording…'), button('setup:suggest:col', s.colour != null ? 'Colour…' : 'Colour (default)…'), button('setup:suggest:cnt', `Counts on buttons: ${onOff(s.counts)}`), button('setup:suggest:hide', `Hide counts until decided: ${onOff(s.hide)}`)), row(backToSuggest)] };
+  }
+  if (sub === 'staff') return { embeds: [embedOf('Suggestions: staff and channels', [note, '**Staff look first:** every suggestion goes to a staff channel and is only posted once someone presses **Post it**. Staff can **Reject** it with a reason.', '',
+    `**Staff look first:** ${s.review ? 'on' : s.reviewChannelId ? 'off (a channel is chosen)' : 'off (pick a channel to use it)'}`, `**Review channel:** ${chan(s.reviewChannelId)}`, `**Decisions are also posted in:** ${chan(s.decisionChannelId)}`, `**Role pinged on a new suggestion:** ${roleOf(s.pingRoleId)}`])],
+  components: [optChannelSelect('setup:suggest:rvch', 'Staff review channel (keep it private to staff)', s.reviewChannelId), optChannelSelect('setup:suggest:dch', 'Also post decisions in this channel', s.decisionChannelId), optRoleSelect('setup:suggest:prl', 'Role to ping on a new suggestion', s.pingRoleId),
+    row(button('setup:suggest:rvon', s.review ? 'Staff look first: on' : 'Staff look first: off', s.review ? ButtonStyle.Success : ButtonStyle.Secondary, !s.reviewChannelId), backToSuggest)] };
+  return { embeds: [embedOf('Suggestions', [note, 'Members post ideas with `/suggest new` (a form with a title and details). Everyone votes with the buttons, and staff decide with the **Manage** button on each post (or `/suggestion`). `/suggest top` and `/suggest mine` let members browse.', '',
+    `**Channel:** ${chan(s.channelId)} · ${onOff(s.on)}`, `**Votes:** ${s.votes === 'both' ? 'up and down' : 'upvote only'}`, `**Discussion thread on each one:** ${onOff(s.threads)}`, `**Tell the author when staff decide:** ${onOff(s.dm)}`,
+    `**Staff look first:** ${onOff(s.review)} · **Decisions channel:** ${chan(s.decisionChannelId)}`])],
+  components: [channelSelect('setup:suggest:chn', 'Which channel for suggestions?', s.channelId), row(button('setup:suggest:tg', s.on ? 'Suggestions on' : 'Suggestions off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary, !s.channelId), button('setup:suggest:th', `Threads: ${onOff(s.threads)}`), button('setup:suggest:dm', `Tell author: ${onOff(s.dm)}`), button('setup:suggest:vt', s.votes === 'both' ? 'Votes: up and down' : 'Votes: up only')),
+    row(button('setup:suggest:pg:rules', 'Rules and limits…'), button('setup:suggest:pg:look', 'Look…'), button('setup:suggest:pg:staff', 'Staff and channels…')), back] };
 }
-
-// ── Custom replies ────────────────────────────────────────────────────────────
 
 async function viewReplies(guild, user, note, selected = null) {
   const s = cr.settings(guild.id), rows = await cr.all(guild.id), sel = rows.find(r => String(r.id) === String(selected)) || null;
@@ -67,7 +91,7 @@ async function viewReplies(guild, user, note, selected = null) {
   }
   comps.push(row(button('setup:replies:tg', s.on ? 'Replies on' : 'Replies off', s.on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:replies:add', 'Add one', ButtonStyle.Primary, rows.length >= cr.MAX), button('setup:replies:pfx', `Prefix: ${s.prefix}`), button(`setup:replies:del:${sel?.id || 0}`, 'Remove it', ButtonStyle.Danger, !sel), backButton('home', 'Back')));
   const lines = rows.slice(0, 15).map(r => `${r.kind === 'command' ? `\`${s.prefix}${r.trigger}\`` : `*${r.trigger}*`} · ${Number(r.uses)} uses${r.role_ids || r.channel_ids ? ' · limited' : ''}`);
-  return { embeds: [embedOf('Custom replies', [note, `**Commands** are used with \`${s.prefix}name\` or \`/reply name\`. **Keywords** answer when someone writes the word or phrase. Placeholders: \`{user}\` \`{mention}\` \`{server}\` \`{channel}\` \`{members}\`.`, '', `**Replies:** ${onOff(s.on)} · ${rows.length} of ${cr.MAX}`, ...(lines.length ? ['', ...lines] : [])])], components: comps };
+  return { embeds: [embedOf('Custom replies', [note, !rows.length ? '**Quick start:** press **Add one**. You can start from a ready-made reply (a rules command, an invite command, a greeting) and change anything. Nothing is answered until you turn replies on with the first button.' : null, `**Commands** are used with \`${s.prefix}name\` or \`/reply name\`. **Keywords** answer when someone writes the word or phrase. Placeholders: \`{user}\` \`{mention}\` \`{server}\` \`{channel}\` \`{members}\`.`, '', `**Replies:** ${onOff(s.on)} · ${rows.length} of ${cr.MAX}`, ...(lines.length ? ['', ...lines] : [])])], components: comps };
 }
 /** Ready-made replies to start from. The admin changes anything, or starts from a blank one. */
 const REPLY_TEMPLATES = {
@@ -79,8 +103,6 @@ const REPLY_TEMPLATES = {
 const addReplyModal = (t = {}) => new ModalBuilder().setCustomId('setup:replies:addm').setTitle('Add a custom reply').addComponents(
   input('kind', 'Type: command or keyword', TextInputStyle.Short, t.kind || 'command', 7, 'command'), input('trigger', 'The word or phrase', TextInputStyle.Short, t.trigger || '', 50, 'rules'),
   input('reply', 'The reply', TextInputStyle.Paragraph, t.reply || '', 1800, 'Be kind, {user}. Rules are in #rules.'), input('title', 'Embed title (blank = plain text)', TextInputStyle.Short, '', 200, '', false), input('cooldown', 'Cooldown in seconds', TextInputStyle.Short, '5', 4, '5'));
-
-// ── Scheduled posts ───────────────────────────────────────────────────────────
 
 const when = (ms) => `<t:${Math.floor(ms / 1000)}:f>`;
 async function viewAutopost(guild, user, note, selected = null) {
@@ -119,8 +141,6 @@ function parseWhen(text, guildId) {
   return out;
 }
 
-// ── Stat channels ─────────────────────────────────────────────────────────────
-
 const renameNote = (res) => res === 'gone' ? noteBad('That channel was deleted in Discord, so I took it off the list. Add a new stat channel to start again.') : res === 'waiting' ? noteGood('Saved. Discord only lets a channel be renamed twice every 10 minutes, so the new name appears by itself within a few minutes.') : res === 'failed' ? noteBad('Saved, but I could not rename the channel. Check that I have **Manage Channels** on it. I will keep trying.') : noteGood('Saved.');
 function viewStatchan(guild, user, note, selected = null) {
   const rows = sc.list(guild.id), sel = rows.find(r => r.id === selected) || null;
@@ -131,17 +151,13 @@ function viewStatchan(guild, user, note, selected = null) {
   return { embeds: [embedOf('Stat channels', [note, 'Voice channels whose name shows a number. Nobody can join them. The name updates about every 10 minutes (a Discord limit).', 'Wording uses `{count}` for the number, like `Members: {count}`.', '', ...(rows.length ? rows.map(r => { const now = sc.nameFor(r, guild), cur = guild.channels.cache.get(r.id)?.name; return `${sc.STATS[r.stat].label}: <#${r.id}> → ${now}${cur && cur !== now ? ' _(not renamed yet)_' : ''}`; }) : ['None yet.'])])], components: comps };
 }
 
-// ── Events ────────────────────────────────────────────────────────────────────
-
 function viewEvents(guild, user, note) {
   const ev = se.settings(guild.id), n = Object.keys(se.plans(guild.id)).length;
-  return { embeds: [embedOf('Events', [note, 'Plan events with `/event` (voice, stage or somewhere else). People press **Interested** on the event to RSVP. The bot can remind them before the start and make the next one when it repeats.', '', `**Reminders go to:** ${chan(ev.channelId)}`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
-    components: [channelSelect('setup:events:chn', 'Channel for event reminders', ev.channelId), row(button('setup:events:clr', 'No reminders channel', ButtonStyle.Secondary, !ev.channelId)), back] };
+  return { embeds: [embedOf('Events', [note, 'Plan events with `/event` (voice, stage or somewhere else). Each event can get an RSVP post with **Going**, **Maybe** and **Can\'t go** buttons, a people limit with a waiting list, role pings and a role for those who are going. The bot reminds people before the start and makes the next one when it repeats.', '', `**RSVP posts and reminders go to:** ${chan(ev.channelId)} (if none is chosen, the channel where \`/event\` is used)`, `**RSVP post on new events:** ${onOff(ev.rsvp)} (can be changed for each event in \`/event\`)`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
+    components: [channelSelect('setup:events:chn', 'Channel for event posts and reminders', ev.channelId), row(button('setup:events:clr', 'No events channel', ButtonStyle.Secondary, !ev.channelId), button('setup:events:rsvp', `RSVP post on new events: ${onOff(ev.rsvp)}`, ev.rsvp ? ButtonStyle.Success : ButtonStyle.Secondary)), back] };
 }
 
 const VIEWS = { community: viewCommunity, suggest: viewSuggest, replies: viewReplies, autopost: viewAutopost, statchan: viewStatchan, events: viewEvents };
-
-// ── Actions ───────────────────────────────────────────────────────────────────
 
 async function handle(interaction, { guild, by, page, action, arg }) {
   const done = (what) => audit({ action: `Setup: ${page}, ${what}`, actor: by, guild });
@@ -152,10 +168,47 @@ async function handle(interaction, { guild, by, page, action, arg }) {
   if (!action) return view();
 
   if (page === 'suggest') {
-    await interaction.deferUpdate(); const s = sg.settings(guild.id);
+    const s = sg.settings(guild.id), sub = SUGGEST_SUB[action] || (action === 'pg' ? arg : null), stay = (note) => view(note, sub);
+    const num = (v) => { const t = String(v).trim(); return /^\d{1,4}$/.test(t) ? Number(t) : t === '' ? 0 : NaN; };
+    if (action === 'pg') { await interaction.deferUpdate(); return view(null, ['rules', 'look', 'staff'].includes(arg) ? arg : null); }
+    // forms
+    if (action === 'lim') return interaction.showModal(new ModalBuilder().setCustomId('setup:suggest:limm').setTitle('Waiting time and limit').addComponents(
+      input('cool', 'Minutes between suggestions (0 = none)', TextInputStyle.Short, s.cooldown, 4, '0', false), input('max', 'Most waiting per member (0 = no limit)', TextInputStyle.Short, s.maxOpen, 2, '0', false))), true;
+    if (action === 'aut') return interaction.showModal(new ModalBuilder().setCustomId('setup:suggest:autm').setTitle('Approve or deny by itself').addComponents(
+      input('up', 'Approve at this many votes for (0 = off)', TextInputStyle.Short, s.autoUp, 4, '0', false), input('down', 'Deny at this many votes against (0 = off)', TextInputStyle.Short, s.autoDown, 4, '0', false))), true;
+    if (action === 'btn') return interaction.showModal(new ModalBuilder().setCustomId('setup:suggest:btnm').setTitle('Vote button wording').addComponents(
+      input('ue', 'Up button emoji', TextInputStyle.Short, s.upEmoji, 60, sg.DEFAULTS.up, false), input('ut', 'Up button text (empty = just the emoji)', TextInputStyle.Short, s.upText, 20, sg.DEFAULTS.upText, false),
+      input('de', 'Down button emoji', TextInputStyle.Short, s.downEmoji, 60, sg.DEFAULTS.down, false), input('dt', 'Down button text (empty = just the emoji)', TextInputStyle.Short, s.downText, 20, sg.DEFAULTS.downText, false))), true;
+    if (action === 'col') return interaction.showModal(new ModalBuilder().setCustomId('setup:suggest:colm').setTitle('Colour of open suggestions').addComponents(
+      input('hex', 'Hex colour, like #5865F2 (empty = default)', TextInputStyle.Short, getGuildConfig(guild.id).suggestColour || '', 7, '#5865F2', false))), true;
+    // form answers
+    if (action === 'limm') { const c = num(text('cool')), m = num(text('max')); if (Number.isNaN(c) || Number.isNaN(m) || c > 1440 || m > 50) { await interaction.deferUpdate(); return stay(noteBad('Use whole numbers: up to 1440 minutes, and at most 50 waiting.')); } patch({ suggestCooldownMin: c, suggestMaxOpen: m }); await interaction.deferUpdate(); done(action); return stay(noteGood('Saved.')); }
+    if (action === 'autm') { const u = num(text('up')), d = num(text('down')); if (Number.isNaN(u) || Number.isNaN(d)) { await interaction.deferUpdate(); return stay(noteBad('Use whole numbers, or 0 to turn it off.')); } patch({ suggestAutoUp: u, suggestAutoDown: d }); await interaction.deferUpdate(); done(action); return stay(noteGood('Saved.')); }
+    if (action === 'btnm') {
+      const check = (v) => { const t = v.trim(); return t === '' ? null : require('./roleMenus').cleanEmoji(t) || false; }, ue = check(text('ue')), de = check(text('de'));
+      await interaction.deferUpdate();
+      if (ue === false || de === false) return stay(noteBad('That is not an emoji I can use. Use a normal emoji, or a custom one from this server written like `<:name:123456789012345678>`.'));
+      patch({ suggestUpEmoji: ue, suggestDownEmoji: de, suggestUpText: text('ut'), suggestDownText: text('dt') }); done(action); return stay(noteGood('Saved.'));
+    }
+    if (action === 'colm') {
+      const t = text('hex'); await interaction.deferUpdate();
+      if (t && sg.hexOf(t) == null) return stay(noteBad('Write the colour as 6 hex digits, like `#5865F2`.'));
+      patch({ suggestColour: t ? `#${t.replace('#', '').toUpperCase()}` : null }); done(action); return stay(noteGood('Saved.'));
+    }
+    await interaction.deferUpdate();
     if (action === 'chn') { const ch = interaction.channels.first(), missing = kit.missingIn(ch, guild, kit.POST_PERMS); if (missing.length) return view(noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)); patch({ suggestChannelId: ch.id, suggestOn: true }); }
-    else if (action === 'tg') patch({ suggestOn: !s.on }); else if (action === 'th') patch({ suggestThreads: !s.threads }); else if (action === 'dm') patch({ suggestDm: !s.dm }); else return false;
-    done(action); return view(noteGood('Saved.'));
+    else if (action === 'tg') patch({ suggestOn: !s.on }); else if (action === 'th') patch({ suggestThreads: !s.threads }); else if (action === 'dm') patch({ suggestDm: !s.dm });
+    else if (action === 'vt') patch({ suggestVotes: s.votes === 'both' ? 'up' : 'both' });
+    else if (action === 'anon') patch({ suggestAnon: !s.anon }); else if (action === 'cnt') patch({ suggestCounts: !s.counts }); else if (action === 'hide') patch({ suggestHide: !s.hide });
+    else if (action === 'rl') patch({ suggestRoleId: interaction.roles.first()?.id || null }); else if (action === 'vrl') patch({ suggestVoteRoleId: interaction.roles.first()?.id || null }); else if (action === 'prl') patch({ suggestPingRoleId: interaction.roles.first()?.id || null });
+    else if (action === 'rvch' || action === 'dch') {
+      const ch = interaction.channels.first();
+      if (ch) { const missing = kit.missingIn(ch, guild, kit.POST_PERMS); if (missing.length) return stay(noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)); }
+      if (action === 'rvch') patch({ suggestReviewChannelId: ch?.id || null, ...(ch ? {} : { suggestReviewOn: false }) }); else patch({ suggestDecisionChannelId: ch?.id || null });
+    }
+    else if (action === 'rvon') { if (!s.reviewChannelId) return stay(noteBad('Pick the staff review channel first.')); patch({ suggestReviewOn: !s.review }); }
+    else return false;
+    done(action); return stay(noteGood('Saved.'));
   }
 
   if (page === 'replies') {
@@ -206,8 +259,25 @@ async function handle(interaction, { guild, by, page, action, arg }) {
     if (action === 'txt') { const r = sc.list(guild.id).find(x => x.id === arg); if (!r) return view(noteBad('That one is gone.')); return interaction.showModal(new ModalBuilder().setCustomId(`setup:statchan:txtm:${arg}`).setTitle('Stat channel wording').addComponents(input('template', 'Wording, with {count} for the number', TextInputStyle.Short, sc.templateOf(r), 90, 'Members: {count}'))), true; }
     if (action === 'sty' || action === 'rst') { await interaction.deferUpdate(); const style = action === 'sty' ? interaction.values[0] : null; if (action === 'sty' && !sc.STYLES[style]) return view(null, arg); const rows = sc.list(guild.id).map(r => r.id === arg ? { ...r, template: null, ...(style ? { style } : {}), at: 0 } : r); setGuildConfig(guild.id, { statChannels: rows }); const res = await sc.refresh(guild, rows.find(r => r.id === arg), true); done(action === 'sty' ? 'look' : 'look reset'); return view(renameNote(res), arg); }
     if (action === 'txtm') { const t = text('template'); if (!/\{count\}/i.test(t)) return view(noteBad('The wording needs `{count}` where the number goes.'), arg); const rows = sc.list(guild.id).map(r => r.id === arg ? { ...r, template: t, at: 0 } : r); setGuildConfig(guild.id, { statChannels: rows }); const g = rows.find(r => r.id === arg), res = await sc.refresh(guild, g, true); done('wording'); return view(renameNote(res), arg); }
+    if (action === 'add') {
+      const stat = interaction.values[0], cap = require('./limits').of(guild.id, 'statChannels'), P = require('discord.js').PermissionFlagsBits;
+      if (!sc.STATS[stat]) { await interaction.deferUpdate(); return view(noteBad('Pick a stat.')); }
+      if (sc.list(guild.id).length >= cap) { await interaction.deferUpdate(); return view(noteBad(`A server can have ${cap} stat channels.`)); }
+      // the shared step: they see the channel, can rename it or choose the category, then it is made (src/channelStep.js)
+      return require('./channelStep').open(interaction, {
+        feature: 'statchan', title: 'The stat channel',
+        intro: 'Everyone can see this voice channel but nobody can join it. Its name shows the number and changes by itself.',
+        items: [{ key: 'stat', name: 'stats', kind: 'voice', locked: true }],
+        overwrites: (g) => [{ id: g.id, deny: [P.Connect], allow: [P.ViewChannel] }, { id: g.members.me.id, allow: [P.ViewChannel, P.Connect, P.ManageChannels] }],
+        cancelled: async () => VIEWS.statchan(guild, by),
+        onDone: async (i, created) => {
+          const ch = guild.channels.cache.get(created[0]?.id);
+          if (!ch) return VIEWS.statchan(guild, by, noteBad('The channel was made, but I can no longer see it.'));
+          try { await sc.add(guild, stat, ch); done('added'); return VIEWS.statchan(guild, by, noteGood(`Made ${ch}.`), ch.id); } catch (err) { return VIEWS.statchan(guild, by, noteBad(err.message)); }
+        },
+      });
+    }
     await interaction.deferUpdate();
-    if (action === 'add') { try { const ch = await sc.add(guild, interaction.values[0]); done('added'); return view(noteGood(`Made ${ch}.`), ch.id); } catch (err) { return view(noteBad(err.message)); } }
     if (action === 'sel') return view(null, interaction.values[0]);
     if (action === 'del') { sc.remove(guild.id, arg); done('removed'); return view(noteGood('Removed from the list. The channel itself is still there, delete it if you like.')); }
     return false;
@@ -216,7 +286,8 @@ async function handle(interaction, { guild, by, page, action, arg }) {
   if (page === 'events') {
     await interaction.deferUpdate();
     if (action === 'chn') { const ch = interaction.channels.first(), missing = kit.missingIn(ch, guild, kit.POST_PERMS); if (missing.length) return view(noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)); patch({ eventsChannelId: ch.id }); }
-    else if (action === 'clr') patch({ eventsChannelId: null }); else return false;
+    else if (action === 'clr') patch({ eventsChannelId: null });
+    else if (action === 'rsvp') patch({ eventsRsvp: !se.settings(guild.id).rsvp }); else return false;
     done(action); return view(noteGood('Saved.'));
   }
   return false;

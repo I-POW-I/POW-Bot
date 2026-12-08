@@ -5,18 +5,6 @@
  *   1. Joins → gets the "unverified" role (if set), a prompt is posted in the verify channel
  *      and/or sent by DM, and staff see a detailed join log.
  *   2. Presses "Verify" →  button mode: verified immediately
- *                             human-check mode: types the code shown in a generated image
- *      An optional minimum account age sends very new accounts to staff for approval.
- *   3. Gets the verified role, loses the unverified role, staff see a "verified" log.
- *   4. Optional: members who never verify are removed after N minutes.
- *
- * Privacy: only information Discord itself gives the bot is used — account age, public
- * badges, avatar, join/leave times and the verification outcome. No emails, no IP
- * addresses, no locations are collected or logged.
- *
- * Staff logs go to the server's "Member Join/Leave" log channel (/setup → Logs).
- * Every event is also written to the console, and (if VERIFY_OWNER_FEED=true) mirrored to
- * the bot owner's private alerts.
  */
 
 const crypto = require('crypto');
@@ -43,8 +31,6 @@ const MAX_KICKS_SWEEP  = 5;
 
 const ts  = (ms, style = 'R') => `<t:${Math.floor(ms / 1000)}:${style}>`;
 const ephemeral = [MessageFlags.Ephemeral];
-
-// ── One action per member at a time, and staff-log tracking ───────────────────
 
 /** `${guildId}:${userId}` while a verification, approval or kick is being processed. */
 const busy = new Set();
@@ -76,8 +62,6 @@ async function closeLogs(guild, userId, status, exceptMessageId = null) {
     } catch { /* message or channel was deleted */ }
   }
 }
-
-// ── Settings ──────────────────────────────────────────────────────────────────
 
 function settings(guildId) {
   const c = getGuildConfig(guildId);
@@ -113,8 +97,6 @@ const isLive = (s) => !!(s.roleId && s.messageId);
 /** Approve / Kick buttons on the staff log: only when verification is set up all the way and the server chose to have them. */
 const wantsButtons = (s) => isLive(s) && s.staffButtons;
 
-// ── Account assessment (Discord-provided data only) ───────────────────────────
-
 function badgeNames(user) {
   try {
     const list = user.flags?.toArray?.() || [];
@@ -148,8 +130,6 @@ function ageText(days) {
   const m = Math.floor(days / 30.4);
   return m < 24 ? `${m} months` : `${(days / 365).toFixed(1)} years`;
 }
-
-// ── Staff / owner logging ─────────────────────────────────────────────────────
 
 async function postStaffLog(guild, payload, kind = null) {
   const channelId = kind ? require('./logs').dest(guild, kind) : getLogChannel(guild.id, 'verify');
@@ -196,8 +176,6 @@ function staffButtons(guildId, userId) {
   );
 }
 
-// ── Roles ─────────────────────────────────────────────────────────────────────
-
 /** Add or remove a role with every safety check; never throws. */
 async function changeRole(member, roleId, add, reason) {
   const guild = member.guild;
@@ -215,8 +193,6 @@ async function changeRole(member, roleId, add, reason) {
     return { ok: false, error: 'Discord refused the role change. An admin has been notified.' };
   }
 }
-
-// ── Prompt message (channel post and DM) ──────────────────────────────────────
 
 function buildPrompt(guild) {
   const s = settings(guild.id), look = messages.render('verify.prompt', guild.id, { server: guild.name });
@@ -249,8 +225,6 @@ async function postPrompt(channel) {
   setGuildConfig(guild.id, { verifyChannelId: channel.id, verifyMessageId: msg.id });
   return msg;
 }
-
-// ── Human check image ─────────────────────────────────────────────────────────
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // no 0/O, 1/I/L lookalikes
 const rand = (min, max) => min + (crypto.randomInt(1_000_000) / 1_000_000) * (max - min);
@@ -317,8 +291,6 @@ function newSession(guildId, userId, previous) {
   return session;
 }
 
-// ── Completing a verification ─────────────────────────────────────────────────
-
 async function complete({ guild, member, method, attempts = 0, startedAt = Date.now(), by = null, exceptMessageId = null }) {
   const s = settings(guild.id);
   if (s.roleId && member.roles.cache.has(s.roleId)) { sessions.delete(sKey(guild.id, member.id)); return { ok: true, already: true }; }   // never log a second time
@@ -351,10 +323,9 @@ async function complete({ guild, member, method, attempts = 0, startedAt = Date.
   ownerFeed(`Member verified — ${guild.name}`, [
     { name: 'User', value: member.user.tag }, { name: 'Method', value: method }, { name: 'Account age', value: ageText(a.ageDays) }, { name: 'Risk', value: a.level },
   ]);
+  require('./autoRoles').onVerified(member);   // the auto roles, if the server chose to give them once someone passes verification
   return { ok: true };
 }
-
-// ── Member events (called from guildMemberAdd / guildMemberRemove) ────────────
 
 const joinsByGuild = new Map();
 const raidAlerted  = new Map();
@@ -390,7 +361,7 @@ async function onMemberJoin(member) {
 
   if (isConfigured(s) && !user.bot) {
     if (s.unverifiedRoleId) await changeRole(member, s.unverifiedRoleId, true, 'Awaiting verification');
-    if (s.dmOnJoin) { try { await member.send(buildPrompt(guild)); } catch { /* DMs closed */ } }
+    if (s.dmOnJoin) { try { const p = buildPrompt(guild); await member.send({ ...p, components: [...(p.components || []), ...require('./serverButton').sentFrom(guild)].slice(0, 5) }); } catch { /* DMs closed */ } }
   }
 
   const payload = { embeds: [buildJoinLog(member, a, prior, s)] };
@@ -408,8 +379,6 @@ async function onMemberLeave(member, status = 'Left the server') {
   await memberLog.record(member.guild.id, member.id, 'leave', { unverified: !!pending, bot: !!member.user?.bot });
   closeLogs(member.guild, member.id, status).catch(() => {});
 }
-
-// ── Interactions ──────────────────────────────────────────────────────────────
 
 async function resolveTarget(interaction, client, guildId) {
   const guild = interaction.guild || await client.guilds.fetch(guildId).catch(() => null);
@@ -587,8 +556,6 @@ async function handleInteraction(interaction, client) {
   return false;
 }
 
-// ── Auto-kick for members who never verify ────────────────────────────────────
-
 const { selectAll } = require('./database');
 
 async function sweep(client) {
@@ -616,7 +583,7 @@ async function sweep(client) {
       if (!member) { await memberLog.record(guild.id, row.user_id, 'leave', { assumed: true }); continue; }
       if (member.user.bot || member.roles.cache.has(s.roleId) || !member.kickable) continue;
 
-      try { await member.send(`You were removed from **${guild.name}** because you didn't verify within ${s.kickMinutes} minutes. You're welcome to rejoin and verify.`); } catch { /* DMs closed */ }
+      try { await member.send({ content: `You were removed from **${guild.name}** because you didn't verify within ${s.kickMinutes} minutes. You're welcome to rejoin and verify.`, components: require('./serverButton').sentFrom(guild) }); } catch { /* DMs closed */ }
       try { await member.kick(`Did not verify within ${s.kickMinutes} minutes`); }
       catch (err) { log('ERROR', 'Auto-kick of an unverified member failed', { guild: guild.name, user: member.user.tag, err }); continue; }
 

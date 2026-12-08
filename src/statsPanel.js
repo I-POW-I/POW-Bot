@@ -1,13 +1,6 @@
 /**
  * /stats: one private panel for everything a member can look at: their card, another member's card, busy times, the weekly recap
  * and Wrapped. The same things the live voice panel has, for servers that have no panel or for people who would rather type a command.
- *
- * The server chooses where it works (/setup > Stats command):
- *   anywhere   the panel opens in any channel and every answer is private to whoever asked
- *   channel    it only works in the chosen channel, and each answer asks "Just me" or "Post for everyone" first
- *
- * Buttons: pnl:stats:<what> · pnl:stats:pick (the member picker) · pnl:stats:run:<what>.<me|all> · pnl:stats:cancel
- * Opened by commands/stats.js and answered by src/commandPanels.js. Nothing here saves anything.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder, MessageFlags } = require('discord.js');

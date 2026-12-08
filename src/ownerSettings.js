@@ -23,8 +23,6 @@ const AREA = new Map(settings.AREAS.map(a => [a.key, a]));
 const gone = { embeds: [new EmbedBuilder().setColor(AMBER).setTitle('Server not found').setDescription('The bot is not in that server any more.')], components: [] };
 const choose = (customId, placeholder, options) => row(new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder).addOptions(options.slice(0, 25)));
 
-// ── Screens ───────────────────────────────────────────────────────────────────
-
 async function viewHome(guild, note) {
   const groups = await settings.describe(guild), undo = settings.undoable(guild.id);
   const shown = new Set(groups.map(g => g.area));
@@ -108,8 +106,6 @@ const idModal = (guildId, key) => new ModalBuilder().setCustomId(`owner:ss_idsav
   row(new TextInputBuilder().setCustomId('id').setLabel('ID (leave empty to clear)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(25).setPlaceholder('123456789012345678')));
 const numModal = (guildId, key) => new ModalBuilder().setCustomId(`owner:ss_numsave:${guildId}:${key}`).setTitle(clip(settings.labelOf(key), 45)).addComponents(
   row(new TextInputBuilder().setCustomId('n').setLabel(`${settings.FIELDS[key].min} to ${settings.FIELDS[key].max}`.slice(0, 45)).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(6)));
-
-// ── Interactions ──────────────────────────────────────────────────────────────
 
 async function handle(interaction, client) {
   const parts = interaction.customId.split(':'), action = parts[1], gid = parts[2], arg = parts[3];

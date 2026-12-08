@@ -28,8 +28,6 @@ const labelOf = (task) => task.type === 'announce' && task.data?.title ? `Announ
 const all = () => globalConfig.get().tasks || [];
 const find = (id) => all().find(t => t.id === id) || null;
 
-// ── UK time ───────────────────────────────────────────────────────────────────
-
 function londonParts(ts) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: ZONE, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(ts)).map(x => [x.type, x.value]));
   return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, dow: DAYS.indexOf(p.weekday) };
@@ -70,8 +68,6 @@ function describe(task) {
   return `${s.kind === 'weekly' ? `Every ${DAYS[s.dow]}` : 'Every day'} at ${two(s.hour)}:${two(s.minute)}`;
 }
 
-// ── Input from the owner ──────────────────────────────────────────────────────
-
 function parseTime(text) { const m = String(text).trim().match(/^(\d{1,2})[:.](\d{2})$/); if (!m || +m[1] > 23 || +m[2] > 59) return null; return { hour: +m[1], minute: +m[2] }; }
 function parseDay(text) { const i = DAYS.findIndex(d => d.toLowerCase() === String(text).trim().slice(0, 3).toLowerCase()); return i < 0 ? null : i; }
 function parseDate(text) {
@@ -102,8 +98,6 @@ function create({ type, kind, time, day, date, by, data }) {
 }
 const remove = (id, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { s.tasks = (s.tasks || []).filter(x => x.id !== id); }); audit({ action: 'Scheduled task deleted', actor: by, details: labelOf(t) }); return true; };
 const setEnabled = (id, on, by) => { const t = find(id); if (!t) return false; globalConfig.update(s => { const x = s.tasks.find(y => y.id === id); x.enabled = !!on; }); audit({ action: `Scheduled task ${on ? 'resumed' : 'paused'}`, actor: by, details: labelOf(t) }); return true; };
-
-// ── Running ───────────────────────────────────────────────────────────────────
 
 let running = false;
 async function runTask(id, client, how = 'on schedule', now = Date.now()) {

@@ -91,8 +91,6 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
   const shape = opts.shape === 'rounded' ? 'rounded' : 'circle';
   drawPanel(ctx, opts.style, accent, isLeave);
 
-  // ── Avatar ──────────────────────────────────────────────────────────────────
-
   // Subtle shadow ring so avatar stands out against dark backgrounds
   ctx.save();
   ctx.shadowColor = accent ? rgba(accent, 0.6) : isLeave ? 'rgba(100,100,100,0.5)' : 'rgba(88,101,242,0.6)';
@@ -124,7 +122,6 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
     ctx.fill();
   }
 
-  // ── Username ──────────────────────────────────────────────────────────────────
   ctx.textAlign    = 'center';
   ctx.textBaseline = 'middle';
 
@@ -144,7 +141,6 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
   ctx.fillText(name, W / 2, AVATAR_Y + AVATAR_R + 44);
   ctx.shadowBlur  = 0;
 
-  // ── Subtitle (leave cards by default; any card when the server sets one) ──
   if (subtitleText) {
     ctx.font      = '22px sans-serif';
     ctx.fillStyle = '#9ca3af';

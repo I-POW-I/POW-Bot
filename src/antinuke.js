@@ -5,12 +5,6 @@
  *   Full    also counts creations, webhooks, bot adds and mass role changes
  * Each action has a limit per minute. Going over it triggers the chosen response against that person (take away their
  * powerful roles, kick, ban, or only alert), then optionally puts back what was deleted from the latest snapshot.
- * Trusted people and the server owner are never acted on. A panic lockdown stops everyone from talking in every channel.
- * Settings live in the server config: nuke* keys.
- *
- * Snapshots around an attack: the first time someone deletes a channel or role, a snapshot is taken straight away (the server
- * is still almost whole), scheduled snapshots pause for a while so a good one is never pushed out, and the put-back uses the
- * snapshots from before the attack began.
  */
 
 const { AuditLogEvent: A, PermissionFlagsBits: P, ChannelType } = require('discord.js');
@@ -123,8 +117,6 @@ async function alert(guild, r) {
   if (ch?.isTextBased()) await ch.send({ embeds: [embed] }).catch(() => {});
   const owner = await guild.fetchOwner().catch(() => null); if (owner) await owner.send({ embeds: [embed] }).catch(() => {});
 }
-
-// ── Panic lockdown ────────────────────────────────────────────────────────────
 
 const TEXT = new Set([ChannelType.GuildText, ChannelType.GuildAnnouncement, ChannelType.GuildForum, ChannelType.GuildVoice, ChannelType.GuildStageVoice]);
 const isLocked = (guildId) => !!getGuildConfig(guildId).lockdown;

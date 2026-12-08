@@ -12,8 +12,8 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Logs for voice activity, deleted and edited messages, members (joins, leaves, kicks, bans and softbans, with who did it and why) and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it), plus what the bot's own protection did (Do not post catches, message filters, raid and anti-nuke alerts). Every log can be switched on and off by kind of event (51 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer and free game posts are drawn images; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is an embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
 - Welcome and leave posts: image, embed or both, five image styles, welcome-back for returning members and a welcome message
 - Human verification with optional Approve and Kick buttons for staff, quarantine and auto-removal, and a Reset verification button
-- Auto roles: roles every new member gets, straight away or after they accept Discord's rules screening and finish its onboarding
-- Role menus (members pick their own roles) as a drop-down, buttons or reactions, in normal, unique, add-only or remove-only mode, with their own label, emoji and description for each role, a required role and a role limit, and polls. A menu can be changed after it is posted
+- Auto roles: roles every new member gets (and a role for new bots), straight away, after a wait, or after they accept Discord's rules screening, finish its onboarding or pass verification, with an optional minimum account age, a choice for members who come back, and a log channel
+- Role menus (members pick their own roles) as a drop-down, buttons or reactions, in normal, unique, add-only or remove-only mode, with their own label, emoji, description and a most-people limit for each role, a required role and a role limit, roles that run out after a set time, more than 25 roles (a drop-down for each 25), a Clear my roles button, sorting, and a Check and fix button, and polls. A menu can be changed after it is posted
 - Join-to-create voice rooms: the owner of a room runs it from the message with buttons in the room's chat (rename, limit, lock, chat on or off, claim). Staff set the name pattern, starting limit, room chat, blocked words and the wait between rooms
 - Moderation: warn, timeout, kick, softban, ban and unban as numbered cases with a history and a mod log, plus lock and slowmode
 - Security Check Point: a trap channel that catches spam bots and hacked accounts and softbans, kicks, bans or times them out (staff choose). The warning is a short container with the bot's picture and a button showing how many it has caught; the button opens a private stats page with this server's totals, the totals across every server and a small joke
@@ -24,6 +24,11 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Server templates: save a server's roles, categories, channels and permissions and add them to another server (add-only, matched by name), with five ready-made starters, optional bot settings that can be undone, a share code and a public library the bot owner reviews first
 - Protection levels (Light, Standard, Strict) that set Raid protection, AutoMod and Anti-nuke together, command rules with cooldowns, fix guides and a permission check
 - Onboarding for new members: accept the rules, pick roles, write an intro, with a role at the end
+- Tickets: a panel with buttons or a menu opens a private channel for your staff. Each category has its own staff, wording and optional form. Staff claim, add people, close and reopen. A transcript is saved when it closes, members can rate the help, and a log records what happened
+- Applications: members apply for the positions you open, in a form or in a direct message. Each position has its own questions and rules, the team reviews each one with Accept, Decline and Interview buttons, and the member is told what happened
+- Invite tracking: who invited each new member, with counts for here, left, fake and bonus invites, rules for new accounts and people who leave at once, roles at set counts, personal invite links, a log of joins and `/invites`
+- Message builder: write your own posts with a title, text, colour, images and up to five buttons (a link, a role members can take or drop, or a private reply), post them in any channel and change them later
+- A Switchboard in `/setup` that lists every feature with its state and switches it on or off without losing its settings
 - Giveaways with several prizes and winner tiers, entry rules (role, voice time, account age, time in the server, messages, blocked and skip roles), bonus entries, a minimum number of entrants, winner roles and messages, claim time with an automatic new winner, repeats and templates. Birthdays, suggestions with votes, server events, custom commands and replies, scheduled posts, and stat channels (members, people online, people in voice and more)
 - Anti-nuke, server snapshots you can restore, a lockdown panic button, a server health check-up and a weekly staff digest
 - Almost every message the bot sends can be reworded by the bot owner: pick a ready-made version, edit it, or write your own. Servers can change the verification message, the Do not post in this channel post, each giveaway's own post and winner wording, the welcome and leave text, and the names of temporary voice rooms, and the owner can unlock more
@@ -44,7 +49,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/privacy` | See what the bot has stored about you, and delete it | Everyone |
 | `/serverinfo` | Details about the server | Everyone |
 | `/members` | Overview, recent joins and leaves, unverified members, lookup | Manage Server |
-| `/botinfo` | Status, memory and services | Manage Server, bot owners |
+| `/botinfo` | Version, uptime, ping, server count and time in voice here, with support and invite links (the bot owner also gets the system details privately) | Everyone |
 | `/streamers`, `/game-updates`, `/free-games` | What the server follows. Staff get a Manage button | Everyone |
 | `/warn` `/timeout` `/untimeout` `/kick` `/softban` `/ban` `/unban` | Moderation actions. Each one is a numbered case, recorded in the mod log, and the member is sent the reason | Matching Discord permission |
 | `/case`, `/history` | Look up a case, or a member's whole record | Timeout Members |
@@ -53,11 +58,16 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/purge` | Delete up to 100 messages | Manage Messages |
 | `/raidmode` | Turn raid mode on or off, or see its state | Manage Server |
 | `/birthday` | Opens a panel to save, show and manage birthdays | Everyone |
-| `/suggest` | Post a suggestion for everyone to vote on | Everyone |
+| `/suggest new` | Post a suggestion for everyone to vote on (a form with a title and details) | Everyone |
+| `/suggest top` | The open suggestions with the most votes | Everyone |
+| `/suggest mine` | Your own suggestions and what happened to them | Everyone |
 | `/reply` | Run one of the server's custom commands | Everyone |
 | `/giveaway` | Opens a panel to start, edit, end, delete and reroll giveaways, see who entered and keep templates | Manage Server, or a role set in Who can do what |
-| `/suggestion` | Opens a panel to decide what happens to a suggestion | Manage Server |
-| `/event` | Opens a panel to plan server events with reminders | Manage Events |
+| `/suggestion` | Opens a panel to decide what happens to a suggestion (the Manage button on each post does the same) | Manage Server, or a role set in Who can do what |
+| `/event` | Opens a panel to plan server events with an RSVP post (Going, Maybe, Can't go), a people limit, reminders and templates | Manage Events |
+| `/ticket` | `mine` lists your tickets, `close` closes the one you are in. Staff can `add`, `remove` and see `stats` | Everyone (staff for the staff ones) |
+| `/apply` | `new` starts an application for an open position, `mine` shows yours and what happened | Everyone |
+| `/invites` | `show`, `leaderboard` and `link` for everyone. `who`, `adjust` and `reset` for staff | Everyone (Manage Server for the staff ones) |
 | `/serverhealth` | A check-up of the server | Manage Server |
 | `/snapshot` | Save or restore a copy of the roles and channels | Administrator |
 | `/lockdown` | Stop everyone sending messages in every channel | Manage Server |

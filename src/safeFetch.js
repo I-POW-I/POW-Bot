@@ -3,15 +3,6 @@
  *
  * Without these checks a server admin could point a feed at an address inside the host's own network
  * (http://169.254.169.254/, http://localhost:...) and have the answer posted into Discord, or at a huge file to fill the bot's memory.
- *
- *   check(url)              throws UnsafeUrl (its message is fit to show) unless the address is a normal public web address
- *   safeFetch(url, opts)    fetch(), but every address on the way (redirects included) is checked first, and redirects are limited
- *   readBody(res, max)      the response body as a Buffer, stopped as soon as it passes `max` bytes (never read whole first)
- *   fetchBuffer / fetchText the two together
- *
- * One gap remains: the address is looked up once to check it and again by fetch(), so a name that changes its answer in between
- * (DNS rebinding) is not caught. That needs a custom connection and is not worth a new dependency for a bot that only
- * reads public feeds; the checks above stop everything that does not need that trick.
  */
 
 const dns = require('node:dns').promises;

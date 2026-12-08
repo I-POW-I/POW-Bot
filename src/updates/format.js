@@ -2,18 +2,9 @@
  * Patch-note formatting.
  *
  *   raw text (Steam BBCode, HTML, or plain)  →  blocks  →  a short, readable Discord card
- *
- * Blocks: { t:'h', text, level } · { t:'p', text } · { t:'li', text, ordered, n } · { t:'hr' }
- *
- * The card follows the layout patch-note trackers use: the game name, a linked title, then the notes
- * themselves with large section headings, smaller sub-headings and bullet lists, a small game icon in
- * the corner, and a "Read full notes" button. Long notes are cut at a sentence boundary with a count of
- * what was left out.
  */
 
 const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
-
-// ── Text helpers ──────────────────────────────────────────────────────────────
 
 const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', bull: '•', times: '×', rarr: '→', larr: '←', deg: '°', copy: '©', reg: '®', trade: '™' };
 
@@ -29,8 +20,6 @@ const truncate = (s, n) => { s = String(s ?? ''); return s.length > n ? s.slice(
 
 /** One-line clean-up: collapse spaces, keep **bold**. */
 const tidy = (s) => String(s).replace(/[ \t\u00A0]+/g, ' ').replace(/\s*\n\s*/g, ' ').replace(/\*\*\s*\*\*/g, '').trim();
-
-// ── BBCode (Steam) → HTML ─────────────────────────────────────────────────────
 
 const BB_NAMES = 'p|h[1-6]|b|i|u|s|strike|spoiler|url|img|list|ulist|olist|hr|quote|code|table|tr|th|td|previewyoutube|noparse|center|size|color|font|dynamiclink|sup|sub';
 
@@ -71,8 +60,6 @@ function bbcodeToHtml(input) {
   s = s.replace(new RegExp(`\\[\\/?(?:${BB_NAMES})(?:=[^\\]]*)?\\]`, 'gi'), '');
   return s;
 }
-
-// ── HTML → blocks ─────────────────────────────────────────────────────────────
 
 const BLOCK_TAGS = new Set(['p', 'div', 'section', 'article', 'blockquote', 'table', 'ul', 'ol', 'tr', 'pre', 'figure', 'main', 'dl', 'dt', 'dd']);
 const BULLET_LINE = /^(?:\d{1,3}[.)]|[-•*–·▪●])\s+(?=\S)/;
@@ -151,8 +138,6 @@ function toBlocks(raw, kind = 'auto') {
   else if (!(kind === 'html' || looksHtml)) html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\n/g, '<br>');
   return htmlToBlocks(html);
 }
-
-// ── Blocks → card ─────────────────────────────────────────────────────────────
 
 const ORANGE = 0xF0A030;
 const BODY_LIMIT = 3800;     // embed descriptions hold 4096 characters
