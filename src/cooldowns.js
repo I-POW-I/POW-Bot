@@ -15,7 +15,9 @@ const expiry = require('./expiry');
 const { isStaff } = require('./staff');
 
 const MAX_SECONDS = 3600;
-const NEVER = new Set(['privacy', 'owner']);
+const NEVER = new Set(['privacy', 'owner', 'application', 'panel']);   // staff tools
+const access = require('./featureAccess');
+const GATED = new Set(Object.keys(access.COMMAND_ABILITY));   // staff commands the bot checks itself, so they have no Discord default permission
 const PRESETS = [0, 5, 10, 30, 60, 300];   // seconds; 0 is off
 
 const last = expiry.track('cooldowns.last', new Map(), { max: 20000, stale: (at, _key, now) => now - at > MAX_SECONDS * 1000 });
@@ -28,7 +30,7 @@ function eligible() {
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
     try {
       const json = require(path.join(dir, file)).data?.toJSON?.();
-      if (json && !NEVER.has(json.name) && (json.default_member_permissions == null)) out.push({ name: json.name, description: json.description || '' });
+      if (json && !NEVER.has(json.name) && !GATED.has(json.name) && (json.default_member_permissions == null)) out.push({ name: json.name, description: json.description || '' });
     } catch { /* a file that does not load is reported by the startup check */ }
   }
   return (eligibleCache = out.sort((a, b) => a.name.localeCompare(b.name)));
@@ -73,12 +75,14 @@ module.exports = { MAX_SECONDS, PRESETS, eligible, seconds, all, set, clear, che
 let staffCache = null;
 function staffCommands() {
   if (staffCache) return staffCache;
-  const { PermissionsBitField } = require('discord.js');
+  const { PermissionsBitField, PermissionFlagsBits } = require('discord.js');
   const dir = path.join(__dirname, '..', 'commands'), out = [];
   for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
     try {
       const json = require(path.join(dir, file)).data?.toJSON?.();
-      if (!json || json.name === 'owner' || json.default_member_permissions == null) continue;
+      if (!json || json.name === 'owner') continue;
+      if (GATED.has(json.name)) { const a = access.ability(access.COMMAND_ABILITY[json.name]); out.push({ name: json.name, need: new PermissionsBitField(a ? a.need : PermissionFlagsBits.ManageGuild).toArray() }); continue; }   // checked by the bot: the Discord permission or a bot manager role
+      if (json.default_member_permissions == null) continue;
       const need = new PermissionsBitField(BigInt(json.default_member_permissions)).toArray();
       out.push({ name: json.name, need });
     } catch { /* reported by the startup check */ }

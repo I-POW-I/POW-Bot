@@ -11,6 +11,10 @@
  *   limits    tickets per person and per staff member, ping staff when nobody answers
  *   tr        transcripts (format, where they go, how long they are kept) and ratings
  *   events    the log channel and which events it records
+ *   chans     every channel in one place: ticket categories, log, transcripts, and making what is missing
+ *   wiz       the guided setup, step by step
+ *   ar        automatic replies for one category (keywords the bot answers inside a ticket)
+ *   sr        saved replies staff send with /ticket reply
  *
  * customIds: setup:tickets[:<action>[:<arg>]]   (arg is a category key, a panel id, or <panel>.<category>)
  */
@@ -73,6 +77,7 @@ async function viewMain(guild, user, note) {
     fields: [
       ['Staff roles', roles(st.staffRoleIds)],
       ['Log channel', chan(st.logChannelId)],
+      ['Transcript channel', st.transcriptChannelId ? chan(st.transcriptChannelId) : 'The log channel'],
       ['Tickets are', st.mode === 'threads' ? 'Private threads' : 'Private channels'],
       ['Categories', st.categories.length ? clip(st.categories.map(catLine).join(', '), 300) : '*none yet*'],
       ['Panels', st.panels.length ? `${st.panels.filter(p => p.messageId).length} posted of ${st.panels.length}` : '*none yet*'],
@@ -85,19 +90,20 @@ async function viewMain(guild, user, note) {
     menu('setup:tickets:mode', 'Private channels or private threads?', [
       { label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category you choose', default: st.mode !== 'threads' },
       { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel, so no extra channels are made', default: st.mode === 'threads' }]),
-    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:btns', 'Ticket buttons'), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'More')),
-    bar({ toggle: { id: 'setup:tickets:tg', on: st.on }, preview: 'setup:tickets:pv', reset: 'setup:tickets:rs', extra: [button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)] }),
+    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:chans', 'Channels', ButtonStyle.Primary), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'More')),
+    bar({ toggle: { id: 'setup:tickets:tg', on: st.on }, preview: 'setup:tickets:pv', reset: 'setup:tickets:rs', extra: [button('setup:tickets:wiz:1', st.categories.length ? 'Guided setup' : 'Start here: guided setup', st.categories.length ? ButtonStyle.Secondary : ButtonStyle.Success)] }),
   ] };
 }
 
 function viewMore(guild, note) {
   const st = T.settings(guild.id);
-  const embed = screen({ section: SECTION, title: 'More ticket settings', state: stateOf(st), note, intro: 'Limits, transcripts, ratings and the log.', fields: [
+  const embed = screen({ section: SECTION, title: 'More ticket settings', state: stateOf(st), note, intro: 'Limits, transcripts, ratings, the log, the buttons inside a ticket and saved replies.', fields: [
     ['Per person', st.limitPerUser ? `${st.limitPerUser} open` : 'No limit'], ['Per staff member', st.limitPerStaff ? `${st.limitPerStaff} claimed` : 'No limit'], ['Ping staff after', st.pingAfterMin ? `${st.pingAfterMin} min` : 'Off'],
     ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()}, ${{ log: 'to the log', dm: 'to the opener', both: 'to both' }[st.transcript.to]}, ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off'],
-    ['Logged events', `${Object.keys(T.EVENTS).filter(k => st.events[k] !== false).length} of ${Object.keys(T.EVENTS).length}`]] });
+    ['Logged events', `${Object.keys(T.EVENTS).filter(k => st.events[k] !== false).length} of ${Object.keys(T.EVENTS).length}`], ['Saved replies', String(st.replies.length)]] });
   return { embeds: [embed], components: [
-    row(button('setup:tickets:limits', 'Limits and pings', ButtonStyle.Primary), button('setup:tickets:tr', 'Transcripts and ratings', ButtonStyle.Primary), button('setup:tickets:events', 'Log events', ButtonStyle.Primary)),
+    row(button('setup:tickets:limits', 'Limits and pings', ButtonStyle.Primary), button('setup:tickets:tr', 'Transcripts and ratings', ButtonStyle.Primary), button('setup:tickets:events', 'Log events', ButtonStyle.Primary), button('setup:tickets:btns', 'Ticket buttons'), button('setup:tickets:sr', 'Saved replies')),
+    row(button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)),
     bar({ back: ['tickets', 'Back'] }),
   ] };
 }
@@ -117,6 +123,7 @@ function viewCats(guild, key, note) {
       ['Name', catLine(cat)], ['Description', cat.desc || '*none*'], ['Hours', cat.hours || '*not shown*'],
       ['Questions', parts.length ? `${parts.reduce((n, p) => n + p.length, 0)} in ${parts.length} part${parts.length === 1 ? '' : 's'}` : 'None, opens straight away'],
       ['Staff', cat.staffRoleIds?.length ? roles(cat.staffRoleIds) : 'The server staff roles'], ['Status', cat.open === false ? 'Closed to new tickets' : 'Open'],
+      ['Auto replies', (cat.autoReplies || []).length ? `${cat.autoReplies.length} set` : 'None'],
     ] : [],
   });
   const comps = [];
@@ -129,7 +136,7 @@ function viewCats(guild, key, note) {
   if (st.categories.length < T.MAX_CATEGORIES) {
     comps.push(menu('setup:tickets:cadd', 'Add a category…', [...Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji })), { label: 'Blank category', value: 'blank', description: 'Start empty' }]));
   }
-  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'] }));
+  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'], extra: cat ? [button(`setup:tickets:ar:${cat.key}`, `Auto replies${(cat.autoReplies || []).length ? ` (${cat.autoReplies.length})` : ''}`)] : [] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
@@ -257,8 +264,8 @@ function viewClosing(guild, note) {
       ['New tickets go in', cat(st.openCategoryId)], ['Closed tickets move to', cat(st.closedCategoryId)], ['Name pattern', `\`${st.namePattern}\``]] });
   return { embeds: [embed], components: [
     menu('setup:tickets:cstyle', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
-    chanPick('setup:tickets:ocat', 'Category for new tickets (blank = top of the list)', st.openCategoryId, [ChannelType.GuildCategory]),
-    chanPick('setup:tickets:ccat', 'Category closed tickets move to (Rename and move)', st.closedCategoryId, [ChannelType.GuildCategory]),
+    chanPick('setup:tickets:ocat:x', 'Category for new tickets (blank = top of the list)', st.openCategoryId, [ChannelType.GuildCategory]),
+    chanPick('setup:tickets:ccat:x', 'Category closed tickets move to (Rename and move)', st.closedCategoryId, [ChannelType.GuildCategory]),
     row(button('setup:tickets:cnf', `Ask first: ${st.closeConfirm ? 'on' : 'off'}`, st.closeConfirm ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:ccl', `Opener can close: ${st.creatorClose ? 'on' : 'off'}`, st.creatorClose ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:npm', 'Name pattern')),
     bar({ back: ['tickets', 'Back'] }),
   ] };
@@ -307,6 +314,132 @@ function viewConfirm(what, yes, no, text) {
   return { embeds: [screen({ section: SECTION, title: what, state: null, intro: text, colour: kit.RED })], components: [row(button(yes, 'Yes, do it', ButtonStyle.Danger), button(no, 'No, keep it'))] };
 }
 
+// ---------- channels: every channel the tickets use, in one place ----------
+const inCat = (guild, id) => (id && guild.channels.cache.get(id) ? `<#${id}>` : '*not set*');
+const missingChannels = (guild, st) => {
+  const have = (id) => !!(id && guild.channels.cache.get(id));
+  const out = [];
+  if (st.mode === 'channels' && !have(st.openCategoryId)) out.push({ key: 'open', name: 'Tickets', kind: 'category', topic: 'Where new tickets are made' });
+  if (st.mode === 'channels' && st.closeStyle === 'rename' && !have(st.closedCategoryId)) out.push({ key: 'closed', name: 'Closed tickets', kind: 'category', topic: 'Where closed tickets are kept' });
+  if (!have(st.logChannelId)) out.push({ key: 'log', name: 'ticket-log', kind: 'text', topic: 'Ticket events', locked: false });
+  if (!have(st.transcriptChannelId) && st.transcript.format !== 'off') out.push({ key: 'transcripts', name: 'ticket-transcripts', kind: 'text', topic: 'Saved copies of closed tickets' });
+  return out;
+};
+
+function viewChannels(guild, note, back = 'c') {
+  const st = T.settings(guild.id), wiz = /^w\d$/.test(back);
+  const lack = missingChannels(guild, st);
+  const embed = screen({
+    section: SECTION, title: 'Ticket channels', state: null, note,
+    intro: st.mode === 'threads' ? 'Tickets are private threads inside each panel channel, so there is no ticket category. Pick where the log and transcripts go.' : 'Pick where tickets are made, where closed ones are kept, and where the log and transcripts go. Or let me make what is missing: you see the names first and can change them.',
+    fields: [
+      ['New tickets go in', st.mode === 'threads' ? 'Threads in the panel channel' : inCat(guild, st.openCategoryId)],
+      ['Closed tickets move to', st.closeStyle === 'rename' ? inCat(guild, st.closedCategoryId) : `Not used (closing is set to ${T.CLOSE_STYLES[st.closeStyle].label.toLowerCase()})`],
+      ['Log channel', inCat(guild, st.logChannelId)],
+      ['Transcript channel', st.transcriptChannelId ? inCat(guild, st.transcriptChannelId) : 'The log channel'],
+      ['Panels', st.panels.length ? st.panels.map(p => `${p.title || p.id}: ${inCat(guild, p.channelId)}`).join('\n').slice(0, 900) : '*none yet*'],
+    ],
+  });
+  const comps = [];
+  if (st.mode !== 'threads') comps.push(chanPick(`setup:tickets:ocat:${back}`, 'Category for new tickets', st.openCategoryId, [ChannelType.GuildCategory]));
+  if (st.mode !== 'threads' && st.closeStyle === 'rename') comps.push(chanPick(`setup:tickets:ccat:${back}`, 'Category closed tickets move to', st.closedCategoryId, [ChannelType.GuildCategory]));
+  comps.push(chanPick(`setup:tickets:log:${back}`, 'Log channel', st.logChannelId));
+  comps.push(chanPick(`setup:tickets:tchan:${back}`, 'Transcript channel (blank = the log channel)', st.transcriptChannelId));
+  const make = button(`setup:tickets:mkall:${back}`, lack.length ? `Make what is missing (${lack.length})` : 'Nothing is missing', ButtonStyle.Success, !lack.length);
+  if (wiz) comps.push(row(make, button(`setup:tickets:wiz:${Number(back[1]) - 1}`, 'Previous'), button(`setup:tickets:wiz:${Number(back[1]) + 1}`, 'Next', ButtonStyle.Primary)));
+  else comps.push(bar({ extra: [make], back: ['tickets', 'Back'] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+// ---------- the guided setup ----------
+const WIZ_STEPS = 6;
+function viewWiz(guild, stepIn, note) {
+  const st = T.settings(guild.id), step = Math.min(WIZ_STEPS, Math.max(1, Number(stepIn) || 1));
+  const nav = (next = 'Next', extra = []) => row(button(step > 1 ? `setup:tickets:wiz:${step - 1}` : 'setup:tickets', step > 1 ? 'Previous' : 'Exit'), ...extra, ...(step < WIZ_STEPS ? [button(`setup:tickets:wiz:${step + 1}`, next, ButtonStyle.Primary)] : [button('setup:tickets', 'Done', ButtonStyle.Success)]));
+  const mk = (title, intro, fields, comps) => ({ embeds: [screen({ section: SECTION, title: `Guided setup · ${title}`, state: null, note, intro: `**Step ${step} of ${WIZ_STEPS}.** ${intro}`, fields })], components: comps.slice(0, 5) });
+  if (step === 1) return mk('Staff', 'Pick the roles that run tickets. They can see every ticket, claim it, close it and add people. Everything saves as you go.',
+    [['Staff roles', roles(st.staffRoleIds)]], [roleMulti('setup:tickets:wstaff', 'Which roles are ticket staff?', st.staffRoleIds), nav()]);
+  if (step === 2) {
+    const v = viewChannels(guild, note, 'w2');
+    return { embeds: [screen({ section: SECTION, title: 'Guided setup · Channels', state: null, note, intro: `**Step 2 of ${WIZ_STEPS}.** ${st.mode === 'threads' ? 'Tickets are private threads.' : 'Pick the channels, or let me make what is missing.'}`, fields: v.embeds[0].data.fields.map(f => [f.name, f.value]).slice(0, 4) })],
+      components: [menu('setup:tickets:mode:w2', 'Private channels or private threads?', [{ label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category', default: st.mode !== 'threads' }, { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel', default: st.mode === 'threads' }]), ...v.components.slice(0, 4)].slice(0, 5) };
+  }
+  if (step === 3) return mk('Categories', 'Pick the kinds of ticket people can open. You can change the wording, questions and staff for each one later, and add automatic replies.',
+    [['Now', st.categories.length ? st.categories.map(catLine).join(', ') : '*none yet*']],
+    [menu('setup:tickets:wcats', 'Add kinds of ticket…', Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.categories.some(c => c.label === p.label) })), { min: 0, max: Object.keys(T.PRESETS).length }), nav()]);
+  if (step === 4) {
+    const panel = st.panels[0] || null;
+    return mk('Panel', 'The panel is the message people press to open a ticket. Pick the channel for it. I add a button for each category.',
+      [['Channel', panel ? chan(panel.channelId) : '*not set*'], ['Buttons', panel ? (panel.buttons || []).map(b => T.categoryOf(st, b.category)).filter(Boolean).map(catLine).join(', ') || '*none*' : '*none yet*'], ['Look', panel ? looks.STYLES[looks.norm(panel.format) || 'container'] : 'Container']],
+      [chanPick('setup:tickets:wpchn', 'Which channel does the panel go in?', panel?.channelId),
+        menu('setup:tickets:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
+  }
+  if (step === 5) return mk('Closing and transcripts', 'What happens when a ticket is closed, and whether a copy of the chat is saved.',
+    [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
+    [menu('setup:tickets:cstyle:w5', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
+      menu('setup:tickets:tfmt:w5', 'Transcript format', [{ label: 'HTML page', value: 'html', default: st.transcript.format === 'html' }, { label: 'Plain text', value: 'text', default: st.transcript.format === 'text' }, { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
+      nav()]);
+  const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
+  const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', st.categories.length ? '✅ Categories' : '⬜ Categories', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Tickets are on' : '⬜ Tickets are off'];
+  return mk('Finish', 'Post the panel and switch tickets on. Everything can be changed later from the Tickets page.', [['Checklist', ready.join('\n')]],
+    [row(button('setup:tickets:wpost', panel?.messageId ? 'Update the panel post' : 'Post the panel', ButtonStyle.Success, !panel), button('setup:tickets:wtg', st.on ? 'Tickets are on' : 'Switch tickets on', st.on ? ButtonStyle.Secondary : ButtonStyle.Primary, st.on)), nav()]);
+}
+
+// ---------- automatic replies ----------
+const MAX_RULES = 10;
+const rulesOf = (cat) => (Array.isArray(cat?.autoReplies) ? cat.autoReplies.filter(r => r?.key) : []);
+const wordsText = (r) => (r.words || []).join('\n');
+const parseWords = (t) => [...new Set(String(t || '').split(/[\n,]+/).map(w => w.trim().toLowerCase()).filter(Boolean))].slice(0, 20).map(w => w.slice(0, 60));
+const repeatText = (r) => (r.once === false ? `every ${r.gapMin || 10} min at most` : 'once per ticket');
+
+function viewAuto(guild, catKey, ruleKey, note) {
+  const st = T.settings(guild.id), cat = T.categoryOf(st, catKey);
+  if (!cat) return viewCats(guild, null, noteBad('That category no longer exists.'));
+  const rules = rulesOf(cat), rule = rules.find(r => r.key === ruleKey) || null;
+  const embed = screen({
+    section: SECTION, title: `Auto replies · ${cat.label}`, state: rules.length ? 'on' : 'off', note,
+    intro: 'When the person who opened a ticket writes one of your words or phrases, I answer with your message. Staff still read the ticket.',
+    fields: [
+      ['Stops when staff reply', cat.autoStop === false ? 'No, keeps answering' : 'Yes'],
+      ...(rules.length ? rules.map(r => [r.name || 'Reply', `${(r.words || []).slice(0, 6).map(w => `\`${w}\``).join(' ')}${(r.words || []).length > 6 ? ' …' : ''}\n${repeatText(r)}${r.buttons === false ? ' · no buttons' : ''}`]) : [['Replies', 'None yet. Press **Add auto reply**.']]),
+    ].slice(0, 24),
+  });
+  const comps = [];
+  if (rules.length) comps.push(menu(`setup:tickets:arpick:${catKey}`, 'Pick one to change…', rules.map(r => ({ label: clip(r.name || 'Reply', 100), value: r.key, description: clip((r.words || []).join(', '), 100) || undefined, default: rule?.key === r.key }))));
+  comps.push(row(button(`setup:tickets:aradd:${catKey}`, 'Add auto reply', ButtonStyle.Primary, rules.length >= MAX_RULES),
+    button(`setup:tickets:ared:${catKey}.${rule?.key || ''}`, 'Edit', ButtonStyle.Secondary, !rule), button(`setup:tickets:arbt:${catKey}.${rule?.key || ''}`, rule ? `Buttons: ${rule.buttons === false ? 'off' : 'on'}` : 'Buttons', ButtonStyle.Secondary, !rule),
+    button(`setup:tickets:ardel:${catKey}.${rule?.key || ''}`, 'Delete', ButtonStyle.Danger, !rule)));
+  const others = st.categories.filter(c => c.key !== catKey && rulesOf(c).length);
+  if (others.length) comps.push(menu(`setup:tickets:arcopy:${catKey}`, 'Copy the replies from another category…', others.map(c => ({ label: clip(c.label, 100), value: c.key, description: `${rulesOf(c).length} repl${rulesOf(c).length === 1 ? 'y' : 'ies'}`, emoji: c.emoji || undefined }))));
+  comps.push(bar({ preview: rule ? `setup:tickets:arpv:${catKey}.${rule.key}` : null, back: [`tickets:cats:${catKey}`, 'Back'], extra: [button(`setup:tickets:arstop:${catKey}`, `Stop when staff reply: ${cat.autoStop === false ? 'off' : 'on'}`, cat.autoStop === false ? ButtonStyle.Secondary : ButtonStyle.Success), button(`setup:tickets:artest:${catKey}`, 'Try a message')] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+const ruleModal = (id, title, r = {}) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
+  input('name', 'Name (only you see it)', TextInputStyle.Short, r.name, 40, 'Verification help', true),
+  input('words', 'Words or phrases, one per line', TextInputStyle.Paragraph, wordsText(r), 600, 'verify\nverification\nrole missing', true),
+  input('text', 'What I answer', TextInputStyle.Paragraph, r.text, 1500, 'Roles come back once you finish verification. If it has been more than 5 minutes, press the verify button again.', true),
+  input('repeat', 'Repeat: once, or minutes between answers', TextInputStyle.Short, r.once === false ? String(r.gapMin || 10) : 'once', 4, 'once'));
+
+// ---------- saved replies ----------
+const MAX_SAVED = 25;
+function viewSaved(guild, key, note) {
+  const st = T.settings(guild.id), cur = st.replies.find(r => r.key === key) || null;
+  const embed = screen({
+    section: SECTION, title: 'Saved replies', state: null, note,
+    intro: 'Messages staff send inside a ticket with `/ticket reply`. Write the answers you give most often once.',
+    fields: st.replies.length ? st.replies.slice(0, 24).map(r => [r.name, clip(r.text, 200)]) : [['Replies', 'None yet. Press **Add saved reply**.']],
+  });
+  const comps = [];
+  if (st.replies.length) comps.push(menu('setup:tickets:srpick', 'Pick one to change…', st.replies.map(r => ({ label: clip(r.name, 100), value: r.key, description: clip(r.text, 100), default: cur?.key === r.key }))));
+  comps.push(row(button('setup:tickets:sradd', 'Add saved reply', ButtonStyle.Primary, st.replies.length >= MAX_SAVED), button(`setup:tickets:sred:${cur?.key || ''}`, 'Edit', ButtonStyle.Secondary, !cur), button(`setup:tickets:srdel:${cur?.key || ''}`, 'Delete', ButtonStyle.Danger, !cur)));
+  comps.push(bar({ back: ['tickets:more', 'Back'] }));
+  return { embeds: [embed], components: comps };
+}
+const savedModal = (id, title, r = {}) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
+  input('name', 'Name (what staff pick)', TextInputStyle.Short, r.name, 40, 'Refund policy', true),
+  input('text', 'The message ({user} is the person who opened it)', TextInputStyle.Paragraph, r.text, 1500, 'Hi {user}, refunds take up to 5 working days.', true));
+
 const VIEWS = { tickets: (guild, user, note) => viewMain(guild, user, note) };
 
 const sample = (guild, st) => {
@@ -337,6 +470,9 @@ async function handle(interaction, { guild, by, action, arg }) {
   const setBtnLook = (sel, obj) => { const closed = sel.startsWith('c-'), key = sel.slice(2), field = closed ? 'closedButtons' : 'buttons', cur = st()[field][key] || {}; patch({ [field]: { ...st()[field], [key]: { ...cur, ...obj } } }); };
   const cats = (key, note) => respond(interaction, viewCats(guild, key, note));
   const panels = (id, note) => respond(interaction, viewPanels(guild, id, note));
+  // where a channel picker returns to: the channels page (c), a wizard step (w2), the log events page (e) or the closing page (x)
+  const viewFor = (a, note) => { const w = /^w(\d)$/.exec(a || ''); if (w) return viewWiz(guild, Number(w[1]), note); if (a === 'e') return viewEvents(guild, note); if (a === 'x') return viewClosing(guild, note); return viewChannels(guild, note); };
+  const chBack = (a, note) => respond(interaction, viewFor(a, note));
 
   if (!action) return main();
 
@@ -346,14 +482,14 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'log') {
     await upd();
     const channel = interaction.channels.first();
-    const back = arg === 'e' ? (note) => respond(interaction, viewEvents(guild, note)) : main;
+    const back = arg ? (note) => chBack(arg, note) : main;
     if (!channel) { patch({ logChannelId: null }); done('log cleared'); return back(noteGood('The log is off.')); }
     const missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
     if (missing.length) return back(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
     patch({ logChannelId: channel.id }); done('log channel', `#${channel.name}`); return back(noteGood(`Ticket events are logged in ${channel}.`));
   }
-  if (action === 'mode') { await upd(); const v = interaction.values[0]; if (['channels', 'threads'].includes(v)) { patch({ mode: v }); done('mode', v); } return main(noteGood(v === 'threads' ? 'Tickets will be private threads in the panel channel. Panels must be in a channel where I can make private threads.' : 'Tickets will be private channels.')); }
-  if (action === 'cats') return cats(null);
+  if (action === 'mode') { await upd(); const v = interaction.values[0]; if (['channels', 'threads'].includes(v)) { patch({ mode: v }); done('mode', v); } if (arg) return chBack(arg, noteGood(v === 'threads' ? 'Tickets will be private threads in the panel channel.' : 'Tickets will be private channels.')); return main(noteGood(v === 'threads' ? 'Tickets will be private threads in the panel channel. Panels must be in a channel where I can make private threads.' : 'Tickets will be private channels.')); }
+  if (action === 'cats') return cats(arg || null);
   if (action === 'panels') return panels(arg || null);
   if (action === 'btns') return respond(interaction, viewBtns(guild, null));
   if (action === 'closing') return respond(interaction, viewClosing(guild));
@@ -499,11 +635,11 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
 
   // closing
-  if (action === 'cstyle') { await upd(); const v = interaction.values[0]; if (T.CLOSE_STYLES[v]) patch({ closeStyle: v }); done('close style', v); return respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
+  if (action === 'cstyle') { await upd(); const v = interaction.values[0]; if (T.CLOSE_STYLES[v]) patch({ closeStyle: v }); done('close style', v); return arg ? chBack(arg, noteGood('Saved.')) : respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
   if (action === 'ocat' || action === 'ccat') {
     await upd(); const channel = interaction.channels.first(), key = action === 'ocat' ? 'openCategoryId' : 'closedCategoryId';
     patch({ [key]: channel?.id || null }); done(key, channel?.name || 'cleared');
-    return respond(interaction, viewClosing(guild, noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared.')));
+    return chBack(arg || 'x', noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared.'));
   }
   if (action === 'cnf') { await upd(); patch({ closeConfirm: !st().closeConfirm }); return respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
   if (action === 'ccl') { await upd(); patch({ creatorClose: !st().creatorClose }); return respond(interaction, viewClosing(guild, noteGood('Saved.'))); }
@@ -530,7 +666,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     if (action === 'tdays') { const n = Number(interaction.values[0]); if (n >= 1 && n <= 365) tr.days = n; }
     if (action === 'tau') tr.auto = !tr.auto;
     if (action === 'rat') patch({ rating: !st().rating }); else patch({ transcript: tr });
-    done(`transcripts ${action}`); return respond(interaction, viewTranscripts(guild, noteGood('Saved.')));
+    done(`transcripts ${action}`); return arg ? chBack(arg, noteGood('Saved.')) : respond(interaction, viewTranscripts(guild, noteGood('Saved.')));
   }
 
   // events
@@ -555,6 +691,150 @@ async function handle(interaction, { guild, by, action, arg }) {
         return viewEvents(guild, noteGood(`Made ${channel}. Only staff can see it.`));
       },
     });
+  }
+
+  // channels
+  if (action === 'chans') return respond(interaction, viewChannels(guild));
+  if (action === 'tchan') {
+    await upd();
+    const channel = interaction.channels.first();
+    if (!channel) { patch({ transcriptChannelId: null }); done('transcript channel cleared'); return chBack(arg || 'c', noteGood('Transcripts go to the log channel.')); }
+    const missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
+    if (missing.length) return chBack(arg || 'c', noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    patch({ transcriptChannelId: channel.id }); done('transcript channel', `#${channel.name}`); return chBack(arg || 'c', noteGood(`Transcripts go to ${channel}.`));
+  }
+  if (action === 'mkall') {
+    const items = missingChannels(guild, st());
+    if (!items.length) return chBack(arg || 'c', noteGood('Nothing is missing.'));
+    const staffOnly = (g, item) => (item.kind === 'category' ? undefined : [
+      { id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles'] },
+      ...T.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory'], deny: ['SendMessages'] })),
+    ]);
+    return require('./channelStep').open(interaction, {
+      feature: 'tickets', title: 'Ticket channels', intro: 'These are the channels tickets use. Untick what you do not want and rename anything. Log and transcript channels are only visible to staff.',
+      items, overwrites: staffOnly, cancelled: async () => viewFor(arg || 'c'),
+      onDone: async (i, created) => {
+        const by = Object.fromEntries(created.map(c => [c.key, c.id])), next = {};
+        if (by.open) next.openCategoryId = by.open;
+        if (by.closed) next.closedCategoryId = by.closed;
+        if (by.log) next.logChannelId = by.log;
+        if (by.transcripts) next.transcriptChannelId = by.transcripts;
+        patch(next); done('channels made', created.map(c => `#${c.name}`).join(', '));
+        return viewFor(arg || 'c', noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')} and set them up.`));
+      },
+    });
+  }
+
+  // guided setup
+  if (action === 'wiz') return respond(interaction, viewWiz(guild, arg));
+  if (action === 'wstaff') {
+    await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id);
+    patch({ staffRoleIds: ids }); done('staff roles', ids.join(',')); return respond(interaction, viewWiz(guild, 1, noteGood(ids.length ? 'Saved.' : 'No staff roles yet. Only people with Manage Server can run tickets.')));
+  }
+  if (action === 'wcats') {
+    await upd(); const s = st(), added = [];
+    let list = s.categories;
+    for (const v of interaction.values) {
+      const p = T.PRESETS[v]; if (!p || list.some(c => c.label === p.label) || list.length >= T.MAX_CATEGORIES) continue;
+      list = [...list, { key: T.newKey(list, p.label), label: p.label, emoji: p.emoji, desc: p.desc, hours: '', forms: p.forms || [], open: true, staffRoleIds: [] }]; added.push(p.label);
+    }
+    patch({ categories: list }); done('categories added', added.join(', '));
+    return respond(interaction, viewWiz(guild, 3, noteGood(added.length ? `Added ${added.join(', ')}.` : 'Nothing new to add. Anything already there is kept.')));
+  }
+  if (action === 'wpchn' || action === 'wpfmt') {
+    await upd(); const s = st();
+    if (!s.categories.length) return respond(interaction, viewWiz(guild, 4, noteBad('Add a category in the previous step first.')));
+    let panel = s.panels[0];
+    if (!panel) {
+      panel = { id: T.newKey(s.panels, 'panel'), channelId: null, messageId: null, format: 'container', layout: 'clean', title: 'Need help?', text: 'Press a button below to open a private ticket with the team.', buttons: s.categories.slice(0, T.MAX_PANEL_BUTTONS).map(c => ({ category: c.key })) };
+      patch({ panels: [panel] });
+    }
+    if (action === 'wpchn') {
+      const channel = interaction.channels.first();
+      if (!channel) { setPanel(panel.id, { channelId: null, messageId: null }); return respond(interaction, viewWiz(guild, 4, noteGood('Channel cleared.'))); }
+      const missing = missingIn(channel, guild, [...POST_PERMS, ...(s.mode === 'threads' ? ['CreatePrivateThreads'] : [])]);
+      if (missing.length) return respond(interaction, viewWiz(guild, 4, noteBad(`I can't use ${channel}: missing **${missing.join(', ')}**.`)));
+      setPanel(panel.id, { channelId: channel.id, ...(panel.channelId !== channel.id ? { messageId: null } : {}) }); done('panel channel', `#${channel.name}`);
+      return respond(interaction, viewWiz(guild, 4, noteGood(`The panel goes in ${channel}.`)));
+    }
+    const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') setPanel(panel.id, { format: v });
+    return respond(interaction, viewWiz(guild, 4, noteGood('Saved.')));
+  }
+  if (action === 'wpost') {
+    await upd(); const panel = st().panels.find(p => p.channelId && (p.buttons || []).length);
+    if (!panel) return respond(interaction, viewWiz(guild, 6, noteBad('Set a panel channel first (step 4).')));
+    const r = await T.postPanel(guild, panel.id);
+    if (!r.ok) return respond(interaction, viewWiz(guild, 6, noteBad(r.text)));
+    done('panel posted', panel.id); return respond(interaction, viewWiz(guild, 6, noteGood(`Posted in <#${panel.channelId}>.`)));
+  }
+  if (action === 'wtg') { await upd(); patch({ on: true }); done('tickets on'); return respond(interaction, viewWiz(guild, 6, noteGood('Tickets are on.'))); }
+
+  // automatic replies
+  if (action === 'ar') return respond(interaction, viewAuto(guild, arg));
+  if (action === 'arpick') { await upd(); return respond(interaction, viewAuto(guild, arg, interaction.values[0])); }
+  if (['aradd', 'ared', 'arbt', 'ardel', 'arstop', 'arcopy', 'artest', 'arpv', 'aradm', 'arem', 'artestm'].includes(action)) {
+    const [catKey, ruleKey] = String(arg || '').split('.'), cat = T.categoryOf(st(), catKey);
+    if (!cat) return cats(null, noteBad('That category no longer exists.'));
+    const rules = rulesOf(cat), rule = rules.find(r => r.key === ruleKey) || null;
+    const auto = (note, key) => respond(interaction, viewAuto(guild, catKey, key === undefined ? ruleKey : key, note));
+    const saveRules = (list) => setCat(catKey, { autoReplies: list });
+    if (action === 'aradd') return interaction.showModal(ruleModal(`setup:tickets:aradm:${catKey}`, 'Add auto reply'));
+    if (['aradm', 'arem'].includes(action)) {
+      const name = text('name'), words = parseWords(text('words')), body = text('text'), rep = text('repeat').toLowerCase();
+      if (!name || !words.length || !body) return auto(noteBad('A reply needs a name, at least one word and a message.'), action === 'arem' ? ruleKey : null);
+      const mins = Number(rep), once = !rep || rep === 'once' || !Number.isFinite(mins) || mins <= 0, patchRule = { name, words, text: body, once, ...(once ? {} : { gapMin: Math.min(1440, Math.round(mins)) }) };
+      if (action === 'aradm') {
+        if (rules.length >= MAX_RULES) return auto(noteBad(`A category can have ${MAX_RULES} auto replies.`), null);
+        const key = T.newKey(rules, name); saveRules([...rules, { key, buttons: true, ...patchRule }]); done('auto reply added', `${cat.label}: ${name}`);
+        return auto(noteGood('Added. Try it with **Try a message**.'), key);
+      }
+      if (!rule) return auto(noteBad('That reply no longer exists.'), null);
+      saveRules(rules.map(r => (r.key === rule.key ? { ...r, ...patchRule, ...(once ? { gapMin: undefined } : {}) } : r))); done('auto reply changed', `${cat.label}: ${name}`);
+      return auto(noteGood('Saved.'), rule.key);
+    }
+    if (action === 'arstop') { await upd(); setCat(catKey, { autoStop: cat.autoStop === false }); return auto(noteGood(cat.autoStop === false ? 'I stop answering once a staff member replies.' : 'I keep answering even after staff reply.'), ruleKey || null); }
+    if (action === 'arcopy') {
+      await upd(); const from = T.categoryOf(st(), interaction.values[0]); if (!from) return auto(noteBad('That category is gone.'), null);
+      let list = [...rules];
+      for (const r of rulesOf(from)) { if (list.length >= MAX_RULES) break; list.push({ ...r, key: T.newKey(list, r.name || 'reply') }); }
+      saveRules(list); done('auto replies copied', `${from.label} → ${cat.label}`);
+      return auto(noteGood(`Copied from ${from.label}. ${list.length >= MAX_RULES ? `A category holds ${MAX_RULES}, so some may have been left out.` : ''}`.trim()), null);
+    }
+    if (action === 'artest') return interaction.showModal(new ModalBuilder().setCustomId(`setup:tickets:artestm:${catKey}`).setTitle('Try a message').addComponents(input('msg', 'What the person writes', TextInputStyle.Paragraph, '', 500, 'how do i get my role back after the verification', true)));
+    if (action === 'artestm') {
+      const hit = rules.find(r => T.hits(r, text('msg')));
+      return auto(hit ? noteGood(`That would trigger **${hit.name}**.`) : noteBad('No reply matches that message.'), null);
+    }
+    if (!rule) return auto(noteBad('Pick a reply first.'), null);
+    if (action === 'ared') return interaction.showModal(ruleModal(`setup:tickets:arem:${catKey}.${rule.key}`, 'Edit auto reply', rule));
+    if (action === 'arbt') { await upd(); saveRules(rules.map(r => (r.key === rule.key ? { ...r, buttons: r.buttons === false } : r))); return auto(noteGood('Saved.')); }
+    if (action === 'ardel') { await upd(); saveRules(rules.filter(r => r.key !== rule.key)); done('auto reply deleted', `${cat.label}: ${rule.name}`); return auto(noteGood('Deleted.'), null); }
+    if (action === 'arpv') {
+      const vars = { user: 'Alex', category: cat.label, number: '0001', server: guild.name, id: '1', staff: T.staffRolesFor(st(), cat).map(id => `<@&${id}>`).join(' ') };
+      return interaction.reply(eph({ ...T.autoReplyView(guild, st(), cat, rule, vars).send }));
+    }
+  }
+
+  // saved replies
+  if (action === 'sr') return respond(interaction, viewSaved(guild, null));
+  if (action === 'srpick') { await upd(); return respond(interaction, viewSaved(guild, interaction.values[0])); }
+  if (action === 'sradd') return interaction.showModal(savedModal('setup:tickets:sradm', 'Add saved reply'));
+  if (['sradm', 'sred', 'srem', 'srdel'].includes(action)) {
+    const list = st().replies, cur = list.find(r => r.key === arg) || null;
+    const show = (note, key) => respond(interaction, viewSaved(guild, key === undefined ? arg : key, note));
+    if (action === 'sradm' || action === 'srem') {
+      const name = text('name'), body = text('text');
+      if (!name || !body) return show(noteBad('A saved reply needs a name and a message.'), null);
+      if (action === 'sradm') {
+        if (list.length >= MAX_SAVED) return show(noteBad(`A server can have ${MAX_SAVED} saved replies.`), null);
+        const key = T.newKey(list, name); patch({ replies: [...list, { key, name, text: body }] }); done('saved reply added', name); return show(noteGood('Added. Staff use it with `/ticket reply`.'), key);
+      }
+      if (!cur) return show(noteBad('That reply no longer exists.'), null);
+      patch({ replies: list.map(r => (r.key === cur.key ? { ...r, name, text: body } : r)) }); done('saved reply changed', name); return show(noteGood('Saved.'));
+    }
+    if (!cur) return show(noteBad('Pick a reply first.'), null);
+    if (action === 'sred') return interaction.showModal(savedModal(`setup:tickets:srem:${cur.key}`, 'Edit saved reply', cur));
+    await upd(); patch({ replies: list.filter(r => r.key !== cur.key) }); done('saved reply deleted', cur.name); return show(noteGood('Deleted.'), null);
   }
   log('WARN', 'Unknown tickets setup action', { action });
   return false;

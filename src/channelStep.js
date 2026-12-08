@@ -10,7 +10,7 @@
  *
  *   feature       key the made channels are remembered under ('checkpoint', 'birthdays', ...)
  *   title, intro  the words on the screen
- *   items         [{ key, name, kind: 'text' | 'voice', topic?, on?: true, locked?: true }]   a locked item cannot be unticked
+ *   items         [{ key, name, kind: 'text' | 'voice' | 'category', topic?, on?: true, locked?: true }]   a locked item cannot be unticked; a category is never put inside another one
  *   categoryName  the suggested new category ('' or missing: no category to start with)
  *   overwrites    (guild, item) => permission overwrites for that channel (optional)
  *   position      put each channel at this place in the list (optional, 0 = the top)
@@ -40,12 +40,12 @@ const screens = new Map();   // screen id → { plan state }
 const PAGE_OF = { logs: 'logs', checkpoint: 'checkpoint', birthdays: 'birthdays', tempvoice: 'tempvoice', statchan: 'statchan', invites: 'invites', tickets: 'tickets', applications: 'applications', 'applications-log': 'applications' };
 
 const sweep = () => { const now = Date.now(); for (const [k, v] of screens) if (v.expires < now) screens.delete(k); };
-const icon = (kind) => (kind === 'voice' ? '🔊' : '#');
+const icon = (kind) => (kind === 'voice' ? '🔊' : kind === 'category' ? '📁' : '#');
 
 /** What Discord would call this channel: text channels are lowercase with dashes, voice channels keep their name. */
 function tidyName(name, kind) {
   const text = String(name ?? '').trim().slice(0, 100);
-  return kind === 'voice' ? text : text.toLowerCase().replace(/\s+/g, '-');
+  return kind === 'voice' || kind === 'category' ? text : text.toLowerCase().replace(/\s+/g, '-');
 }
 
 const remembered = (guildId, feature) => (getGuildConfig(guildId).madeChannels?.[feature] || []);
@@ -102,7 +102,7 @@ function view(sid, st) {
     embeds: [new EmbedBuilder().setColor(BLUE).setAuthor({ name: 'Create channels' }).setTitle(plan.title).setDescription(lines)],
     components: [
       row(new StringSelectMenuBuilder().setCustomId(`chs:${sid}:pick`).setPlaceholder('Tick the channels to make').setMinValues(0).setMaxValues(plan.items.length)
-        .addOptions(plan.items.map(i => ({ label: `${icon(i.kind)}${i.name}`.slice(0, 100), value: i.key, description: (i.topic || (i.kind === 'voice' ? 'Voice channel' : 'Text channel')).slice(0, 100), default: i.on })))),
+        .addOptions(plan.items.map(i => ({ label: `${icon(i.kind)}${i.name}`.slice(0, 100), value: i.key, description: (i.topic || (i.kind === 'voice' ? 'Voice channel' : i.kind === 'category' ? 'Category' : 'Text channel')).slice(0, 100), default: i.on })))),
       row(new StringSelectMenuBuilder().setCustomId(`chs:${sid}:rename`).setPlaceholder('Rename one…').addOptions(plan.items.map(i => ({ label: `${icon(i.kind)}${i.name}`.slice(0, 100), value: i.key })))),
       row(new StringSelectMenuBuilder().setCustomId(`chs:${sid}:where`).setPlaceholder('Where do they go?').addOptions(whereOptions)),
       row(button(`chs:${sid}:go`, on.length === 1 ? 'Create the channel' : `Create ${on.length} channels`, ButtonStyle.Success, !on.length),
@@ -147,8 +147,8 @@ async function create(st, by) {
 
     for (const item of chosen) {
       const made = await guild.channels.create({
-        name: item.name, type: item.kind === 'voice' ? ChannelType.GuildVoice : ChannelType.GuildText, parent: category?.id,
-        topic: item.kind === 'voice' ? undefined : item.topic || undefined, position: category ? undefined : plan.position,
+        name: item.name, type: item.kind === 'voice' ? ChannelType.GuildVoice : item.kind === 'category' ? ChannelType.GuildCategory : ChannelType.GuildText, parent: item.kind === 'category' ? undefined : category?.id,
+        topic: item.kind === 'text' || !item.kind ? item.topic || undefined : undefined, position: category && item.kind !== 'category' ? undefined : plan.position,
         permissionOverwrites: plan.overwrites?.(guild, item), reason: `${plan.title}: made by ${by.tag}`,
       });
       created.push({ key: item.key, id: made.id, name: made.name });
@@ -186,7 +186,7 @@ const hasMade = (guild, feature) => stillThere(guild, feature).length > 0;
 async function handle(interaction) {
   const id = String(interaction.customId || '');
   if (!id.startsWith('chs:') || !interaction.guild) return false;
-  if (!interaction.memberPermissions?.has(P.ManageGuild)) { await interaction.reply({ content: 'You need the **Manage Server** permission to do this.', flags: eph }).catch(() => {}); return true; }
+  if (!require('./featureAccess').canSetupAny(interaction.member, interaction.memberPermissions, interaction.guild.id)) { await interaction.reply({ content: 'You need the **Manage Server** permission, or a bot manager role that allows setup, to do this.', flags: eph }).catch(() => {}); return true; }
   const [, a, b, c] = id.split(':');
 
   // removing what a feature made

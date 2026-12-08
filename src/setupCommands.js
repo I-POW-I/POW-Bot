@@ -1,7 +1,7 @@
 /**
  * /setup > Command rules: which commands members and staff see, and how often a member can use a command.
  *
- * Staff commands are hidden from everyone without the permission they need. This page lists them, so a server can see exactly
+ * Staff commands need the permission shown or a bot manager role that allows them (see Who can do what). This page lists them, so a server can see exactly
  * who gets what, and sets a cooldown for the commands members use (off unless chosen, see cooldowns.js).
  *
  * customIds: setup:commands[:pick | :set:<cmd> | :all | :own:<cmd> | :ownsave:<cmd> | :reset]
@@ -14,7 +14,7 @@ const { audit } = require('./diagnostics');
 
 const { noteGood, noteBad, respond, screen, bar } = kit;
 
-kit.helpFor('commands', 'Staff commands (ban, kick, purge and so on) are hidden from everyone without the permission they need. This page lists them so you can see who gets what.\n\nCooldowns make a member wait before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.\n\nReset to default turns every cooldown off.');
+kit.helpFor('commands', 'Staff commands (ban, kick, purge and so on) need the permission shown, or a bot manager role that allows them in Who can do what. This page lists them so you can see who gets what.\n\nCooldowns make a member wait before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.\n\nReset to default turns every cooldown off.');
 const PAGES = ['commands'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -29,12 +29,12 @@ function view(guild, user, picked, note) {
   const pick = list.find(c => c.name === picked) || null;
   const embed = screen({
     section: 'Command rules', title: 'Command rules', state: null, note,
-    intro: 'Staff commands are hidden from members, and you can make members wait between uses of a command.',
+    intro: 'Staff commands need the permission shown or a bot manager role, and you can make members wait between uses of a command.',
     fields: [
-      ['Staff commands (need the permission shown)', staff.map(c => `/${c.name} · ${c.need.map(botPermissions.label).join(', ')}`).join('\n').slice(0, 1000) || 'None'],
+      ['Staff commands (the permission shown, or a bot manager role)', staff.map(c => `/${c.name} · ${c.need.map(botPermissions.label).join(', ')}`).join('\n').slice(0, 1000) || 'None'],
       ['Cooldowns (off unless set)', list.map(c => `/${c.name} · ${label(mine[c.name])}`).join('\n').slice(0, 1000) || 'None'],
     ],
-    footer: 'A role you added as a bot manager can still use a staff command, but Discord only shows it in the / menu if you allow it under Server Settings, Integrations.',
+    footer: 'Staff commands show in the / menu for everyone, and I check who may run each one: the Discord permission shown, or a bot manager role that allows it in Who can do what.',
   });
   const components = [
     row(new StringSelectMenuBuilder().setCustomId('setup:commands:pick').setPlaceholder('Pick a command to limit…')

@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('ban').setDescription('Ban a member, or anyone by their ID, and record it as a case.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('ban').setDescription('Ban a member, or anyone by their ID, and record it as a case.').setContexts(InteractionContextType.Guild)
     .addUserOption(o => o.setName('user').setDescription('Who to ban (a mention or a user ID)').setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('Why').setMaxLength(400))
     .addStringOption(o => o.setName('delete_messages').setDescription('Delete their messages from the last… (default: none)')

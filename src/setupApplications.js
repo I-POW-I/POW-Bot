@@ -74,7 +74,8 @@ function viewMain(guild, user, note) {
     note: [note, lack.length ? noteBad(`I am missing **${lack.join(', ')}** in the review channel.`) : null].filter(Boolean).join('\n') || null,
     intro: 'Members apply for positions you set up. Their answers land in a review channel and your team accepts or denies by hand.',
     fields: [
-      ['Staff roles', roles(st.staffRoleIds)], ['Review channel', chan(st.reviewChannelId)],
+      ['Staff roles', roles(st.staffRoleIds)], ['Review channel (waiting)', chan(st.reviewChannelId)],
+      ...(st.decided === 'move' ? [['Accepted and denied', `${chan(st.acceptedChannelId)} · ${chan(st.deniedChannelId)}`]] : []),
       ['Positions', st.positions.length ? clip(st.positions.map(label).join(', '), 300) : '*none yet*'],
       ['Panels', st.panels.length ? `${st.panels.filter(p => p.messageId).length} posted of ${st.panels.length}` : '*none yet*'],
       ['After a decision', A.DECIDED[st.decided].label],
@@ -82,8 +83,8 @@ function viewMain(guild, user, note) {
   });
   const comps = [roleMulti('setup:applications:staff', 'Which roles review applications?', st.staffRoleIds), chanPick('setup:applications:rev', 'Which channel do applications go to?', st.reviewChannelId)];
   comps.push(row(button('setup:applications:pos', 'Positions', ButtonStyle.Primary), button('setup:applications:panels', 'Panels', ButtonStyle.Primary), button('setup:applications:review', 'Review post'), button('setup:applications:dec', 'Decisions'), button('setup:applications:notices', 'Notices and more')));
-  comps.push(bar({ toggle: { id: 'setup:applications:tg', on: st.on }, preview: 'setup:applications:pv', reset: 'setup:applications:rs', extra: [button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)] }));
-  if (!review) comps.splice(2, 0, row(button('setup:applications:mkrev', 'Make the review channel for me', ButtonStyle.Primary)));
+  comps.push(bar({ toggle: { id: 'setup:applications:tg', on: st.on }, preview: 'setup:applications:pv', reset: 'setup:applications:rs', extra: [button('setup:applications:wiz:1', st.positions.length ? 'Guided setup' : 'Start here: guided setup', st.positions.length ? ButtonStyle.Secondary : ButtonStyle.Success)] }));
+  if (missingChannels(guild, st).length) comps.splice(2, 0, row(button('setup:applications:mkrev', 'Make the channels for me', ButtonStyle.Primary)));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
@@ -223,7 +224,7 @@ function viewDecisions(guild, note) {
     chanPick('setup:applications:dacc', 'Channel for accepted applications (Move the post)', st.acceptedChannelId),
     chanPick('setup:applications:dden', 'Channel for denied applications (Move the post)', st.deniedChannelId),
     menu('setup:applications:ddel', 'Delete the post after (Delete the post)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
-    bar({ back: ['applications', 'Back'] }),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mkrev:d', 'Make the channels for me', ButtonStyle.Primary, !missingChannels(guild, st).length)] }),
   ] };
 }
 
@@ -232,18 +233,57 @@ function viewNotices(guild, note) {
   const embed = screen({ section: SECTION, title: 'Notices and more', state: null, note, intro: 'Messages to the applicant, the log, and interviews.',
     fields: [['Log channel', chan(st.logChannelId)], ['Logged', list(Object.keys(A.EVENTS).filter(k => st.events[k] !== false).map(k => A.EVENTS[k]), 'Nothing')],
       ['Applicant is told when', list([st.dm.submitted ? 'it is received' : null, st.dm.accepted ? 'it is accepted' : null, st.dm.declined ? 'it is declined' : null].filter(Boolean), 'never')],
-      ['Interview button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Interview ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden']] });
+      ['Interview button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Interview ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Blocked from applying', st.blocked.length ? `${st.blocked.length} (manage with \`/application blacklist\`)` : 'Nobody']] });
   return { embeds: [embed], components: [
     chanPick('setup:applications:log', 'Where should events be logged?', st.logChannelId),
     menu('setup:applications:evs', 'Which events are logged?', Object.entries(A.EVENTS).map(([value, l]) => ({ label: l, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(A.EVENTS).length }),
     menu('setup:applications:icat', 'Which ticket category do interviews use?', [{ label: 'A built-in Interview ticket', value: '-', description: 'Staff roles of this page, no questions', default: !cat }, ...tk.categories.slice(0, 24).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: cat?.key === c.key }))]),
     row(toggle('setup:applications:dms', 'Received', st.dm.submitted), toggle('setup:applications:dma', 'Accepted', st.dm.accepted), toggle('setup:applications:dmd', 'Declined', st.dm.declined), toggle('setup:applications:ion', 'Interview', st.interview.on)),
-    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId)] }),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId), button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)] }),
   ] };
 }
 
 function viewConfirm(what, yes, no, text) {
   return { embeds: [screen({ section: SECTION, title: what, state: null, intro: text, colour: kit.RED })], components: [row(button(yes, 'Yes, do it', ButtonStyle.Danger), button(no, 'No, keep it'))] };
+}
+
+/** The channels this feature uses that do not exist yet. Waiting applications go to the first; decided ones move to the others. */
+function missingChannels(guild, st) {
+  const there = (id) => !!(id && guild.channels.cache.get(id));
+  return [
+    ...(there(st.reviewChannelId) ? [] : [{ key: 'review', name: 'applications-waiting', kind: 'text', topic: 'New applications waiting for the team', on: true }]),
+    ...(st.decided === 'move' && !there(st.acceptedChannelId) ? [{ key: 'accepted', name: 'applications-accepted', kind: 'text', topic: 'Accepted applications', on: true }] : []),
+    ...(st.decided === 'move' && !there(st.deniedChannelId) ? [{ key: 'denied', name: 'applications-denied', kind: 'text', topic: 'Denied applications', on: true }] : []),
+  ];
+}
+
+const WIZ_STEPS = 5;
+function viewWiz(guild, stepIn, note) {
+  const st = A.settings(guild.id), step = Math.min(WIZ_STEPS, Math.max(1, Number(stepIn) || 1));
+  const nav = (next = 'Next') => row(button(step > 1 ? `setup:applications:wiz:${step - 1}` : 'setup:applications', step > 1 ? 'Previous' : 'Exit'), ...(step < WIZ_STEPS ? [button(`setup:applications:wiz:${step + 1}`, next, ButtonStyle.Primary)] : [button('setup:applications', 'Done', ButtonStyle.Success)]));
+  const mk = (title, intro, fields, comps) => ({ embeds: [screen({ section: SECTION, title: `Guided setup · ${title}`, state: null, note, intro: `**Step ${step} of ${WIZ_STEPS}.** ${intro}`, fields })], components: comps.slice(0, 5) });
+  if (step === 1) return mk('Staff', 'Pick the roles that review applications. They can accept and deny. Everything saves as you go.', [['Staff roles', roles(st.staffRoleIds)]], [roleMulti('setup:applications:staff:w1', 'Which roles review applications?', st.staffRoleIds), nav()]);
+  if (step === 2) {
+    const flow = st.decided === 'move' ? 'New applications land in the waiting channel. When staff decide, the post moves to the accepted or denied channel.' : `After a decision: ${A.DECIDED[st.decided].label.toLowerCase()}. You can change this later under Decisions.`;
+    return mk('Channels', `${flow} Pick the channels, or let me make what is missing.`,
+      [['Waiting', chan(st.reviewChannelId)], ['Accepted', st.decided === 'move' ? chan(st.acceptedChannelId) : '*not used*'], ['Denied', st.decided === 'move' ? chan(st.deniedChannelId) : '*not used*']],
+      [chanPick('setup:applications:wch:review', 'Where do waiting applications go?', st.reviewChannelId), ...(st.decided === 'move' ? [chanPick('setup:applications:wch:accepted', 'Where do accepted ones go?', st.acceptedChannelId), chanPick('setup:applications:wch:denied', 'Where do denied ones go?', st.deniedChannelId)] : []),
+        row(button('setup:applications:mkrev:w2', 'Make the missing channels', ButtonStyle.Primary, !missingChannels(guild, st).length), button('setup:applications:wdec', st.decided === 'move' ? 'Keep it in one channel instead' : 'Move decided posts to their own channels')), nav()].slice(0, 5));
+  }
+  if (step === 3) return mk('Positions', 'Pick what people can apply for. Each starts with ready-made questions you can change later.',
+    [['Now', st.positions.length ? clip(st.positions.map(label).join(', '), 300) : '*none yet*']],
+    [menu('setup:applications:wpos', 'Add positions…', Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.positions.some(x => x.label === p.label) })), { min: 0, max: Object.keys(A.PRESETS).length }), nav()]);
+  if (step === 4) {
+    const panel = st.panels[0] || null;
+    return mk('Panel', 'The panel is the message with the buttons people press to apply. Pick its channel. I add a button for each position.',
+      [['Channel', panel ? chan(panel.channelId) : '*not set*'], ['Buttons', panel ? (panel.buttons || []).map(b => A.positionOf(st, b.position)).filter(Boolean).map(label).join(', ') || '*none*' : '*none yet*'], ['Look', looks.STYLES[looks.norm(panel?.format) || 'container']]],
+      [chanPick('setup:applications:wpchn', 'Which channel does the panel go in?', panel?.channelId),
+        menu('setup:applications:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, l]) => ({ label: l, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
+  }
+  const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
+  const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', guild.channels.cache.has(st.reviewChannelId) ? '✅ Waiting channel' : '⬜ Waiting channel', st.positions.length ? '✅ Positions' : '⬜ Positions', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Applications are on' : '⬜ Applications are off'];
+  return mk('Finish', 'Post the panel and switch applications on. Everything can be changed later from the Applications page.', [['Checklist', ready.join('\n')]],
+    [row(button('setup:applications:wpost', panel?.messageId ? 'Update the panel post' : 'Post the panel', ButtonStyle.Success, !panel), button('setup:applications:wtg', st.on ? 'Applications are on' : 'Switch applications on', st.on ? ButtonStyle.Secondary : ButtonStyle.Primary, st.on)), nav()]);
 }
 
 const VIEWS = { applications: (guild, user, note) => viewMain(guild, user, note) };
@@ -277,7 +317,7 @@ async function handle(interaction, { guild, by, action, arg }) {
 
   // main
   if (action === 'tg') { await upd(); const now = st().on; patch({ on: !now }); done(`applications ${!now ? 'on' : 'off'}`); return main(noteGood(!now ? 'Applications are on.' : 'Applications are off. Your settings and panels are kept.')); }
-  if (action === 'staff') { await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id); patch({ staffRoleIds: ids }); done('staff roles'); return main(noteGood(ids.length ? 'Staff roles saved.' : 'No staff roles. Only people with Manage Server can review.')); }
+  if (action === 'staff') { await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id); patch({ staffRoleIds: ids }); done('staff roles'); if (arg === 'w1') return respond(interaction, viewWiz(guild, 1, noteGood(ids.length ? 'Saved.' : 'No staff roles yet. Only people with Manage Server can review.'))); return main(noteGood(ids.length ? 'Staff roles saved.' : 'No staff roles. Only people with Manage Server can review.')); }
   if (action === 'rev') {
     await upd(); const channel = interaction.channels.first();
     if (!channel) { patch({ reviewChannelId: null }); return main(noteGood('Review channel cleared. Nobody can apply until you pick one.')); }
@@ -285,21 +325,74 @@ async function handle(interaction, { guild, by, action, arg }) {
     patch({ reviewChannelId: channel.id }); done('review channel', `#${channel.name}`); return main(noteGood(`Applications go to ${channel}. Make sure only your staff can see it.`));
   }
   if (action === 'mkrev') {
+    const items = missingChannels(guild, st());
+    const back = (note) => (arg === 'd' ? respond(interaction, viewDecisions(guild, note)) : arg === 'w2' ? respond(interaction, viewWiz(guild, 2, note)) : main(note));
+    if (!items.length) return back(noteGood('Nothing is missing.'));
+    const staffOnly = (g) => [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'CreatePublicThreads', 'SendMessagesInThreads'] },
+      ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory', 'SendMessages'] }))];
     return require('./channelStep').open(interaction, {
-      feature: 'applications', title: 'The review channel', intro: 'Only staff can see this channel. New applications are posted here for your team to accept or deny.',
-      items: [{ key: 'applications', name: 'applications', kind: 'text', topic: 'New applications for the team to review', locked: true }],
-      overwrites: (g) => [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'CreatePublicThreads', 'SendMessagesInThreads'] },
-        ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory', 'SendMessages'] }))],
-      cancelled: async () => viewMain(guild, by),
-      onDone: async (i, created) => { const c = guild.channels.cache.get(created[0]?.id); if (!c) return viewMain(guild, by, noteBad('The channel was made, but I can no longer see it.')); patch({ reviewChannelId: c.id }); done('review channel made', `#${c.name}`); return viewMain(guild, by, noteGood(`Made ${c}. Only staff can see it.`)); },
+      feature: 'applications', title: 'Application channels', intro: 'Only staff can see these channels. New applications are posted in the waiting channel for your team to accept or deny. Decided ones move to the accepted or denied channel.',
+      items, overwrites: staffOnly, cancelled: async () => (arg === 'd' ? viewDecisions(guild) : arg === 'w2' ? viewWiz(guild, 2) : viewMain(guild, by)),
+      onDone: async (i, created) => {
+        const by2 = Object.fromEntries(created.map(c => [c.key, c.id])), next = {};
+        if (by2.review) next.reviewChannelId = by2.review;
+        if (by2.accepted) next.acceptedChannelId = by2.accepted;
+        if (by2.denied) next.deniedChannelId = by2.denied;
+        patch(next); done('channels made', created.map(c => `#${c.name}`).join(', '));
+        const note = noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')}. Only staff can see them.`);
+        return arg === 'd' ? viewDecisions(guild, note) : arg === 'w2' ? viewWiz(guild, 2, note) : viewMain(guild, by, note);
+      },
     });
   }
+  // guided setup
+  if (action === 'wiz') return respond(interaction, viewWiz(guild, arg));
+  if (action === 'wch') {
+    await upd(); const channel = interaction.channels.first(), key = { review: 'reviewChannelId', accepted: 'acceptedChannelId', denied: 'deniedChannelId' }[arg];
+    if (!key) return respond(interaction, viewWiz(guild, 2));
+    if (!channel) { patch({ [key]: null }); return respond(interaction, viewWiz(guild, 2, noteGood('Channel cleared.'))); }
+    const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return respond(interaction, viewWiz(guild, 2, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+    patch({ [key]: channel.id }); done(`${arg} channel`, `#${channel.name}`); return respond(interaction, viewWiz(guild, 2, noteGood(`Saved ${channel}. Make sure only your staff can see it.`)));
+  }
+  if (action === 'wdec') { await upd(); patch({ decided: st().decided === 'move' ? 'edit' : 'move' }); done('after a decision', st().decided); return respond(interaction, viewWiz(guild, 2, noteGood(st().decided === 'move' ? 'Decided posts move to their own channels.' : 'Everything stays in the waiting channel and the post is edited.'))); }
+  if (action === 'wpos') {
+    await upd(); let list = st().positions; const added = [];
+    for (const v of interaction.values) {
+      const p = A.PRESETS[v]; if (!p || list.some(x => x.label === p.label) || list.length >= A.MAX_POSITIONS) continue;
+      const id = A.newKey(list, p.label);
+      list = [...list, { id, label: p.label, emoji: p.emoji, desc: p.desc, open: true, mode: 'form', questions: p.qs.slice(0, A.MAX_FORM_QUESTIONS).map(q => ({ q, long: !/^how old|^how many/i.test(q) })), roleId: null, oneOpen: true, withdraw: true }]; added.push(p.label);
+    }
+    patch({ positions: list }); done('positions added', added.join(', '));
+    return respond(interaction, viewWiz(guild, 3, noteGood(added.length ? `Added ${added.join(', ')}. Pick the role each one gives under Positions later.` : 'Nothing new to add. Anything already there is kept.')));
+  }
+  if (action === 'wpchn' || action === 'wpfmt') {
+    await upd(); const s = st();
+    if (!s.positions.length) return respond(interaction, viewWiz(guild, 4, noteBad('Add a position in the previous step first.')));
+    let panel = s.panels[0];
+    if (!panel) { panel = { id: A.newKey(s.panels, 'panel'), channelId: null, messageId: null, format: 'container', layout: 'clean', title: 'Applications', text: 'Press a button below to apply. You will be asked a few questions.', buttons: s.positions.slice(0, A.MAX_PANEL_BUTTONS).map(p => ({ position: p.id })) }; patch({ panels: [panel] }); }
+    if (action === 'wpchn') {
+      const channel = interaction.channels.first();
+      if (!channel) { setPanel(panel.id, { channelId: null, messageId: null }); return respond(interaction, viewWiz(guild, 4, noteGood('Channel cleared.'))); }
+      const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return respond(interaction, viewWiz(guild, 4, noteBad(`I can't use ${channel}: missing **${missing.join(', ')}**.`)));
+      setPanel(panel.id, { channelId: channel.id, ...(panel.channelId !== channel.id ? { messageId: null } : {}) }); done('panel channel', `#${channel.name}`);
+      return respond(interaction, viewWiz(guild, 4, noteGood(`The panel goes in ${channel}.`)));
+    }
+    const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') setPanel(panel.id, { format: v });
+    return respond(interaction, viewWiz(guild, 4, noteGood('Saved.')));
+  }
+  if (action === 'wpost') {
+    await upd(); const panel = st().panels.find(p => p.channelId && (p.buttons || []).length);
+    if (!panel) return respond(interaction, viewWiz(guild, 5, noteBad('Set a panel channel first (step 4).')));
+    const r = await A.postPanel(guild, panel.id);
+    if (!r.ok) return respond(interaction, viewWiz(guild, 5, noteBad(r.text)));
+    done('panel posted', panel.id); return respond(interaction, viewWiz(guild, 5, noteGood(`Posted in <#${panel.channelId}>.`)));
+  }
+  if (action === 'wtg') { await upd(); patch({ on: true }); done('applications on'); return respond(interaction, viewWiz(guild, 5, noteGood('Applications are on.'))); }
   if (action === 'pos') return pos(arg || null);
   if (action === 'panels') return panels(arg || null);
   if (action === 'review') return respond(interaction, viewReview(guild, null));
   if (action === 'dec') return respond(interaction, viewDecisions(guild));
   if (action === 'notices') return respond(interaction, viewNotices(guild));
-  if (action === 'rs') { await upd(); patch({ decided: 'edit', deleteAfterMin: 60, format: 'container', stats: true, dm: { ...A.DEFAULTS.dm }, interview: { on: false, category: null }, buttons: {}, events: {} }); done('settings reset'); return main(noteGood('Back to the defaults. Your staff roles, channels, positions and panels were kept.')); }
+  if (action === 'rs') { await upd(); patch({ decided: 'move', deleteAfterMin: 60, format: 'container', stats: true, dm: { ...A.DEFAULTS.dm }, interview: { on: false, category: null }, buttons: {}, events: {} }); done('settings reset'); return main(noteGood('Back to the defaults. Your staff roles, channels, positions and panels were kept.')); }
   if (action === 'rm') return respond(interaction, viewConfirm('Remove Applications?', 'setup:applications:rmy', 'setup:applications', 'This clears every application setting, position and panel. Panels already posted stay in their channels until you delete them. Applications that were already sent stay in your review channel. To just pause applications, use the On/Off button instead.'));
   if (action === 'rmy') { await upd(); setGuildConfig(guild.id, { applications: null }); done('feature removed'); return main(noteGood('Applications were removed from this server\'s setup.')); }
   if (action === 'pv') {

@@ -24,8 +24,8 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - Server templates: save a server's roles, categories, channels and permissions and add them to another server (add-only, matched by name), with five ready-made starters, optional bot settings that can be undone, a share code and a public library the bot owner reviews first
 - Protection levels (Light, Standard, Strict) that set Raid protection, AutoMod and Anti-nuke together, command rules with cooldowns, fix guides and a permission check
 - Onboarding for new members: accept the rules, pick roles, write an intro, with a role at the end
-- Tickets: a panel with buttons or a menu opens a private channel for your staff. Each category has its own staff, wording and optional form. Staff claim, add people, close and reopen. A transcript is saved when it closes, members can rate the help, and a log records what happened
-- Applications: members apply for the positions you open, in a form or in a direct message. Each position has its own questions and rules, the team reviews each one with Accept, Decline and Interview buttons, and the member is told what happened
+- Tickets: a panel with buttons or a menu opens a private channel for your staff. Each category has its own staff, wording and optional form. Staff claim, add people, set a priority, keep private notes, close and reopen. The bot can answer common questions inside a ticket from words you choose, saved replies are one command away, a transcript is saved when it closes, members can rate the help, and a log records what happened
+- Applications: members apply for the positions you open, in a form or in a direct message. Each position has its own questions and rules, each answer sits in its own block, new ones wait in one channel and move to Accepted or Denied when the team decides, and the member is told what happened
 - Invite tracking: who invited each new member, with counts for here, left, fake and bonus invites, rules for new accounts and people who leave at once, roles at set counts, personal invite links, a log of joins and `/invites`
 - Message builder: write your own posts with a title, text, colour, images and up to five buttons (a link, a role members can take or drop, or a private reply), post them in any channel and change them later
 - A Switchboard in `/setup` that lists every feature with its state and switches it on or off without losing its settings
@@ -40,7 +40,7 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 | Command | What it does | Who |
 |---|---|---|
-| `/setup` | Set up everything in one place, in four menus (members and roles, safety and moderation, community and voice, alerts feeds and looks), with a checklist and a permission check | Manage Server |
+| `/setup` | Set up everything in one place, in four menus (members and roles, safety and moderation, community and voice, alerts feeds and looks), with a checklist and a permission check | Manage Server, or a role set in Who can do what |
 | `/help` | What every command does, by topic | Everyone |
 | `/leaderboard` | Voice time ranking for the server | Everyone |
 | `/stats` | Opens a panel for My card, lookup, busy times, the weekly recap and Wrapped. Staff choose whether it only works in one channel or anywhere | Everyone |
@@ -65,8 +65,10 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 | `/giveaway` | Opens a panel to start, edit, end, delete and reroll giveaways, see who entered and keep templates | Manage Server, or a role set in Who can do what |
 | `/suggestion` | Opens a panel to decide what happens to a suggestion (the Manage button on each post does the same) | Manage Server, or a role set in Who can do what |
 | `/event` | Opens a panel to plan server events with an RSVP post (Going, Maybe, Can't go), a people limit, reminders and templates | Manage Events |
-| `/ticket` | `mine` lists your tickets, `close` closes the one you are in. Staff can `add`, `remove` and see `stats` | Everyone (staff for the staff ones) |
+| `/ticket` | `mine` lists your tickets, `close` closes the one you are in. Staff can also `claim`, `unclaim`, `assign`, `add`, `remove`, `rename`, `move`, `priority`, `note`, `notes`, `transcript`, `closerequest`, `open`, `delete`, `info`, `reply` (saved replies) and see `stats` | Everyone (staff for the staff ones) |
+| `/panel` | Post or refresh one of the server's ticket panels in its channel | Staff, or a role set in Who can do what |
 | `/apply` | `new` starts an application for an open position, `mine` shows yours and what happened | Everyone |
+| `/application` | For reviewers: `pending`, `review`, `history`, `stats`, `blacklist` (add, remove, list) and `export` | Staff, or a role set in Who can do what |
 | `/invites` | `show`, `leaderboard` and `link` for everyone. `who`, `adjust` and `reset` for staff | Everyone (Manage Server for the staff ones) |
 | `/serverhealth` | A check-up of the server | Manage Server |
 | `/snapshot` | Save or restore a copy of the roles and channels | Administrator |

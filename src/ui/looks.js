@@ -151,17 +151,26 @@ function containerOut(spec, look, guild) {
     files.push(bannerFile(spec, guild, look));
     c.addMediaGalleryComponents(new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(`attachment://${BANNER_NAME}`).setDescription(clip(spec.title || 'Banner', 1000))));
   }
-  const text = (t) => c.addTextDisplayComponents(new TextDisplayBuilder().setContent(clip(t, 3500)));
+  // Discord allows 40 components and about 4000 characters of text in one message, so the text is kept inside both
+  let room = 3900;
+  const text = (t) => { const part = clip(t, Math.max(1, Math.min(3500, room))); room -= part.length; c.addTextDisplayComponents(new TextDisplayBuilder().setContent(part)); };
   const divider = () => c.addSeparatorComponents(new SeparatorBuilder().setDivider(true).setSpacing(SeparatorSpacingSize.Small));
 
-  const blocks = [...spec.blocks];
+  let blocks = [...spec.blocks];
   const head = [!look.banner && spec.title ? `# ${spec.title}` : null, spec.hint ? `-# ${spec.hint}` : null, blocks[0]?.type === 'text' ? blocks.shift().value : null].filter(Boolean).join('\n');
+  const rows = rowsOf(spec);
+  const rowCost = rows.reduce((n, r) => n + 1 + (r.components?.length || 0), 0);
+  const fixed = 1 + (look.banner ? 1 : 0) + (head ? 1 : 0) + (rows.length ? 1 + rowCost : 0) + (spec.footer ? 1 : 0) + 1;
+  const most = Math.max(1, Math.floor((40 - fixed) / 2));
+  if (blocks.length > most) {   // too many blocks for one message: the last ones share a block
+    const tail = blocks.splice(most - 1);
+    blocks.push({ type: 'text', value: tail.map(b => (b.type === 'section' ? `**${b.name}**\n${b.value}` : blockMd(b))).join('\n\n') });
+  }
   if (head) text(head);
   for (const b of blocks) {
     if (c.components.length) divider();
     text(b.type === 'section' ? `### ${b.name}\n${b.value}` : blockMd(b));
   }
-  const rows = rowsOf(spec);
   if (rows.length) { divider(); c.addActionRowComponents(...rows); }
   if (spec.footer) text(`-# ${spec.footer}`);
   if (!c.components.length) text('​');

@@ -7,14 +7,14 @@
  *
  * Everything reads/writes the same guild config keys the rest of the bot already uses
  * (src/guildConfig.js), so existing features keep working. Only members with
- * Manage Server can use it; the bot-control role page needs Administrator.
+ * Manage Server can use it, and so can a role given setup pages in Who can do what (src/featureAccess.js).
  * Every change is recorded with diagnostics.audit() (console, /owner audit, owner alerts).
  *
  * customIds: setup:<page>[:<action>[:<arg>]]
  */
 
 const {
-  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder,
+  EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle,
   PermissionFlagsBits,
 } = require('discord.js');
@@ -50,11 +50,12 @@ const voiceKit = require('./setupVoice');
 const ticketsKit = require('./setupTickets');
 const applicationsKit = require('./setupApplications');
 const invitesKit = require('./setupInvites');
+const groupsKit = require('./setupGroups');
 const builderKit = require('./setupBuilder');
 const switchesKit = require('./setupSwitches');
 const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit];                 // pages that live in their own files
+const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit, groupsKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood,
@@ -71,7 +72,7 @@ const PAGES = [
   { value: 'autorole',  label: 'Auto roles',                 emoji: '🎖️', desc: 'Roles every new member gets, and when', group: 'members' },
   { value: 'verify',    label: 'Verification',               emoji: '🔐', desc: 'Verified role, human check, quarantine, auto-kick', group: 'members' },
   { value: 'onboarding', label: 'Onboarding',               emoji: '🚪', desc: 'A Get started message: rules, roles, intro', group: 'members' },
-  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Bot managers and roles for each feature', group: 'safety' },
+  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Roles that can run the bot, with Allowed and Not allowed options', group: 'safety' },
   { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts', group: 'alerts' },
   { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS', group: 'alerts' },
   { value: 'free',      label: 'Free game alerts',           emoji: '🎁', desc: 'Epic Games Store and Steam free games', group: 'alerts' },
@@ -146,7 +147,7 @@ async function summary(guild) {
     { key: 'autorole', core: false, done: ((c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id))).length > 0, text: (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).length ? `${(c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).map(role).join(' ')} · ${require('./welcome').WHEN[require('./welcome').whenOf(c)].label.toLowerCase()}${vs.roleId ? ' · not given while verification is on' : ''}` : 'None. Give every new member a role, like Member' },
     { key: 'verify',  core: false, done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Off. Optional: Discord\'s own rules screening and onboarding can do this job' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
     { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
-    { key: 'control', core: false, done: !!c.botControlRoleId,                     text: c.botControlRoleId ? `Bot managers: ${role(c.botControlRoleId)}` : 'Manage Server can use everything. Add roles if you like' },
+    { key: 'control', core: false, done: require('./featureAccess').groupsOf(guild.id).length > 0, text: require('./featureAccess').groupsOf(guild.id).length ? `${require('./featureAccess').groupsOf(guild.id).length} bot manager role setup${require('./featureAccess').groupsOf(guild.id).length === 1 ? '' : 's'}` : 'None. People with Manage Server can use everything. Add roles with their own Allowed and Not allowed options' },
     { key: 'streamers', core: false, done: streamers > 0,                          text: streamers ? `${streamers} streamer(s) watched` : 'None yet' },
     { key: 'updates', core: false, done: games > 0,                                text: games ? `${games} game(s) watched` : 'None yet' },
     { key: 'free',    core: false, done: free > 0,                                 text: free ? `${free} on` : 'Off' },
@@ -211,7 +212,10 @@ async function checkPermissions(guild) {
   };
   roleCheck(vs.roleId, 'Verified role');
   roleCheck(vs.unverifiedRoleId, 'Unverified role');
-  if (c.botControlRoleId && !guild.roles.cache.has(c.botControlRoleId)) problems.push('**Bot managers role** — the role was deleted. Pick it again in Who can do what.');
+  for (const g of require('./featureAccess').groupsOf(guild.id)) {
+    const gone = g.roles.filter(r => !guild.roles.cache.has(r));
+    if (gone.length) problems.push(`**${g.name}** (Who can do what) — ${gone.length === 1 ? 'a role was' : `${gone.length} roles were`} deleted. Open the page and pick again.`);
+  }
   if (vs.kickMinutes && !me.permissions.has(F.KickMembers)) problems.push('**Auto-kick** is on but I\'m missing **Kick Members**.');
   if (LOG_TYPES.some(t => getLogChannel(guild.id, t.key)) && !me.permissions.has(F.ViewAuditLog)) problems.push('**Logs** — I\'m missing **View Audit Log**, so changes will show without who made them.');
 
@@ -244,7 +248,7 @@ function chunk(lines, max = 1000) {
   return out;
 }
 
-async function viewHome(guild, note) {
+async function viewHome(guild, note, allowed = null) {
   const items = await summary(guild);
   const core = items.filter(i => i.core), optional = items.filter(i => !i.core);
   const line = (i) => `${i.done ? '✅ Done' : i.core ? '⚠️ Needs setup' : '▫️ Optional'} · **${PAGES.find(p => p.value === i.key).label}** — ${i.text}`;
@@ -267,8 +271,9 @@ async function viewHome(guild, note) {
     )
     .setFooter({ text: 'Pick a section below · changes save instantly' });
 
-  const menus = GROUPS.map(g => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`setup:home:go:${g.id}`).setPlaceholder(`${g.emoji} ${g.label}…`)
-    .addOptions(PAGES.filter(p => p.group === g.id).map(p => ({ label: p.label, value: p.value, description: p.desc.slice(0, 100), emoji: p.emoji })))));
+  const menus = GROUPS.map(g => ({ g, pages: PAGES.filter(p => p.group === g.id && (!allowed || allowed.includes(p.value))) })).filter(m => m.pages.length)   // a role that is only given some pages sees only those
+    .map(({ g, pages }) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`setup:home:go:${g.id}`).setPlaceholder(`${g.emoji} ${g.label}…`)
+      .addOptions(pages.map(p => ({ label: p.label, value: p.value, description: p.desc.slice(0, 100), emoji: p.emoji })))));
   return {
     embeds: [embed],
     components: [
@@ -358,26 +363,6 @@ function viewVerify(guild, note) {
   };
 }
 
-function viewControl(guild, note, feature) {
-  const access = require('./featureAccess'), c = getGuildConfig(guild.id);
-  const picked = access.FEATURES[feature] ? feature : null;
-  const featureMenu = new StringSelectMenuBuilder().setCustomId('setup:control:feat').setPlaceholder('Give roles access to one feature…')
-    .addOptions(Object.entries(access.FEATURES).map(([key, f]) => ({ label: f.label, description: f.detail, value: key, default: key === picked })));
-  const components = [roleSelect('setup:control:set', 'Bot managers: a role that can use every feature', c.botControlRoleId, true), new ActionRowBuilder().addComponents(featureMenu)];
-  if (picked) {
-    const menu = new RoleSelectMenuBuilder().setCustomId(`setup:control:roles:${picked}`).setPlaceholder(`Roles that can use ${access.FEATURES[picked].label} (up to ${access.MAX_ROLES})`).setMinValues(0).setMaxValues(access.MAX_ROLES);
-    const now = access.rolesFor(guild.id, picked).filter(r => guild.roles.cache.has(r)); if (now.length) menu.setDefaultRoles(now);
-    components.push(new ActionRowBuilder().addComponents(menu));
-  }
-  components.push(bar({ reset: 'setup:control:reset', extra: [new ButtonBuilder().setCustomId('setup:commands').setLabel('Command rules').setStyle(ButtonStyle.Secondary)], help: 'control', back: ['home', 'Back'] }));
-  return {
-    embeds: [screen({ section: 'Who can do what', title: 'Who can do what', state: null, note,
-      intro: 'Anyone with the permission shown can always use the feature. A role added here lets people without that permission use it too. Roles never take anything away. Changing this needs the Administrator permission.',
-      fields: [['Bot managers', role(c.botControlRoleId)], ...Object.entries(access.FEATURES).map(([key, f]) => { const roles = access.rolesFor(guild.id, key); return [`${f.label} (${f.detail})`, `${f.needText}${roles.length ? `, or ${roles.map(r => `<@&${r}>`).join(' ')}` : ''}`]; })] })],
-    components,
-  };
-}
-
 function viewAnnounce(guild, note) {
   const c = getGuildConfig(guild.id);
   return {
@@ -391,10 +376,9 @@ function viewAnnounce(guild, note) {
 
 helpFor('panel', 'The live voice panel members use to make the bot join or leave and to look up voice stats. Pick a channel to post it there; an old panel is replaced.\n\nChange refresh decides whether it edits itself in place every minute or is deleted and posted again every few minutes. Buttons and look opens the button and style options.');
 helpFor('verify', 'Pick the role members get when verified and, if you like, an unverified role they get on join. Choose the method (one-click button or a human check), then post the verification message.\n\nRules sets a minimum account age and auto-removal of members who never verify. Staff buttons add Approve and Kick to the staff log. Reset verification puts everything back to nothing set, off.');
-helpFor('control', 'Anyone with the Discord permission shown for a feature can always use it. Bot managers can use every feature. Roles you add for one feature let people without that permission use just that feature. Roles never take anything away.\n\nChanging this needs the Administrator permission. Reset to default clears the bot managers and every added role.');
 helpFor('announce', 'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare. If no channel is set, the bot falls back to the panel or system channel.\n\nReset to default clears the channel.');
 helpFor('check', 'Checks that I have what I need to do everything you have set up, and lists what to fix. Check again runs it again after you change something.\n\nOwner message decides whether the server owner is messaged (once a day per problem) when I am refused somewhere.');
-const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, control: viewControl, announce: viewAnnounce, check: viewCheck };
+const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, announce: viewAnnounce, check: viewCheck };
 
 async function postPanel(guild, channel, client, by) {
   const { buildPanelMessage } = require('./statusUpdater');
@@ -427,18 +411,19 @@ async function handleInteraction(interaction, client) {
 
   const { guild } = interaction;
   if (!guild) { await interaction.reply({ content: 'Use `/setup` inside a server.', flags: ephemeral }); return true; }
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-    await interaction.reply({ content: 'You need the **Manage Server** permission to change setup.', flags: ephemeral });
+  const [, page, action, arg] = id.split(':');
+  const access = require('./featureAccess');
+  if (!access.setupAllowed(interaction, page === 'home' && action === 'go' ? interaction.values?.[0] : page)) {
+    await interaction.reply({ content: 'You need the **Manage Server** permission, or a bot manager role that allows this part of setup.', flags: ephemeral });
     return true;
   }
 
   if (await require('./pickGuard').refuse(interaction)) return true;   // a channel the person cannot see is never accepted by any setup page
 
-  const [, page, action, arg] = id.split(':');
   const by = interaction.user;
   if (action === 'help' && HELP.has(page)) return await interaction.reply({ embeds: [helpEmbed(page, (PAGES.find(p => p.value === page) || {}).label)], flags: ephemeral }), true;   // the Help button on any page
   const done = (a, details) => audit({ action: `Setup: ${a}`, actor: by, guild, details });
-  const show = async (name, ...args) => respond(interaction, await (kitFor(name) ? kitFor(name).VIEWS[name](guild, by, ...args) : VIEWS[name](guild, ...args)));
+  const show = async (name, ...args) => respond(interaction, await (kitFor(name) ? kitFor(name).VIEWS[name](guild, by, ...args) : name === 'home' ? viewHome(guild, args[0], access.setupPagesFor(interaction)) : VIEWS[name](guild, ...args)));
 
   // Navigation
   if (page === 'home' && !action) return await show('home'), true;
@@ -452,7 +437,7 @@ async function handleInteraction(interaction, client) {
   if (page === 'check') return await show('check'), true;
   if (action === 'sw') return await show(page, await require('./setupSwitches').togglePage(guild, by, page)), true;   // the On/Off button on a page that has a single switch
   if (kitFor(page)) return await kitFor(page).handle(interaction, { guild, by, client, page, action, arg }), true;
-  if (['panel', 'verify', 'control', 'announce'].includes(page) && !action) return await show(page), true;
+  if (['panel', 'verify', 'announce'].includes(page) && !action) return await show(page), true;
 
   if (page === 'panel' && action === 'refresh') {
     const now = getGuildConfig(guild.id).panelRepostMinutes || 0;
@@ -543,26 +528,6 @@ async function handleInteraction(interaction, client) {
     }
   }
 
-  if (page === 'control') {
-    if (!interaction.memberPermissions.has(PermissionFlagsBits.Administrator)) return await show('control', noteBad('Only **Administrators** can change this.')), true;
-    const access = require('./featureAccess'), c0 = getGuildConfig(guild.id);
-    if (action === 'feat') return await show('control', undefined, interaction.values[0]), true;
-    if (action === 'set') {
-      const r = interaction.roles.first();
-      if (!r) { setGuildConfig(guild.id, { botControlRoleId: null }); done('bot managers role cleared'); return await show('control', noteGood('Bot managers role cleared.')), true; }
-      if (r.id === guild.id) return await show('control', noteBad('@everyone cannot be the bot managers role.')), true;
-      setGuildConfig(guild.id, { botControlRoleId: r.id }); done('bot managers role set', `→ @${r.name}`);
-      return await show('control', noteGood(`${r} can now use every feature listed below.`)), true;
-    }
-    if (action === 'roles' && access.FEATURES[arg]) {
-      const ids = [...interaction.roles.keys()].filter(id => id !== guild.id);
-      setGuildConfig(guild.id, { access: access.roleList(c0, arg, ids) });
-      done(`roles for ${access.FEATURES[arg].label} changed`, ids.length ? `${ids.length} role(s)` : 'none');
-      return await show('control', noteGood(ids.length ? `Saved. ${access.FEATURES[arg].label} can now be used by Manage Server and the ${ids.length === 1 ? 'role' : 'roles'} you picked.` : `${access.FEATURES[arg].label} is back to Manage Server only.`), arg), true;
-    }
-    if (action === 'reset') { setGuildConfig(guild.id, { botControlRoleId: null, access: {} }); done('who can do what reset'); return await show('control', noteGood('Reset. Only people with the Discord permission shown can use each feature.')), true; }
-  }
-
   if (page === 'announce') {
     if (action === 'set') { const ch = interaction.channels.first(); const missing = missingIn(ch, guild); if (missing.length) return await show('announce', noteBad(`I can't post in ${ch}: missing **${missing.join(', ')}**.`)), true; setGuildConfig(guild.id, { announceChannelId: ch.id }); done('announcement channel set', `→ #${ch.name}`); return await show('announce', noteGood(`Announcements go to ${ch}.`)), true; }
     if (action === 'clear') { setGuildConfig(guild.id, { announceChannelId: null }); done('announcement channel cleared'); return await show('announce', noteGood('Cleared.')), true; }
@@ -571,4 +536,4 @@ async function handleInteraction(interaction, client) {
   return false;
 }
 
-module.exports = { PAGES, GROUPS, VIEWS, handleInteraction, viewHome, viewControl, summary, checkPermissions, LOG_TYPES };
+module.exports = { PAGES, GROUPS, VIEWS, handleInteraction, viewHome, summary, checkPermissions, LOG_TYPES };

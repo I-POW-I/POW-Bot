@@ -15,7 +15,7 @@ function commandList() {
   for (const file of fs.readdirSync(COMMANDS_DIR).filter(f => f.endsWith('.js'))) {
     try {
       const j = require(path.join(COMMANDS_DIR, file)).data.toJSON();
-      if (!HIDDEN.has(j.name)) out.push({ name: j.name, description: j.description, everyone: j.default_member_permissions == null });
+      if (!HIDDEN.has(j.name)) out.push({ name: j.name, description: j.description, everyone: j.default_member_permissions == null && !require('../featureAccess').COMMAND_ABILITY[j.name] });
     } catch { /* a command that does not load is left out of the post */ }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
@@ -60,7 +60,9 @@ const COMMAND_TEXT = {
   raidmode: 'Turn raid mode on or off, or see what raid protection is doing.',
   lockdown: 'The panic button. Stops everyone from sending messages in every channel until you turn it off.',
   snapshot: 'Save a copy of the server\'s roles and channels, see what is saved, and add back what is missing. Restoring never deletes or changes anything.',
-  ticket: 'See your own tickets (`/ticket mine`), close the one you are in, or, for staff, add or remove people and see the numbers. Tickets themselves are opened from the panel a server posts.',
+  ticket: 'See your own tickets (`/ticket mine`) or close the one you are in. Staff also get claim, add and remove people, rename, move, priority, notes, a transcript, saved replies and the numbers. Tickets themselves are opened from the panel a server posts.',
+  application: 'For the people who review applications: what is waiting, one application with its buttons, a person\'s history, numbers, a block list and a spreadsheet file of the lot.',
+  panel: 'Post or refresh one of the server\'s ticket panels in its own channel.',
   apply: 'Apply for a position a server has open (`/apply new`), or see your applications and what happened to them (`/apply mine`).',
   invites: 'How many people someone has invited, the leaderboard, and your own invite link so the people you bring are counted for you. Staff can also see how someone joined and fix the numbers by hand.',
   serverhealth: 'A check-up: inactive members, unused roles, powerful roles, permission problems and staff activity.',
@@ -71,7 +73,7 @@ const COMMAND_GROUPS = {
   using: { title: 'Using the bot', intro: 'Anyone can use these, in any server the bot is in.', keys: ['help', 'demo', 'botinfo', 'changelog', 'serverinfo', 'privacy'] },
   community: { title: 'For members', intro: 'Anyone can use these. Some only have something to show once a server has set the feature up.', keys: ['suggest', 'birthday', 'leaderboard', 'stats', 'invites', 'ticket', 'apply', 'streamers', 'free-games', 'game-updates', 'reply'] },
   moderation: { title: 'Moderation', intro: 'Staff only. These only show up for people with the right permissions.', keys: ['ban', 'softban', 'kick', 'timeout', 'untimeout', 'warn', 'unban', 'case', 'history', 'members', 'purge', 'lock', 'unlock', 'slowmode'] },
-  tools: { title: 'Server tools', intro: 'Staff only. In your own server, Who can do what in the settings decides who gets which.', keys: ['setup', 'voice', 'event', 'giveaway', 'poll', 'suggestion', 'raidmode', 'lockdown', 'snapshot', 'serverhealth'] },
+  tools: { title: 'Server tools', intro: 'Staff only. In your own server, Who can do what in the settings decides who gets which.', keys: ['setup', 'voice', 'event', 'giveaway', 'poll', 'suggestion', 'application', 'panel', 'raidmode', 'lockdown', 'snapshot', 'serverhealth'] },
 };
 
 /** The text of one group of commands: the name, then what it does. */

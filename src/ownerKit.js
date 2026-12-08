@@ -152,7 +152,7 @@ function viewSetupConfirm() {
     '• welcome posts to 〉new-people',
     '• join-to-create using 〉Create Channel',
     '• suggestions in 〉suggestions',
-    '• the **Bot Perms** role as the bot managers role',
+    '• the **Bot Perms** role as a bot manager role (every feature allowed)',
     '• voice rank roles (5, 25 and 100 hours) as Newcomer, Regular and Veteran',
     '• role headings: members get the ────── lines for the roles they hold, and lose them again',
     '• the notification role picker in 〉roles',
@@ -174,7 +174,7 @@ async function setup(guild, by) {
   const sug = need('〉suggestions', textChannel(guild, kit.NAMES.suggestions));
   if (sug) { patch.suggestOn = true; patch.suggestChannelId = sug.id; }
   const perms = need('Bot Perms', roleOf(guild, 'Bot Perms'));
-  if (perms) patch.botControlRoleId = perms.id;
+  if (perms) require('./featureAccess').adoptManagerRole(guild.id, perms.id);
 
   const tiers = kit.VOICE_RANKS.map(r => ({ hours: r.hours, name: r.name, roleId: roleOf(guild, r.name)?.id || null }));
   if (tiers.every(t => t.roleId)) patch.leaderboard = { ...(cfg.leaderboard || {}), rewards: true, autoRoles: true, tiers };

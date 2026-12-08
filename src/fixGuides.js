@@ -60,11 +60,11 @@ const GUIDES = [
   {
     id: 'commands-hidden', title: 'A command is missing from the / menu', link: null,
     see: 'You or your moderators don\'t see a command like /ban or /giveaway when typing "/".',
-    why: 'Staff commands are hidden from people without the matching permission (for example /ban needs Ban Members). A role that only has a bot-manager setting in /setup still needs Discord to show the command.',
+    why: 'My staff commands show in the / menu for everyone, and I check who may run each one (the Discord permission, or a bot manager role in /setup, Who can do what). If one is still missing, the server has hidden it in Discord\'s own settings, or the commands need registering again.',
     steps: [
       'Open **Server Settings**, then **Integrations**, then **POW-Bot**.',
-      'Pick the command, press **Add roles or members** and choose the staff role. Do this for each command that role should see.',
-      'To let everyone use a command, add **@everyone**. Staff-only commands should stay limited to staff.',
+      'Pick the missing command and check it is not limited to certain roles or channels. Add **@everyone** if it should show for everyone.',
+      'Also check **Use Application Commands** is allowed for the person in that channel.',
       'If a command is missing for everyone, including you, the server may need the commands registered again: ask the bot owner (support).',
     ],
     note: 'Setting a command\'s visibility is Discord\'s job, so it is done in Discord\'s settings, not by me.',

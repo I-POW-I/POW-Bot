@@ -27,7 +27,7 @@ const connected = (guildId) => { const c = getVoiceConnection(guildId); return !
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const humans = (ch) => ch.members.filter(m => !m.user.bot).size;
 
-// Join, Move and Leave all follow the same rule now: Manage Server, or a role chosen in /setup > Bot managers (see src/access.js)
+// Join, Move and Leave all follow the same rule now: Manage Server, or a bot manager role that allows it in /setup > Who can do what (see src/featureAccess.js)
 const access = require('./featureAccess');
 const isAdmin = (member) => access.can(member, 'voice');
 const canControl = (guild, member) => access.can(member, 'voice', member.permissions, guild.id);

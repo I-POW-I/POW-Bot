@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('softban').setDescription('Ban and unban a member to delete their recent messages. They can rejoin.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('softban').setDescription('Ban and unban a member to delete their recent messages. They can rejoin.').setContexts(InteractionContextType.Guild)
     .addUserOption(o => o.setName('member').setDescription('Who to softban').setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('Why').setMaxLength(400)),
   async execute(interaction) {

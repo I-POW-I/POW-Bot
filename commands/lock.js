@@ -54,8 +54,7 @@ async function setLocked(interaction, lock) {
 const channelOption = (o) => o.setName('channel').setDescription('Which channel (default: this one)').addChannelTypes(...TEXT);
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('lock').setDescription('Stop members from sending messages in a channel.')
-    .setDefaultMemberPermissions(P.ManageChannels).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('lock').setDescription('Stop members from sending messages in a channel.').setContexts(InteractionContextType.Guild)
     .addChannelOption(channelOption).addStringOption(o => o.setName('reason').setDescription('Shown in the channel and the mod log').setMaxLength(300)),
   execute: (interaction) => setLocked(interaction, true),
   _setLocked: setLocked, _channelOption: channelOption,

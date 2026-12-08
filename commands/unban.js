@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('unban').setDescription('Unban someone and record it as a case.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.BanMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('unban').setDescription('Unban someone and record it as a case.').setContexts(InteractionContextType.Guild)
     .addStringOption(o => o.setName('user').setDescription('Start typing a name or paste a user ID').setRequired(true).setAutocomplete(true))
     .addStringOption(o => o.setName('reason').setDescription('Why').setMaxLength(400)),
 

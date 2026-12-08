@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('case').setDescription('Look up a moderation case, or change its reason.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('case').setDescription('Look up a moderation case, or change its reason.').setContexts(InteractionContextType.Guild)
     .addIntegerOption(o => o.setName('number').setDescription('The case number').setMinValue(1).setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('A new reason for this case (leave empty to just view it)').setMaxLength(400)),
 

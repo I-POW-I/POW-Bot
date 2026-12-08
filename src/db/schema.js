@@ -227,6 +227,11 @@ function migrations(dialect) {
         `CREATE TABLE IF NOT EXISTS invite_links (guild_id TEXT NOT NULL, code TEXT NOT NULL, user_id TEXT NOT NULL, created_at ${INT} NOT NULL, PRIMARY KEY (guild_id, code))`,
       ],
     },
+    {
+      // A ticket's priority and the staff notes kept on it
+      id: 16, name: 'ticket priority and notes', tolerate: true,
+      sql: ['ALTER TABLE tickets ADD COLUMN priority TEXT', 'ALTER TABLE tickets ADD COLUMN notes TEXT'],
+    },
   ];
 }
 

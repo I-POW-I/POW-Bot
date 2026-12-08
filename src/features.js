@@ -41,10 +41,10 @@ const LIST = [
   { key: 'events',          label: 'Events',                 desc: 'Server events, RSVP and reminders',                    commands: ['event'] },
   { key: 'tempVoice',       label: 'Join to create',         desc: 'Members get their own voice room',                     commands: [] },
   { key: 'polls',           label: 'Polls',                  desc: 'The poll command',                                     commands: ['poll'] },
-  { key: 'tickets',         label: 'Tickets',                desc: 'Ticket panels, private ticket channels, transcripts and ratings', commands: ['ticket'] },
+  { key: 'tickets',         label: 'Tickets',                desc: 'Ticket panels, private ticket channels, transcripts and ratings', commands: ['ticket', 'panel'] },
   { key: 'messageBuilder',  label: 'Message builder',        desc: 'Messages with buttons that staff design in /setup',              commands: [] },
   { key: 'invites',         label: 'Invite tracking',        desc: 'Who invited whom, invite counts, rewards and /invites',          commands: ['invites'] },
-  { key: 'applications',    label: 'Applications',           desc: 'Staff and role applications, review posts and decisions',        commands: ['apply'] },
+  { key: 'applications',    label: 'Applications',           desc: 'Staff and role applications, review posts and decisions',        commands: ['apply', 'application'] },
   { key: 'moderationTools', label: 'Moderation commands',    desc: 'Ban, kick, timeout, warn, purge, slowmode and the rest', commands: MOD },
 ];
 

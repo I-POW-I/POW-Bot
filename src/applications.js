@@ -28,7 +28,7 @@ const { stamp } = require('./timezone');
 const eph = [MessageFlags.Ephemeral];
 const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
 const COLOURS = { blue: 'Blue', grey: 'Grey', green: 'Green', red: 'Red' };
-const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_DM_QUESTIONS = 50;
+const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_DM_QUESTIONS = 50, MAX_BLOCKED = 200;
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -57,7 +57,7 @@ const PRESETS = {
 
 const DEFAULTS = {
   on: false, staffRoleIds: [], reviewChannelId: null, acceptedChannelId: null, deniedChannelId: null, logChannelId: null,
-  decided: 'edit', deleteAfterMin: 60, format: 'container', stats: true,
+  decided: 'move', deleteAfterMin: 60, format: 'container', stats: true, blocked: [],
   dm: { submitted: true, accepted: true, declined: true }, interview: { on: false, category: null },
   buttons: {}, events: {}, positions: [], panels: [],
 };
@@ -69,6 +69,7 @@ function settings(guildId) {
   out.positions = Array.isArray(a.positions) ? a.positions : [];
   out.panels = Array.isArray(a.panels) ? a.panels : [];
   out.buttons = a.buttons || {}; out.events = a.events || {};
+  out.blocked = Array.isArray(a.blocked) ? a.blocked.filter(b => b?.id).slice(0, MAX_BLOCKED) : [];
   if (!DECIDED[out.decided]) out.decided = 'edit';
   out.deleteAfterMin = Math.min(10080, Math.max(1, Number(out.deleteAfterMin) || 60));
   return out;
@@ -90,6 +91,15 @@ function makeButton(id, look) {
 }
 
 const isStaff = (member, st) => !!member && (member.permissions?.has(P.Administrator) || member.permissions?.has(P.ManageGuild) || st.staffRoleIds.some(id => member.roles?.cache?.has(id)));
+/** May this member do this to applications? A bot manager role can allow or block it; otherwise the staff roles and Manage Server decide. */
+function may(member, st, key) {
+  if (!member) return false;
+  if (member.guild?.ownerId === member.id || member.permissions?.has?.(P.Administrator)) return true;
+  const d = require('./featureAccess').decision(member.guild?.id, key, member.roles?.cache);
+  if (d === 'deny') return false;
+  if (d === 'allow') return true;
+  return isStaff(member, st);
+}
 const safeJson = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 const questionsOf = (pos) => (Array.isArray(pos.questions) ? pos.questions : []).filter(q => q?.q).slice(0, pos.mode === 'dm' ? MAX_DM_QUESTIONS : MAX_FORM_QUESTIONS);
 const partsOf = (pos) => { const qs = questionsOf(pos), out = []; for (let i = 0; i < qs.length; i += 5) out.push(qs.slice(i, i + 5)); return out; };
@@ -169,6 +179,7 @@ async function canApply(guild, member, st, pos) {
   if (pos.open === false) return { ok: false, text: `**${pos.label}** is not taking applications right now.` };
   const review = guild.channels.cache.get(st.reviewChannelId);
   if (!review?.isTextBased()) return { ok: false, text: 'Applications are not fully set up yet. Tell a server admin.' };
+  if (st.blocked.some(b => b.id === member.id)) return { ok: false, text: 'You can\'t apply in this server right now.' };
   if (pos.minDays && member.joinedTimestamp && Date.now() - member.joinedTimestamp < pos.minDays * 86_400_000) {
     const left = Math.ceil((pos.minDays * 86_400_000 - (Date.now() - member.joinedTimestamp)) / 86_400_000);
     return { ok: false, text: `You need to be in the server for ${pos.minDays} day${pos.minDays === 1 ? '' : 's'} first. Try again in ${left} day${left === 1 ? '' : 's'}.` };
@@ -186,11 +197,15 @@ async function canApply(guild, member, st, pos) {
 
 async function start(interaction, panelId, posId) {
   const st = settings(interaction.guild.id), pos = positionOf(st, posId);
-  if (!pos) return interaction.reply({ content: 'That position was removed. Ask a server admin to repost the panel.', flags: eph });
+  // a direct message position is answered with a deferral first: checking the person and sending the message can take longer than the three seconds Discord allows
+  const dm = pos?.mode === 'dm';
+  if (dm) await interaction.deferReply({ flags: eph });
+  const say = (content) => (dm ? interaction.editReply({ content }) : interaction.reply({ content, flags: eph }));
+  if (!pos) return say('That position was removed. Ask a server admin to repost the panel.');
   const can = await canApply(interaction.guild, interaction.member, st, pos);
-  if (!can.ok) return interaction.reply({ content: `⚠️ ${can.text}`, flags: eph });
-  if (!questionsOf(pos).length) return interaction.reply({ content: '⚠️ This position has no questions yet. Tell a server admin.', flags: eph });
-  if (pos.mode === 'dm') return startDm(interaction, st, pos);
+  if (!can.ok) return say(`⚠️ ${can.text}`);
+  if (!questionsOf(pos).length) return say('⚠️ This position has no questions yet. Tell a server admin.');
+  if (dm) return startDm(interaction, st, pos);
   sweepDrafts();
   drafts.set(draftKey(interaction, pos.id), { answers: [], started: Date.now(), panel: panelId, expires: Date.now() + DRAFT_TTL });
   return interaction.showModal(formModal(pos, 0));
@@ -233,8 +248,8 @@ async function startDm(interaction, st, pos) {
   const intro = new EmbedBuilder().setColor(0x5865F2).setTitle(`${pos.label} application`)
     .setDescription(clip(`You are applying in **${interaction.guild.name}**. I will ask ${n} question${n === 1 ? '' : 's'}, one at a time. Answer each one with a message. You have ${limit >= 60 ? `${limit / 60} hour${limit === 60 ? '' : 's'}` : `${limit} minutes`} to finish. Say **skip** for a question that is marked optional.`, 3000));
   const sent = await interaction.user.send({ embeds: [intro], components: [row(new ButtonBuilder().setCustomId(`ap:dmgo:${interaction.user.id}:${interaction.guild.id}:${pos.id}`).setLabel('Start').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`ap:dmno:${interaction.user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary))] }).catch(() => null);
-  if (!sent) return interaction.reply({ content: '⚠️ I could not send you a direct message. Turn on direct messages from this server (Server menu > Privacy settings), then try again.', flags: eph });
-  return interaction.reply({ content: 'Check your direct messages. I sent you the questions there.', flags: eph });
+  if (!sent) return interaction.editReply({ content: '⚠️ I could not send you a direct message. Turn on direct messages from this server (Server menu > Privacy settings), then try again.' });
+  return interaction.editReply({ content: 'Check your direct messages. I sent you the questions there.' });
 }
 
 async function dmGo(interaction, userId, guildId, posId) {
@@ -324,10 +339,14 @@ async function doSubmit(guild, member, pos, answers, started, mode, { skipDm = f
   return { ok: true, app, withdraw: skipDm ? withdraw : null };
 }
 
-/** Answers shortened to fit the post, longest cut first. */
-function answersText(answers, budget = 2600) {
-  const per = Math.max(120, Math.floor(budget / Math.max(1, answers.length)) - 60);
-  return answers.map(a => `**${clip(a.q, 200)}**\n${a.a ? clip(a.a, per) : '*skipped*'}`).join('\n\n');
+/** Each answer in a block of its own, so the post is easy to read. A long form shares its answers between a few blocks so the post still fits in one message. */
+function answerBlocks(answers, budget = 2800) {
+  if (!answers.length) return [{ type: 'section', name: 'Answers', value: '*none*' }];
+  const per = Math.max(100, Math.floor(budget / answers.length) - 40), value = (a) => (a.a ? clip(a.a, per) : '*skipped*');
+  if (answers.length <= 12) return answers.map(a => ({ type: 'section', name: clip(a.q, 200), value: value(a) }));
+  const size = Math.ceil(answers.length / 12), out = [];
+  for (let i = 0; i < answers.length; i += size) out.push({ type: 'entries', items: answers.slice(i, i + size).map(a => ({ name: clip(a.q, 200), value: value(a) })) });
+  return out;
 }
 
 function reviewBar(st, app) {
@@ -359,7 +378,7 @@ async function reviewMessage(guild, st, app, pos, member) {
       `Application ${app.id}`,
     ].filter(Boolean).join(' · '));
   }
-  const blocks = [{ type: 'text', value: lines.join('\n') }, { type: 'section', name: 'Answers', value: answersText(answers) || '*none*' }];
+  const blocks = [{ type: 'text', value: lines.join('\n') }, ...answerBlocks(answers)];
   if (decided) {
     const word = { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn' }[app.status] || app.status;
     blocks.push({ type: 'text', value: `**${word}** ${app.status === 'withdrawn' ? 'by the applicant' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**Reason:** ${clip(app.reason, 600)}` : ''}` });
@@ -369,11 +388,11 @@ async function reviewMessage(guild, st, app, pos, member) {
 }
 
 const appOf = (id) => database.selectOne('SELECT * FROM applications WHERE id = ?', [Number(id)]);
-async function loadFor(interaction, id) {
+async function loadFor(interaction, id, key = 'apps.review') {
   const app = await appOf(id);
   if (!app || app.guild_id !== interaction.guild.id) { await interaction.reply({ content: 'That application no longer exists.', flags: eph }); return null; }
   const st = settings(interaction.guild.id);
-  if (!isStaff(interaction.member, st)) { await interaction.reply({ content: 'Only the application staff can do that.', flags: eph }); return null; }
+  if (!may(interaction.member, st, key)) { await interaction.reply({ content: 'Only the application staff can do that.', flags: eph }); return null; }
   return { app, st, pos: positionOf(st, app.position) || { id: app.position, label: app.position } };
 }
 
@@ -450,7 +469,7 @@ async function withdraw(interaction, id) {
 }
 
 async function history(interaction, id) {
-  const g = await loadFor(interaction, id); if (!g) return true;
+  const g = await loadFor(interaction, id, 'apps.history'); if (!g) return true;
   const rows = await database.selectAll('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT 15', [interaction.guild.id, g.app.user_id]);
   const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Applications · History' }).setTitle('Earlier applications')
     .setDescription(rows.map(r => `**${r.id}** · ${positionOf(g.st, r.position)?.label || r.position} · ${r.status} · ${stamp(interaction.guild.id, r.submitted_at).split(',')[0]}${r.reason ? `\n> ${clip(r.reason, 120)}` : ''}`).join('\n') || 'None.');
@@ -489,6 +508,88 @@ async function interview(interaction, id) {
   if (!r.ok) return interaction.editReply({ content: `⚠️ ${r.text}` });
   await logEvent(guild, st, 'interview', { text: `${interaction.member} opened an interview with <@${member.id}> for application ${app.id}: ${r.channel}.`, colour: 0x5865F2 });
   return interaction.editReply({ content: `Interview opened: ${r.channel}` });
+}
+
+// ---------- staff commands (/application) ----------
+const when = (guildId, ts) => stamp(guildId, ts).split(',')[0];
+const posName = (st, id) => positionOf(st, id)?.label || id;
+const jump = (a) => (a.review_channel_id && a.review_message_id ? `https://discord.com/channels/${a.guild_id}/${a.review_channel_id}/${a.review_message_id}` : null);
+const embedOf = (title, description, colour = 0x5865F2) => new EmbedBuilder().setColor(colour).setAuthor({ name: 'Applications' }).setTitle(title).setDescription(clip(description, 4000));
+
+async function pendingList(guild, position = null) {
+  const st = settings(guild.id);
+  const rows = await database.selectAll(`SELECT * FROM applications WHERE guild_id = ? AND status = 'pending'${position ? ' AND position = ?' : ''} ORDER BY id ASC LIMIT 25`, position ? [guild.id, position] : [guild.id]);
+  const total = Number((await database.selectOne(`SELECT COUNT(*) AS n FROM applications WHERE guild_id = ? AND status = 'pending'${position ? ' AND position = ?' : ''}`, position ? [guild.id, position] : [guild.id]))?.n || 0);
+  const lines = rows.map(a => `**${a.id}** · <@${a.user_id}> · ${posName(st, a.position)} · <t:${Math.floor(a.submitted_at / 1000)}:R>${jump(a) ? ` · [post](${jump(a)})` : ''}`);
+  const e = embedOf(position ? `Waiting: ${posName(st, position)}` : 'Waiting for a decision', lines.length ? lines.join('\n') : 'Nothing is waiting.');
+  if (total > rows.length) e.setFooter({ text: `Showing the oldest ${rows.length} of ${total}` });
+  return { embeds: [e], flags: eph, allowedMentions: { parse: [] } };
+}
+
+/** One application with its buttons, only for the person who asked. */
+async function reviewOne(interaction, id) {
+  const app = await appOf(id);
+  if (!app || app.guild_id !== interaction.guild.id) return interaction.reply({ content: `There is no application ${id} in this server.`, flags: eph });
+  const st = settings(interaction.guild.id), pos = positionOf(st, app.position) || { id: app.position, label: app.position };
+  const member = await interaction.guild.members.fetch(app.user_id).catch(() => null);
+  const out = await reviewMessage(interaction.guild, st, app, pos, member);
+  const link = jump(app);
+  const payload = out.container ? { ...out.send } : { ...out.send, content: link ? `[Go to the post](${link})` : undefined };
+  return interaction.reply({ ...payload, flags: (payload.flags || 0) | MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+}
+
+async function historyOf(guild, user) {
+  const st = settings(guild.id);
+  const rows = await database.selectAll('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? ORDER BY id DESC LIMIT 20', [guild.id, user.id]);
+  const lines = rows.map(r => `**${r.id}** · ${posName(st, r.position)} · ${r.status} · ${when(guild.id, r.submitted_at)}${r.reason ? `\n> ${clip(r.reason, 140)}` : ''}`);
+  const blocked = st.blocked.find(b => b.id === user.id);
+  return { embeds: [embedOf(`Applications from ${user.tag || user.username}`, `${blocked ? `**Blocked from applying**${blocked.reason ? `: ${clip(blocked.reason, 200)}` : ''}\n\n` : ''}${lines.join('\n') || 'They have not applied here.'}`)], flags: eph, allowedMentions: { parse: [] } };
+}
+
+const span = (ms) => { if (!ms || ms < 0) return 'n/a'; const m = ms / 60_000; return m < 90 ? `${Math.max(1, Math.round(m))} minutes` : m < 2880 ? `${Math.round(m / 6) / 10} hours` : `${Math.round(m / 144) / 10} days`; };
+async function statsOf(guild, position = null) {
+  const st = settings(guild.id), arg = position ? [guild.id, position] : [guild.id], where = `guild_id = ?${position ? ' AND position = ?' : ''}`;
+  const by = await database.selectAll(`SELECT position, status, COUNT(*) AS n FROM applications WHERE ${where} GROUP BY position, status`, arg);
+  if (!by.length) return { embeds: [embedOf('Application numbers', 'No applications yet.')], flags: eph };
+  const per = new Map();
+  for (const r of by) { const cur = per.get(r.position) || { pending: 0, accepted: 0, denied: 0, withdrawn: 0 }; cur[r.status] = Number(r.n); per.set(r.position, cur); }
+  const decided = await database.selectOne(`SELECT AVG(decided_at - submitted_at) AS t FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL`, arg);
+  const took = await database.selectOne(`SELECT AVG(took) AS t FROM applications WHERE ${where} AND took IS NOT NULL`, arg);
+  const all = { pending: 0, accepted: 0, denied: 0, withdrawn: 0 };
+  const lines = [...per.entries()].map(([id, c]) => { for (const k of Object.keys(all)) all[k] += c[k]; const done = c.accepted + c.denied; return `**${posName(st, id)}** · ${c.pending} waiting · ${c.accepted} accepted · ${c.denied} denied · ${c.withdrawn} withdrawn${done ? ` · ${Math.round(c.accepted / done * 100)}% accepted` : ''}`; });
+  const done = all.accepted + all.denied;
+  const head = `**${all.pending + done + all.withdrawn}** in total · **${all.pending}** waiting · ${done ? `**${Math.round(all.accepted / done * 100)}%** of decided ones accepted` : 'none decided yet'}\nAverage time to a decision: **${span(Number(decided?.t))}** · Average time to fill in: **${span(Number(took?.t))}**`;
+  return { embeds: [embedOf(position ? `Numbers: ${posName(st, position)}` : 'Application numbers', `${head}\n\n${lines.join('\n')}`)], flags: eph };
+}
+
+function block(guild, user, reason, by) {
+  const st = settings(guild.id);
+  if (st.blocked.some(b => b.id === user.id)) return { ok: false, text: `${user} is already blocked.` };
+  if (st.blocked.length >= MAX_BLOCKED) return { ok: false, text: `The block list is full (${MAX_BLOCKED}).` };
+  save(guild.id, { blocked: [...st.blocked, { id: user.id, reason: clip(reason || '', 200) || null, by: by.id, at: Date.now() }] });
+  return { ok: true, text: `${user} can no longer apply.` };
+}
+function unblock(guild, user) {
+  const st = settings(guild.id);
+  if (!st.blocked.some(b => b.id === user.id)) return { ok: false, text: `${user} is not blocked.` };
+  save(guild.id, { blocked: st.blocked.filter(b => b.id !== user.id) });
+  return { ok: true, text: `${user} can apply again.` };
+}
+function blockedList(guild) {
+  const st = settings(guild.id);
+  return { embeds: [embedOf('Blocked from applying', st.blocked.length ? st.blocked.map(b => `<@${b.id}> · ${when(guild.id, b.at)}${b.reason ? ` · ${clip(b.reason, 100)}` : ''}`).join('\n') : 'Nobody is blocked.')], flags: eph, allowedMentions: { parse: [] } };
+}
+
+const csv = (v) => { const t = String(v ?? '').replace(/\r?\n/g, ' '); return /[",]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+async function exportOf(guild, { position = null, status = null } = {}) {
+  const st = settings(guild.id), arg = [guild.id], where = ['guild_id = ?'];
+  if (position) { where.push('position = ?'); arg.push(position); }
+  if (status) { where.push('status = ?'); arg.push(status); }
+  const rows = await database.selectAll(`SELECT * FROM applications WHERE ${where.join(' AND ')} ORDER BY id ASC LIMIT 5000`, arg);
+  if (!rows.length) return { content: 'There is nothing to export for that.', flags: eph };
+  const head = ['id', 'position', 'user id', 'status', 'applied', 'decided by', 'decided', 'reason', 'answers'];
+  const lines = rows.map(a => [a.id, posName(st, a.position), a.user_id, a.status, stamp(guild.id, a.submitted_at), a.decided_by || '', a.decided_at ? stamp(guild.id, a.decided_at) : '', a.reason || '', safeJson(a.answers).map(x => `${x.q}: ${x.a || '(skipped)'}`).join(' | ')].map(csv).join(','));
+  return { content: `${rows.length} application${rows.length === 1 ? '' : 's'}.`, files: [new AttachmentBuilder(Buffer.from(`\uFEFF${[head.join(','), ...lines].join('\n')}`, 'utf8'), { name: 'applications.csv' })], flags: eph };
 }
 
 async function logEvent(guild, st, event, { text, colour = 0x5865F2 }) {
@@ -567,6 +668,7 @@ function startTicker(client) {
 
 module.exports = {
   REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_DM_QUESTIONS,
-  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, isStaff,
+  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, isStaff, may, answerBlocks, MAX_BLOCKED,
+  pendingList, reviewOne, historyOf, statsOf, block, unblock, blockedList, exportOf,
   panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, mine, chooser, start, sessions, drafts, canApply,
 };

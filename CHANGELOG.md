@@ -1,5 +1,41 @@
 # Changelog
 
+## 5.21.0
+
+Bot manager roles, a bigger Tickets page and a better Applications flow. Nothing here needs a change in the Developer Portal.
+
+**Who can do what**
+
+- **Many bot manager roles.** Make as many setups as you like, each with its own name and roles. For every option you choose Allowed, Not allowed or Default. Default means Discord's own permission decides.
+- **Allowed works without the Discord permission.** A role can be allowed to use any command, any ticket tool, reviewing applications or any `/setup` page, even without Manage Server. That includes the whole bot if you want it to.
+- **Not allowed beats the Discord permission.** Someone with Manage Server can be blocked from a single option. The server owner and anyone with Administrator are never blocked.
+- **When two roles disagree.** Not allowed wins by default, and there is a switch to let Allowed win instead. The page warns you when setups disagree.
+- **Only the owner and Administrators edit setups.** They can also allow the four risky setup pages (Who can do what, Anti-nuke, Templates and Protection) as single options.
+- **Staff commands are visible to everyone** in the command menu. The bot checks who may use them when they run, so a role you allow can use them without the Discord permission.
+
+**Tickets**
+
+- **A fuller ticket message.** Opened by, category, who is handling it, priority and staff are listed in the ticket, and each answer sits in its own block.
+- **Staff commands.** `/ticket` now has claim, unclaim, assign, open, delete, rename, move, priority, note, notes, transcript, closerequest, info and reply. `/panel` posts or refreshes a panel.
+- **Priority and private notes** for each ticket.
+- **Saved replies.** Write a reply once, send it into any ticket with `/ticket reply`.
+- **Automatic replies inside tickets.** Per category, pick the words or phrases that trigger a reply. A reply can be sent once or again after a set time, and with or without the ticket buttons. Replies stop when staff answer, unless you turn that off. Try a message shows what would trigger. Copy replies from another category.
+- **Channels page.** Pick the open and closed categories, the log channel and the transcript channel, or let the bot make what is missing. Log and transcript channels are only visible to staff.
+- **Guided setup.** A six step walk through staff, channels, categories, the panel, closing and transcripts, and going live.
+
+**Applications**
+
+- **Waiting, Accepted, Denied.** New applications wait in one channel and the post moves to the Accepted or Denied channel when the team decides. Editing the post, deleting it later or keeping one channel are still choices.
+- **Easier to read.** Each answer is in its own block with space between them. Long forms share blocks so the post always fits.
+- **`/application` for reviewers.** `pending`, `review`, `history`, `stats`, `blacklist` and `export` (a CSV file).
+- **Block list.** Stop a person from applying.
+- **Guided setup** and a button that makes the three channels for you.
+
+**Fixes**
+
+- Starting an application by direct message no longer shows "Unknown interaction" when the check takes a moment.
+- Long posts in the container layout can no longer go over Discord's limits.
+
 ## 5.20.1
 
 A tidy-up of 5.20.0. Every page in `/setup` and `/owner` now looks and works the same way, and two small bugs are fixed. Nothing here needs a change in the Developer Portal.

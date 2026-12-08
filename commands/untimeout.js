@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('untimeout').setDescription('Remove a timeout from a member.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('untimeout').setDescription('Remove a timeout from a member.').setContexts(InteractionContextType.Guild)
     .addUserOption(o => o.setName('member').setDescription('Whose timeout to remove').setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('Why').setMaxLength(400)),
   async execute(interaction) {

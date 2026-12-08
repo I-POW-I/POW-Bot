@@ -1,11 +1,10 @@
-const { SlashCommandBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, EmbedBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 const SHOWN = 10;
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('history').setDescription('Everything moderation has done to a member in this server.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ModerateMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('history').setDescription('Everything moderation has done to a member in this server.').setContexts(InteractionContextType.Guild)
     .addUserOption(o => o.setName('user').setDescription('A member, or anyone by their user ID').setRequired(true)),
 
   async execute(interaction) {

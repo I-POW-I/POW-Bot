@@ -10,7 +10,7 @@
 
 const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle, PermissionFlagsBits,
+  ModalBuilder, TextInputBuilder, TextInputStyle,
 } = require('discord.js');
 
 const kit = require('./setupKit');
@@ -265,7 +265,7 @@ async function addTemplate(interaction, { guild, by, ref }) {
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) return respond(interaction, notAdmin());
+  if (!require('./featureAccess').canInteraction(interaction, 'setup:templates')) return respond(interaction, notAdmin());
   const d = draftOf(guild.id, by.id);
   const home = async (note) => respond(interaction, await viewHome(guild, by, note));
   const one = async (ref, note) => respond(interaction, await viewOne(guild, by, ref, note));

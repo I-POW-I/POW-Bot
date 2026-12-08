@@ -4,8 +4,7 @@ const { duration } = require('../src/duration');
 const messages = require('../src/messages');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('slowmode').setDescription('Limit how often each member can send a message in a channel.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageChannels).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('slowmode').setDescription('Limit how often each member can send a message in a channel.').setContexts(InteractionContextType.Guild)
     .addStringOption(o => o.setName('length').setDescription('Time between messages, like 10s, 5m or 1h. Use off to turn it off.').setRequired(true))
     .addChannelOption(o => o.setName('channel').setDescription('Which channel (default: this one)').addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)),
 

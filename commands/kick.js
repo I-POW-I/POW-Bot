@@ -1,9 +1,8 @@
-const { SlashCommandBuilder, MessageFlags, PermissionFlagsBits, InteractionContextType } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, InteractionContextType } = require('discord.js');
 const mod = require('../src/moderation');
 
 module.exports = {
-  data: new SlashCommandBuilder().setName('kick').setDescription('Remove a member from the server. They can rejoin.')
-    .setDefaultMemberPermissions(PermissionFlagsBits.KickMembers).setContexts(InteractionContextType.Guild)
+  data: new SlashCommandBuilder().setName('kick').setDescription('Remove a member from the server. They can rejoin.').setContexts(InteractionContextType.Guild)
     .addUserOption(o => o.setName('member').setDescription('Who to kick').setRequired(true))
     .addStringOption(o => o.setName('reason').setDescription('Why').setMaxLength(400)),
   async execute(interaction) {
