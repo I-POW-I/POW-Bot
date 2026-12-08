@@ -107,6 +107,8 @@ What is stored and for how long:
 - Long game patch notes (the public text, for the "Read the rest" button): 30 days
 - Feeds and saved templates: until the server removes them, or the bot leaves the server. A template holds role and channel names and permissions, never members or messages
 - Birthdays, giveaway entries and suggestions: until the member removes them with `/privacy`, or the bot leaves the server
+- Tickets and applications: the record stays until the member removes it with `/privacy`, or the bot leaves the server. Ticket transcripts are kept for the number of days the server chose (90 by default). A server can also have closed ticket channels deleted after 1 to 90 days
+- Invite records (only where invite tracking is on): a member who left is deleted after a year
 - Voice and live stats: kept until the bot leaves the server, unless the server turns on the yearly reset (1 January)
 - Everything for a server is deleted when the bot is removed from it
 - Members can delete their own data with `/privacy`

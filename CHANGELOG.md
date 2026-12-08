@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.22.1
+
+Wording only. Nothing here needs a change in the Developer Portal.
+
+- **Privacy policy and README.** They now say how long ticket and application records are kept, that a server can have closed ticket channels deleted after a set time, that an application nobody decides can expire, and that the applicant is told the result by direct message. The README's Data list now covers tickets, applications and invite records.
+
 ## 5.22.0
 
 A fuller setup for tickets and applications: the bot can make the channels for every kind of log and for each category or position, closed tickets can clean up after themselves, and decisions on applications give you more control. Nothing here needs a change in the Developer Portal.

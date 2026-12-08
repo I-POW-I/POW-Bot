@@ -1,7 +1,7 @@
 
 # POW-Bot privacy policy
 
-Last updated: 7 December 2026
+Last updated: 8 December 2026
 
 This explains what POW-Bot stores, why, for how long, and how to have it removed. It is written to be read, so it is short.
 
@@ -23,8 +23,8 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Birthdays**: your user ID, the day and month, the year only if you gave it, and a time zone if you set one | Posting on your birthday and giving the birthday role, in servers that switched Birthdays on | Until you remove it, you use `/privacy`, or the bot is removed from the server |
 | **Giveaway entries**: your user ID and the giveaway you entered | Picking winners | Until you use `/privacy`, or the bot is removed from the server |
 | **Giveaway winners**: your user ID with the giveaway you won, and whether you pressed Claim | Showing winners, claiming prizes and picking a new winner if a prize is not claimed | Until the giveaway is deleted, or the bot is removed from the server |
-| **Tickets**: who opened it, the category, the answers to the form, who claimed and closed it, the reason, an optional rating, and (if the server keeps them) a transcript of the messages in the ticket | A private channel or thread in the server, and a log channel the server chose | Transcripts for the number of days the server chose (90 by default), then deleted. The ticket record until you use `/privacy` or the bot is removed from the server |
-| **Applications**: who applied, for which role, the answers, and the staff decision with its reason | A review channel the server chose | Until you use `/privacy`, or the bot is removed from the server |
+| **Tickets**: who opened it, the category, the answers to the form, who claimed and closed it, the reason, an optional rating, and (if the server keeps them) a transcript of the messages in the ticket | A private channel or thread in the server, and log and transcript channels the server chose | Transcripts for the number of days the server chose (90 by default), then deleted. A server can also choose to have the bot delete a ticket's channel a number of days after it closes. The ticket record stays until you use `/privacy` or the bot is removed from the server |
+| **Applications**: who applied, for which role, the answers, and the staff decision with its reason (an application nobody decides can be closed as expired if the server chose that) | The review channels the server chose, and telling you the result by direct message | Until you use `/privacy`, or the bot is removed from the server |
 | **Invite records** (only in servers that switched on invite tracking): your user ID, which invite link you joined with and who made it, when you joined, and when you left. Bonus numbers staff added to an inviter. Personal links the bot made for a member | Counting who invited whom, invite leaderboards and invite reward roles | The record of a person who left is deleted a year after they left. Everything is removed when you use `/privacy` (people you invited stay counted, without your name) or the bot is removed from the server |
 | **Suggestions and votes**: the suggestion text, who wrote it, its status and reason, and who voted | The server's suggestion channel | Until you use `/privacy`, or the bot is removed from the server |
 | **Event replies**: whether you pressed Going, Maybe or Can't go on an event post, or are on its waiting list | The server's event post | Until the event ends or is cancelled, or until you use `/privacy` |
