@@ -9,6 +9,8 @@ const { types } = require('./dialect');
 const TABLES = [
   { name: 'vc_sessions',            key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'channel_id', 'channel_name', 'joined_at', 'left_at', 'duration_ms', 'summary'], sum: 'joined_at' },
   { name: 'stream_sessions',        key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'joined_at', 'left_at', 'duration_ms'], sum: 'joined_at' },
+  { name: 'voice_states',          key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'kind', 'started_at', 'ended_at', 'duration_ms'], sum: 'started_at' },
+  { name: 'stats_hidden',          key: ['user_id'], cols: ['user_id', 'at'], sum: 'at' },
   { name: 'announcements',          key: ['id'],   cols: ['id', 'style', 'title', 'payload', 'sent_at', 'sent_by', 'servers'], sum: 'sent_at' },
   { name: 'mod_cases',              key: ['id'],   cols: ['id', 'guild_id', 'number', 'user_id', 'user_tag', 'mod_id', 'mod_tag', 'action', 'reason', 'duration_ms', 'created_at'], sum: 'created_at' },
   { name: 'member_events',          key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'event', 'at', 'data'], sum: 'at' },
@@ -236,6 +238,15 @@ function migrations(dialect) {
       // When a closed ticket's channel was cleaned up, and when the team was last reminded about an application nobody has decided
       id: 17, name: 'ticket cleanup and application reminders', tolerate: true,
       sql: [`ALTER TABLE tickets ADD COLUMN deleted_at ${INT}`, `ALTER TABLE applications ADD COLUMN reminded_at ${INT}`],
+    },
+    {
+      // Time spent muted or deafened in voice (one row per stretch, only in servers that switched it on), and members who hide their activity from lookups
+      id: 18, name: 'voice states',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS voice_states (id ${ID}, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, started_at ${INT} NOT NULL, ended_at ${INT}, duration_ms ${INT})`,
+        'CREATE INDEX IF NOT EXISTS idx_voice_states_user ON voice_states (guild_id, user_id)',
+        `CREATE TABLE IF NOT EXISTS stats_hidden (user_id TEXT PRIMARY KEY, at ${INT} NOT NULL)`,
+      ],
     },
   ];
 }

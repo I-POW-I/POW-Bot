@@ -38,10 +38,10 @@ async function viewFor(i, what, how = 'me', targetId = null) {
   const statusUpdater = require('./statusUpdater'), wrapped = require('./wrapped');
   const { guild, member } = i;
   switch (what) {
-    case 'card': return { embeds: [await statusUpdater.buildMemberEmbed(member, guild, 'My card')], showpiece: true };
+    case 'card': return statusUpdater.buildMemberView(member, guild, 'My card', i.user.id);
     case 'lookup': {
       const target = await guild.members.fetch(targetId).catch(() => null);
-      return target ? { embeds: [await statusUpdater.buildMemberEmbed(target, guild, 'Member')], showpiece: true } : null;
+      return target ? statusUpdater.buildMemberView(target, guild, 'Member', i.user.id) : null;
     }
     case 'busy': return wrapped.busyTimes(guild);
     case 'recap': return wrapped.weeklyRecap(guild, how === 'me' ? i.user.id : null);

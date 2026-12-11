@@ -89,6 +89,7 @@ module.exports = {
 
   async execute(oldState, newState) {
     require('../src/tempVoice').onVoice(oldState, newState).catch(() => {});   // join-to-create rooms: runs on its own and never delays the logs
+    require('../src/voiceStates').onVoice(oldState, newState).catch(() => {});   // muted and deafened time (only where a server switched it on)
     if (newState.id === newState.client.user.id) {
       const oldChannel = oldState.channel;
       const newChannel = newState.channel;

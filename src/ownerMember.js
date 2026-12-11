@@ -29,7 +29,7 @@ const modal = () => new ModalBuilder().setCustomId('owner:mb_look').setTitle('Er
   row(new TextInputBuilder().setCustomId('user').setLabel('Member ID').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(25).setPlaceholder('123456789012345678')),
   row(new TextInputBuilder().setCustomId('guild').setLabel('Server ID (leave empty for every server)').setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(25)));
 
-const LABELS = [['voice', 'voice sessions'], ['streams', 'live stream sessions'], ['events', 'join and leave records'], ['messages', 'stored message logs'], ['counts', 'message and reaction count rows'],
+const LABELS = [['voice', 'voice sessions'], ['streams', 'live stream sessions'], ['states', 'muted and deafened stretches'], ['events', 'join and leave records'], ['messages', 'stored message logs'], ['counts', 'message and reaction count rows'],
   ['birthdays', 'birthdays'], ['entries', 'giveaway entries'], ['suggestions', 'suggestions'], ['votes', 'suggestion votes']];
 
 const back = () => btn('owner:x_tools', 'Back');

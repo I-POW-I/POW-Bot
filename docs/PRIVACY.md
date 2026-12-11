@@ -1,7 +1,7 @@
 
 # POW-Bot privacy policy
 
-Last updated: 8 December 2026
+Last updated: 11 December 2026
 
 This explains what POW-Bot stores, why, for how long, and how to have it removed. It is written to be read, so it is short.
 
@@ -12,6 +12,8 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Server settings**: channel IDs, role IDs, and the options chosen in `/setup` | So the features work | Until the bot is removed from the server |
 | **Voice sessions**: your Discord user ID, the server, the voice channel and when you joined and left | Voice stats, streaks, the leaderboard and role rewards | Kept until the bot is removed from the server. A server can choose a yearly reset, which deletes everything from before 1 January |
 | **Live sessions**: when you went live in a voice channel | Voice stats | Same as voice sessions |
+| **Muted and deafened time**: your user ID, the server, and the start and end of each stretch you were muted or deafened in a voice channel (not the AFK channel) | Shown on your member card and in User lookup. Recorded in every server, from the first time the bot saw that server with this version, so there is no history before it | Same as voice sessions |
+| **Your choice to hide your hours and muted time**: your user ID and when you chose it | Member cards and User lookup show the hours you are usually in voice (worked out from your voice sessions) and your muted and deafened time. If you hide them, other people do not see them. You always see your own | Until you show them again. Deleting your data does not remove this choice, so it never makes them visible again by accident |
 | **Join and leave history**: user ID, server and time | Member overview and verification risk checks | 90 days |
 | **Recent messages**: text, attachment names, author ID and tag | Only in servers that switched on the deleted and edited message logs. Lets the log show what was removed | 7 days |
 | **Message and reaction counts**: your user ID, the server, the channel, the day and hour, and how many messages and reactions you sent. Never the text, the content or what you reacted to. Bots are not counted | Only in servers whose staff switched on counting in `/setup` > Wrapped. Used for My Server Time Wrapped and Server Wrapped | Until the bot is removed from the server, or staff erase them. A server's yearly reset removes the previous year |
@@ -58,7 +60,7 @@ Data is not sold, shared for advertising, or used to train models.
 
 ## Your choices
 
-- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, join and leave history, stored messages, message and reaction counts, birthday, giveaway entries, the suggestions and votes you made, your event replies, your tickets and their transcripts, your applications, any roles waiting to be given or taken, and your user ID from any feed you added, in every server. Your voice time on leaderboards starts again from zero. If you cannot use `/privacy`, the bot's operator can do the same erase for you on request, in every server or in one. Moderation cases are not removed by either, because they belong to each server.
+- **See or delete your data**: use `/privacy` in any server with the bot, or in a direct message with it. Deleting removes your voice and live sessions, muted and deafened time, join and leave history, stored messages, message and reaction counts, birthday, giveaway entries, the suggestions and votes you made, your event replies, your tickets and their transcripts, your applications, any roles waiting to be given or taken, and your user ID from any feed you added, in every server. Your voice time on leaderboards starts again from zero. If you cannot use `/privacy`, the bot's operator can do the same erase for you on request, in every server or in one. Moderation cases are not removed by either, because they belong to each server.
 - **Server removal**: when the bot is removed from a server, everything stored for that server is deleted straight away.
 - **Anything else**: ask in the support server or contact [CONTACT: your email or support server link].
 

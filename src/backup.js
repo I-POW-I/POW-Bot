@@ -27,7 +27,7 @@ const skipFile = (name) => name === '.env' || name.startsWith('.env.') || name.e
 
 /** What is left out at each step after the data on its own. */
 const MESSAGE_TEXT = ['message_store'];
-const STATISTICS = ['vc_sessions', 'stream_sessions', 'activity', 'member_events'];
+const STATISTICS = ['vc_sessions', 'stream_sessions', 'voice_states', 'activity', 'member_events'];
 
 /** Every file under `dir` as { rel, full }. */
 async function walk(dir, out = []) {

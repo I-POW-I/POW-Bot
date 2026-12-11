@@ -1,5 +1,5 @@
 const {
-  EmbedBuilder,
+  EmbedBuilder, AttachmentBuilder,
   ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
   ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, SeparatorSpacingSize, MessageFlags,
 } = require('discord.js');
@@ -162,6 +162,41 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
   return embed.addFields(fields);
 }
 
+/**
+ * A member's card with what the voice history says about their habits: the hours they are usually in voice, a chart of them, when they
+ * chat most (only in servers that count messages) and time spent muted or deafened (recorded for everyone, from the first time the bot saw the server). `viewerId` is who is looking: members always see their own, and a member who hid their activity shows nothing to anyone else.
+ * The result is the card and, when there is any voice time, a second card holding the chart.
+ */
+async function buildMemberView(member, guild, kicker = 'Member', viewerId = null) {
+  const embed = await buildMemberEmbed(member, guild, kicker), view = { embeds: [embed], files: [] };
+  try {
+    const vs = require('./voiceStates'), tz = require('./timezone');
+    const put = (fields) => { const at = embed.data.fields?.findIndex(f => f.name === 'Joined server') ?? -1; embed.spliceFields(at < 0 ? (embed.data.fields?.length || 0) : at, 0, ...fields); };
+    if (viewerId !== member.id && await vs.isHidden(member.id)) { put([{ name: 'Activity', value: 'Hidden by this member', inline: true }]); return view; }
+
+    const zone = tz.zoneOf(guild.id), clock = tz.clockOf(guild.id), fields = [];
+    const span = (start, len) => `${tz.hourLabel(start, clock)} to ${tz.hourLabel((start + len) % 24, clock)}`;
+    const profile = await vs.hourlyProfile(guild, member.id, Date.now(), zone);
+    if (vs.enough(profile)) {
+      fields.push({ name: 'Usually in voice', value: `${span(vs.window(profile.hours, 3), 3)}\n*${tz.labelOf(zone)}*`, inline: true },
+        { name: 'Quietest hours', value: `${span(vs.window(profile.hours, 6, false), 6)}\n*${tz.labelOf(zone)}*`, inline: true });
+      const chart = await require('./ui/charts').hoursChart(profile.hours, tz.labelOf(zone));
+      view.embeds.push(new EmbedBuilder().setColor(embed.data.color || 0x5865F2).setImage('attachment://active-hours.png'));
+      view.files.push(new AttachmentBuilder(chart, { name: 'active-hours.png' }));
+    }
+    const chat = await vs.chatHours(guild, member.id, Date.now(), zone);
+    if (chat) fields.push({ name: 'Most active chatting', value: `${span(vs.window(chat.hours, 3), 3)}\n*${tz.labelOf(zone)}*`, inline: true });
+    const t = await vs.totals(guild.id, member.id), show = (ms) => (ms > 0 ? `${formatMs(ms)}${t.voiceMs > 0 ? ` · ${Math.min(100, Math.round(ms / t.voiceMs * 100))}%` : ''}` : 'None');
+    if (profile.total > 0 || t.stretches > 0) {
+      fields.push({ name: 'Time muted', value: show(t.muted), inline: true }, { name: 'Time deafened', value: show(t.deafened), inline: true });
+      const from = vs.since(guild.id);
+      embed.setFooter({ text: `Muted and deafened time counted since ${new Date(from).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}` });
+    }
+    if (fields.length) put(fields);
+  } catch (err) { log('WARN', 'Could not add voice habits to a member card', { err }); }
+  return view;
+}
+
 /** The buttons a server can add to the panel. Join, Move and Leave are always there. */
 const OPTIONAL_BUTTONS = [
   { key: 'leaderboard', label: 'Leaderboard',        id: 'bot_leaderboard' },
@@ -283,4 +318,5 @@ module.exports = {
   buildPanelMessage,
   OPTIONAL_BUTTONS,
   buildMemberEmbed,
+  buildMemberView,
 };

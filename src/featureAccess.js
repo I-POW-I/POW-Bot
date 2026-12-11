@@ -9,7 +9,10 @@
  *   - The server owner and anyone with Administrator are never blocked.
  *   - When someone's roles disagree, Not allowed wins (a server can flip that to Allowed wins).
  *
- * Stored in the server config as `groups`: [{ id, name, roles: [roleId], allow: [key], deny: [key], all: bool }].
+ * Each setup also has an access level: "admin" (the same as an admin, nothing held back), "except" (the same as an admin, except what is
+ * blocked) or "pick" (only what is allowed). The level decides `all`, which is what the rules above read.
+ *
+ * Stored in the server config as `groups`: [{ id, name, roles: [roleId], allow: [key], deny: [key], all: bool, level }].
  * Servers that used the older single Bot managers role and per-feature roles are converted the first time the page is opened.
  */
 
@@ -98,20 +101,27 @@ function areas() {
 const keysIn = (areaId) => Object.entries(ABILITIES()).filter(([, a]) => a.area === areaId).map(([k]) => k);
 
 // ---------- stored groups ----------
-const clean = (g) => ({
-  id: String(g.id), name: String(g.name || 'Group').slice(0, NAME_MAX),
-  roles: [...new Set((g.roles || []).filter(Boolean).map(String))].slice(0, MAX_ROLES),
-  allow: [...new Set((g.allow || []).filter(k => ability(k)))], deny: [...new Set((g.deny || []).filter(k => ability(k)))], all: !!g.all,
-});
+const LEVELS = ['admin', 'except', 'pick'];
+/** Setups saved before levels existed: Full access on is admin (except, when something is blocked), off is pick. */
+const levelOf = (g) => (LEVELS.includes(g.level) ? g.level : g.all ? ((g.deny || []).length ? 'except' : 'admin') : 'pick');
+const clean = (g) => {
+  const level = levelOf(g);
+  return {
+    id: String(g.id), name: String(g.name || 'Group').slice(0, NAME_MAX),
+    roles: [...new Set((g.roles || []).filter(Boolean).map(String))].slice(0, MAX_ROLES),
+    allow: [...new Set((g.allow || []).filter(k => ability(k)))], deny: level === 'admin' ? [] : [...new Set((g.deny || []).filter(k => ability(k)))],
+    all: level !== 'pick', level,
+  };
+};
 const newId = (existing) => { let id; do { id = Math.random().toString(36).slice(2, 7); } while (existing.some(g => g.id === id)); return id; };
 
 /** What the old single Bot managers role and per-feature roles mean as groups. */
 function legacy(c) {
   const out = [];
-  if (c.botControlRoleId) out.push({ id: 'managers', name: 'Bot managers', roles: [c.botControlRoleId], allow: Object.keys(FEATURES), deny: [], all: false });
+  if (c.botControlRoleId) out.push({ id: 'managers', name: 'Bot managers', roles: [c.botControlRoleId], allow: Object.keys(FEATURES), deny: [], all: false, level: 'pick' });
   for (const [key, ids] of Object.entries(c.access || {})) {
     if (!FEATURES[key] || !Array.isArray(ids) || !ids.length) continue;
-    out.push({ id: `old${key}`.slice(0, 10), name: `${FEATURES[key].label} team`, roles: ids, allow: [key], deny: [], all: false });
+    out.push({ id: `old${key}`.slice(0, 10), name: `${FEATURES[key].label} team`, roles: ids, allow: [key], deny: [], all: false, level: 'pick' });
   }
   return out.map(clean);
 }
@@ -171,7 +181,7 @@ function isManager(member) {
 /** The option a /setup page needs, or 'any' for the home screen and shared screens, or null for a page nobody can be given. */
 function setupKey(page) {
   const p = PARENT[page] || page;
-  if (['home', 'wording'].includes(p)) return 'any';
+  if (['home', 'wording', 'community'].includes(p)) return 'any';   // screens that only lead to other pages, each of which is checked on its own
   return setupAbilities()[`setup:${p}`] ? `setup:${p}` : null;
 }
 /** May this member open /setup at all: Manage Server or a role with any setup page allowed (and not blocked from every page)? */
@@ -217,14 +227,13 @@ function commandDenied(interaction) {
 
 // ---------- editing ----------
 const presetKeys = {
-  head: () => Object.keys(ABILITIES()).filter(k => !isRisky(k)),
   moderators: () => ['mod.warn', 'mod.timeout', 'mod.kick', 'mod.ban', 'mod.purge', 'mod.channel', 'tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tools.raid', 'tools.members', 'people.verify', 'people.reject', 'setup:moderation', 'setup:automod', 'setup:logs'],
   support: () => ['tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tickets.stats', 'apps.review', 'apps.history'],
   events: () => ['event', 'giveaway', 'poll', 'suggestion', 'setup:events'],
 };
 const PRESETS = [
-  { id: 'head',       name: 'Head staff',      detail: 'Everything except the four risky setup pages' },
-  { id: 'full',       name: 'Full access',     detail: 'Everything, including the risky pages' },
+  { id: 'head',       name: 'Head staff',      detail: 'The same as an admin, except the four risky setup pages' },
+  { id: 'full',       name: 'Same as an admin', detail: 'Everything, including the risky pages' },
   { id: 'moderators', name: 'Moderators',      detail: 'Moderation commands, tickets, raid mode, member tools, three setup pages' },
   { id: 'support',    name: 'Support team',    detail: 'Tickets and reviewing applications' },
   { id: 'events',     name: 'Event team',      detail: 'Events, giveaways, polls, suggestions' },
@@ -235,7 +244,8 @@ function create(guildId, name, presetId = 'blank') {
   const groups = ensure(guildId);
   if (groups.length >= MAX_GROUPS) return { ok: false, error: `A server can have up to ${MAX_GROUPS} bot manager roles.` };
   const preset = PRESETS.find(p => p.id === presetId) || PRESETS[PRESETS.length - 1];
-  const g = clean({ id: newId(groups), name: name || preset.name, roles: [], allow: presetKeys[preset.id]?.() || [], deny: [], all: preset.id === 'full' });
+  const level = preset.id === 'full' ? 'admin' : preset.id === 'head' ? 'except' : 'pick';
+  const g = clean({ id: newId(groups), name: name || preset.name, roles: [], allow: presetKeys[preset.id]?.() || [], deny: preset.id === 'head' ? Object.keys(ABILITIES()).filter(isRisky) : [], level });
   save(guildId, [...groups, g]);
   return { ok: true, group: g };
 }
@@ -248,7 +258,8 @@ function update(guildId, id, fn) {
 }
 const rename = (guildId, id, name) => update(guildId, id, g => ({ ...g, name: String(name || '').trim().slice(0, NAME_MAX) || g.name }));
 const setRoles = (guildId, id, roleIds) => update(guildId, id, g => ({ ...g, roles: roleIds }));
-const toggleAll = (guildId, id) => update(guildId, id, g => ({ ...g, all: !g.all }));
+/** Changes how much a setup gets. Going to "admin" drops what was blocked; going to "pick" keeps the options that were allowed one by one. */
+const setLevel = (guildId, id, level) => LEVELS.includes(level) ? update(guildId, id, g => ({ ...g, level })) : { ok: false, error: 'Pick one of the three levels.' };
 /** Sets the options of one area: `allowed` and `denied` are the picks; the rest of that area goes back to Default. Options in other areas stay. `keepRisky` keeps the risky ones as they were (for people who are not Administrators). */
 function setArea(guildId, id, areaId, allowed, denied, { keepRisky = false } = {}) {
   const inArea = new Set(keysIn(areaId));
@@ -271,7 +282,7 @@ function remove(guildId, id) { save(guildId, ensure(guildId).filter(g => g.id !=
 function adoptManagerRole(guildId, roleId) {
   const groups = ensure(guildId);
   if (!roleId || groups.some(g => g.roles.includes(roleId)) || groups.length >= MAX_GROUPS) return;
-  save(guildId, [...groups, clean({ id: newId(groups), name: 'Bot managers', roles: [roleId], allow: Object.keys(FEATURES) })]);
+  save(guildId, [...groups, clean({ id: newId(groups), name: 'Bot managers', roles: [roleId], allow: Object.keys(FEATURES), level: 'pick' })]);
 }
 const clearAll = (guildId) => setGuildConfig(guildId, { groups: [], botControlRoleId: null, access: {}, accessConflict: null });
 
@@ -289,9 +300,35 @@ function disagreements(guild) {
   return out.length ? out.slice(0, 4).join('\n') : null;
 }
 
+// ---------- checking one person ----------
+/**
+ * What one member can do, area by area, and why not. `blocked` is stopped by a bot manager role, `needs` is left to Discord and
+ * they lack the permission. The owner and Administrators can do everything.
+ */
+function report(member) {
+  const guildId = member.guild.id, roles = member.roles?.cache, perms = member.permissions;
+  const isOwnerOf = member.guild.ownerId === member.id, isAdminOf = !!perms?.has?.(P.Administrator);
+  const groups = roles ? groupsOf(guildId).filter(g => g.roles.some(r => roles.has(r))) : [];
+  const out = { everything: isOwnerOf || isAdminOf, owner: isOwnerOf, groups: groups.map(g => g.name), areas: [], allowed: 0, blocked: 0, needs: 0 };
+  for (const a of areas()) {
+    const keys = keysIn(a.id), row = { id: a.id, label: a.label, emoji: a.emoji, total: keys.length, allowed: 0, blocked: [], needs: [] };
+    for (const k of keys) {
+      const ab = ability(k);
+      if (out.everything) { row.allowed++; continue; }
+      const d = decision(guildId, k, roles);
+      if (d === 'deny') row.blocked.push({ label: ab.label, by: groups.filter(g => stateIn(g, k) === 'deny').map(g => g.name) });
+      else if (d === 'allow' || perms?.has?.(ab.need)) row.allowed++;
+      else row.needs.push({ label: ab.label, need: ab.needText });
+    }
+    out.allowed += row.allowed; out.blocked += row.blocked.length; out.needs += row.needs.length;
+    out.areas.push(row);
+  }
+  return out;
+}
+
 module.exports = {
   FEATURES, ABILITIES, MAX_GROUPS, MAX_ROLES, NAME_MAX, PRESETS, COMMAND_ABILITY, RISKY_PAGES,
   can, canInteraction, why, ability, isRisky, areas, keysIn, stateIn, decision,
   isManager, setupKey, canSetupAny, setupAllowed, setupPagesFor, commandDenied,
-  groupsOf, groupOf, ensure, create, rename, setRoles, setArea, toggleAll, copy, remove, clearAll, adoptManagerRole, conflictMode, setConflictMode, disagreements,
+  groupsOf, groupOf, ensure, create, rename, setRoles, setArea, setLevel, LEVELS, levelOf, report, copy, remove, clearAll, adoptManagerRole, conflictMode, setConflictMode, disagreements,
 };

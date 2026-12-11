@@ -7,7 +7,8 @@ const BLUE = 0x5865F2, RED = 0xED4245;
 const n = (v) => v.toLocaleString('en-GB');
 
 async function viewHome(userId) {
-  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes || d.rsvps || d.timers || d.tickets || d.applications || d.invites);
+  const hidden = await require('../src/voiceStates').isHidden(userId);
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.states || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes || d.rsvps || d.timers || d.tickets || d.applications || d.invites);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -15,6 +16,10 @@ async function viewHome(userId) {
     '*When you joined and left voice channels. Kept until the bot leaves the server, or until 1 January if the server chose a yearly reset.*',
     `**Live sessions:** ${n(d.streams)}`,
     '*When you went live in a voice channel. Kept the same way as voice sessions.*',
+    `**Muted and deafened time:** ${n(d.states)} stretches`,
+    '*When you were muted or deafened in voice (not in the AFK channel), with the start and end of each stretch. Kept the same way as voice sessions.*',
+    `**Your hours and muted time on cards:** ${hidden ? 'Hidden from other people' : 'Shown'}`,
+    '*Member cards and User lookup show the hours someone is usually in voice and their muted and deafened time. You always see your own. The button below hides yours from everyone else. Deleting your data does not change this choice.*',
     `**Join and leave history:** ${n(d.events)}`,
     '*Kept for 90 days.*',
     `**Recent messages:** ${n(d.messages)}`,
@@ -41,7 +46,8 @@ async function viewHome(userId) {
     '**Not listed here:** moderation cases about you. They are the server\'s own record, so ask that server\'s staff.',
   ].join('\n'));
   const buttons = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId('privacy:ask').setLabel('Delete my data').setStyle(ButtonStyle.Danger).setDisabled(empty));
+    new ButtonBuilder().setCustomId('privacy:ask').setLabel('Delete my data').setStyle(ButtonStyle.Danger).setDisabled(empty),
+    new ButtonBuilder().setCustomId(hidden ? 'privacy:show' : 'privacy:hide').setLabel(hidden ? 'Show my hours and muted time' : 'Hide my hours and muted time').setStyle(ButtonStyle.Secondary));
   return { embeds: [embed], components: [buttons, ...linkRows()] };
 }
 
@@ -67,6 +73,11 @@ module.exports = {
     if (!interaction.isButton() || !interaction.customId.startsWith('privacy:')) return false;
     const action = interaction.customId.split(':')[1];
     if (action === 'ask') { await interaction.update(viewConfirm()); return true; }
+    if (action === 'hide' || action === 'show') {
+      await require('../src/voiceStates').setHidden(interaction.user.id, action === 'hide');
+      await interaction.update(await viewHome(interaction.user.id));
+      return true;
+    }
     if (action === 'cancel') { await interaction.update(await viewHome(interaction.user.id)); return true; }
     if (action === 'confirm') {
       await retention.forgetUser(interaction.user.id);

@@ -1,5 +1,29 @@
 # Changelog
 
+## 5.23.0
+
+A bigger Who can do what (bot manager roles), voice habits on the member card and in User lookup, and a Feeds page that says why feeds are not posting. Nothing here needs a change in the Developer Portal. Setups you already made keep working and are shown with an access level. The database gets two small new tables the first time the bot starts.
+
+**Who can do what**
+
+- **Access levels.** Each setup now has one of three levels, picked in a menu at the top of its page. **Same as an admin** can use every command and every setup page, including the risky ones (Control, Anti-nuke, Templates, Protection). **Same as an admin, except…** is everything apart from what you block. **Only what I pick** is the old behaviour: only what you allow, and the rest follows Discord. Only the owner and Administrators can hand out the first two.
+- **A summary of every area.** The setup page lists each area (Features, Moderation, Tickets, Applications, Tools, People and the setup pages) as All, N of M or Default, with how many are blocked.
+- **Edit one area at a time.** An area has its own page with an Allowed menu and a Not allowed menu, and buttons to **Allow all here**, **Block all here** and **Clear here**. Without Administrator, the risky pages stay as they were.
+- **Check a member.** Pick anyone and see what they can do: the roles that count, how much of each area they have, what a setup blocks, and what is left to a Discord permission they lack. The owner and Administrators show as able to do everything. It is also on the list page.
+- **Presets.** "Full access" is now **Same as an admin**, and "Head staff" is the same level with the four risky pages blocked.
+- **Fix.** The Community tools hub page can now be opened by a role with the same access as an admin, without Manage Server.
+
+**Voice habits on the member card**
+
+- **Usually in voice.** My card and User lookup now show the three hours a member is most often in voice, their quietest six hours, and a chart of the whole day. It shows as soon as there is any voice time, however little. It uses the voice sessions the bot already keeps (the last 90 days), in the server's own time zone and clock. Time in the AFK channel is left out. Where a server counts messages, the card also shows when the member chats most.
+- **Time muted and time deafened.** Recorded in every server all the time, like voice time, with no switch. The card shows each as a time and a share of their voice time, with the date it counts from. That date is the first time the bot saw the server with this update, so there is nothing before it. A deafened member is also muted, but that is counted once, as deafened. /setup > Wrapped has **Erase muted time**, which deletes what was recorded and starts again from now.
+- **Members can hide it.** /privacy has a button to hide your usual hours and muted time from other people's lookups. You always see your own. Deleting your data does not undo the choice. The privacy policy, the README, /help and the owner's Erase a member screen list the new data, and "Delete my data" and the yearly reset cover it too.
+
+**Feeds**
+
+- **The Feeds page says why nothing is posting.** When the bot owner has switched feeds off, locked them for the server or kept them in beta, the page says which one, and where the owner changes it.
+- **Test posts warn you.** A test post still works while feeds are off for the server, so it now tells you that new posts will not be sent.
+
 ## 5.22.1
 
 Wording only. Nothing here needs a change in the Developer Portal.

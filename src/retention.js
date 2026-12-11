@@ -16,7 +16,7 @@ const { log } = require('./logger');
 const DAY = 86_400_000;
 const KEEP = { memberEvents: 90 * DAY, patchPosts: 30 * DAY, inviteLeft: 365 * DAY };
 const EVERY = 6 * 3_600_000;
-const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'event_rsvps', 'role_timers', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates', 'tickets', 'ticket_transcripts', 'applications', 'invite_joins', 'invite_bonus', 'invite_links'];
+const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'voice_states', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'event_rsvps', 'role_timers', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates', 'tickets', 'ticket_transcripts', 'applications', 'invite_joins', 'invite_bonus', 'invite_links'];
 
 /** Everything stored for one server. Called when the bot is removed from it. */
 async function purgeGuild(guildId) {
@@ -40,6 +40,7 @@ async function forgetUser(userId, guildId = null) {
   const sugg = gid ? ' AND suggestion_id IN (SELECT id FROM suggestions WHERE guild_id = ?)' : '';
   await run(`DELETE FROM vc_sessions WHERE user_id = ?${g}`, p(id));
   await run(`DELETE FROM stream_sessions WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM voice_states WHERE user_id = ?${g}`, p(id));   // the choice to hide your activity (stats_hidden) is kept on purpose, so erasing your data never makes it visible again
   await run(`DELETE FROM member_events WHERE user_id = ?${g}`, p(id));
   await run(`DELETE FROM message_store WHERE author_id = ?${g}`, p(id));
   await run(`DELETE FROM activity WHERE user_id = ?${g}`, p(id));
@@ -72,6 +73,7 @@ async function userData(userId, guildId = null) {
   return {
     voice:    await n('vc_sessions', 'user_id', g),
     streams:  await n('stream_sessions', 'user_id', g),
+    states:   await n('voice_states', 'user_id', g),
     events:   await n('member_events', 'user_id', g),
     messages: await n('message_store', 'author_id', g),
     counts:   await n('activity', 'user_id', g),
@@ -106,6 +108,7 @@ async function yearlyReset(now = Date.now(), ids = null) {
     if (!getGuildConfig(id).leaderboard?.yearlyReset) continue;
     await run('DELETE FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
     await run('DELETE FROM stream_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL AND joined_at < ?', [id, yearStart]);
+    await run('DELETE FROM voice_states WHERE guild_id = ? AND ended_at IS NOT NULL AND started_at < ?', [id, yearStart]);
     await run('DELETE FROM activity WHERE guild_id = ? AND day < ?', [id, new Date(yearStart).toISOString().slice(0, 10)]);
     reset++;
   }

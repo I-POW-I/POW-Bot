@@ -26,7 +26,7 @@ const CATEGORIES = [
       '**Join**: choose the voice channel I should join (yours, or any other). *(Manage Server, or a role set in /setup > Who can do what)*',
       '**Move**: pick another channel and confirm. *(same as Join)*',
       '**Leave**: confirm and I leave. *(same as Join)*',
-      '**My card**: your voice time, sessions, streaks (current and longest), busiest day, streaming time and favourite channel.',
+      '**My card**: your voice time, sessions, streaks (current and longest), busiest day, streaming time and favourite channel, the hours you are usually in voice (with a chart), and your muted and deafened time. **User lookup** shows the same for another member. Hide yours from other people with `/privacy`.',
       '**Busy times**: how many people are in voice now, how many usually are at this time, and when it is busiest.',
       '**Weekly recap**: the last 7 days in voice.',
       '**Leaderboard**: who has spent the most time in voice, for all time, the last 30 days or the last 7 days.',

@@ -44,6 +44,7 @@ async function initGuild(guild) {
       }
     }
   }
+  await require('./voiceStates').seed(guild).catch(() => {});   // muted and deafened time: keep what is still going, end the rest
 }
 
 module.exports = { joinTimes, streamTimes, initGuild };

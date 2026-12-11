@@ -51,6 +51,14 @@ function state(sub) {
   return `Paused${sub.error ? `: ${sub.error}` : ''}`;
 }
 
+/** Why feeds are not running here, in words. The bot owner is also told where to change it. */
+function offReason(guild, user) {
+  const g = require('./globalConfig'), where = user && require('./permissions').isOwner(user.id) ? ' (Bot owner: `/owner` > Features > Feeds.)' : '';
+  if (g.get().features?.feeds === false) return `Feeds are switched off for the whole bot by the bot owner.${where}`;
+  if (g.isLocked(guild.id, 'feeds')) return `Feeds are locked off for this server by the bot owner.${where}`;
+  return `Feeds are in beta and this server is not one of the servers let in yet.${where}`;
+}
+
 async function viewFeeds(guild, user, note) {
   const d = draftOf(guild.id, user.id);
   const subs = await feeds.all(guild.id);
@@ -61,7 +69,7 @@ async function viewFeeds(guild, user, note) {
 
   const embed = screen({
     section: 'Feeds', title: 'Feeds', state: off ? 'locked' : (subs.length ? 'on' : 'off'),
-    note: [note, off ? 'Feeds are switched off for this server by the bot owner, so nothing is being posted.' : null].filter(Boolean).join('\n\n') || null,
+    note: [note, off ? `${offReason(guild, user)} Nothing is being posted.` : null].filter(Boolean).join('\n\n') || null,
     intro: 'Posts from Reddit, YouTube and RSS feeds in a channel. Only posts made after you add one are sent. Nothing old is posted.',
     fields: [
       ['Following', `${lines.length ? lines.join('\n').slice(0, 850) + (subs.length > 10 ? `\n…and ${subs.length - 10} more` : '') : 'Nothing yet'}\n${subs.length} of ${cap} feeds used`],
@@ -253,7 +261,8 @@ async function handle(interaction, { guild, by, action, arg, client }) {
     await interaction.deferUpdate();
     try {
       const item = await feeds.sendLatest(client || interaction.client, { ...sub, role_id: null });
-      return showOne(sub, noteGood(`Posted the latest one (*${item.title}*) in ${chan(sub.channel_id)}. A test never pings the role.`));
+      const off = !require('./globalConfig').featureEnabled('feeds', guild.id);
+      return showOne(sub, noteGood(`Posted the latest one (*${item.title}*) in ${chan(sub.channel_id)}. A test never pings the role.${off ? `\n⚠️ A test works even while feeds are off here, but new posts will not be sent. ${offReason(guild, by)}` : ''}`));
     } catch (err) {
       return showOne(sub, noteBad(`The test did not work: ${err.message}`));
     }

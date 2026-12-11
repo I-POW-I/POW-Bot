@@ -9,7 +9,7 @@
 const { run, selectAll, selectOne } = require('./database');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 
-const DEFAULTS = { counting: false, countingSince: null, autoPost: false, channelId: null, day: 1, postedYear: null };
+const DEFAULTS = { counting: false, countingSince: null, statesSince: null, autoPost: false, channelId: null, day: 1, postedYear: null };
 
 const settings = (guildId) => ({ ...DEFAULTS, ...(getGuildConfig(guildId).wrapped || {}) });
 const setSettings = (guildId, patch) => setGuildConfig(guildId, { wrapped: { ...settings(guildId), ...patch } });

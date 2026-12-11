@@ -41,6 +41,16 @@ function busyChart(values, now, nowLabel = '', label = 'UTC') {
   return canvas.encode('png');
 }
 
+/** 24 bars, one per hour of the server's clock, for one member's voice time. The busiest hour is highlighted. */
+function hoursChart(values, label = 'UTC') {
+  const { canvas, ctx } = frame();
+  ctx.fillStyle = MUTED; ctx.font = '600 24px Inter, sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(`VOICE TIME BY HOUR (${label.toUpperCase()})`, 30, 34);
+  const max = Math.max(...values);
+  bars(ctx, values, Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0')), { highlight: max > 0 ? values.indexOf(max) : -1, labelEvery: 3, top: 60 });
+  return canvas.encode('png');
+}
+
 /** 12 bars, one per month. */
 function monthChart(values, title = 'ACTIVITY BY MONTH', highlight = -1) {
   const { canvas, ctx } = frame();
@@ -50,4 +60,4 @@ function monthChart(values, title = 'ACTIVITY BY MONTH', highlight = -1) {
   return canvas.encode('png');
 }
 
-module.exports = { busyChart, monthChart };
+module.exports = { busyChart, hoursChart, monthChart };

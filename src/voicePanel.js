@@ -145,6 +145,13 @@ async function openWrapped(interaction) {
   return wrapped.reply(interaction, await wrapped.memberWrapped(interaction.guild, interaction.member));
 }
 
+/** A member card, privately: one message per card (the chart has its own), the first as the reply and the rest after it. */
+async function replyCard(interaction, view) {
+  const list = wrapped.parts(view);
+  await interaction.reply({ ...list[0], flags: EPHEMERAL });
+  for (const p of list.slice(1)) await interaction.followUp({ ...p, flags: EPHEMERAL });
+}
+
 const lookupPrompt = (interaction) => interaction.reply({
   embeds: [screen('Member lookup', 'Pick a member to see their card.')],
   components: [new ActionRowBuilder().addComponents(new UserSelectMenuBuilder().setCustomId('bot_lookup_user').setPlaceholder('Select a member…'))],
@@ -200,7 +207,7 @@ async function button(interaction, client) {
       return refreshPanel(client);
     }
     case 'bot_myinfo':
-      return interaction.reply({ embeds: [await require('./statusUpdater').buildMemberEmbed(member, guild, 'My card')], showpiece: true, flags: EPHEMERAL });
+      return replyCard(interaction, await require('./statusUpdater').buildMemberView(member, guild, 'My card', interaction.user.id));
     case 'bot_lookup':
       return lookupPrompt(interaction);
     case 'bot_leaderboard':
@@ -258,7 +265,7 @@ async function userPick(interaction) {
   const user = interaction.users.first();
   const target = await guild.members.fetch(user.id).catch(() => null);
   if (!target) return say(interaction, 'I could not find that member.');
-  return interaction.reply({ embeds: [await require('./statusUpdater').buildMemberEmbed(target, guild, 'Member')], showpiece: true, flags: EPHEMERAL });
+  return replyCard(interaction, await require('./statusUpdater').buildMemberView(target, guild, 'Member', interaction.user.id));
 }
 
 const IDS = /^bot_(join|join_here|join_pick|join_channel|move|move_pick|move_ok|move_no|leave|leave_ok|leave_no|myinfo|lookup|lookup_user|leaderboard|info|busy|recap|swrapped|mywrapped|more)(:|$)/;
