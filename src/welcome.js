@@ -17,14 +17,23 @@ const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseIn
 /**
  * A member's profile banner: `still` is a picture address (an animated banner gives its first frame) and `gif` is the animated one,
  * when they have one. Both are null when they have no banner (or Discord would not say).
+ * The server profile banner comes first, then the main profile banner. Discord's member data often says "no banner" when it has simply
+ * not looked, so the banner is asked for directly. A member who has left can only be checked with what the bot already knew.
  */
-async function bannerOf(user) {
+async function bannerOf(member, { left = false } = {}) {
+  const user = member.user || member;
+  const pick = (holder) => {
+    const hash = holder?.banner;
+    if (!hash) return null;
+    const still = holder.bannerURL({ extension: 'png', size: 1024, forceStatic: true }) || null;
+    return { still, gif: still && String(hash).startsWith('a_') ? holder.bannerURL({ extension: 'gif', size: 512 }) || null : null };
+  };
+  let found = pick(member.guild ? member : null);
   try {
-    const full = user.banner === undefined ? await user.fetch(true) : user;   // a banner is only known after the user is fetched on its own
-    const still = full.bannerURL({ extension: 'png', size: 1024, forceStatic: true }) || null;
-    const animated = !!still && String(full.banner).startsWith('a_');
-    return { still, gif: animated ? full.bannerURL({ extension: 'gif', size: 512 }) || null : null };
-  } catch { return { still: null, gif: null }; }
+    if (!found && !left && member.guild && typeof member.fetch === 'function') { const fresh = await member.fetch(true); found = pick(fresh); }
+    if (!found) found = pick(user.banner ? user : await user.fetch(true));
+  } catch (err) { log('WARN', 'Could not look up a member\'s profile banner', { err }); }
+  return found || { still: null, gif: null };
 }
 
 // Drawing an animated card takes a second or two of real work, so only one at a time and a few a minute; any other join gets the still card.
@@ -52,7 +61,7 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
   let extension = 'png';   // 'gif' when the card is animated
 
   if (post.card && drawCard) {
-    const banner = post.image.banner ? await bannerOf(user) : { still: null, gif: null };
+    const banner = post.image.banner ? await bannerOf(member, { left: type === 'leave' }) : { still: null, gif: null };
     let buffer = null;
     if (banner.gif && animatedAllowed()) {   // an animated banner makes an animated card, if it can be done
       try { buffer = await generateAnimatedCard(type, ctx.user, avatar, ctx.count, { ...post.image, bannerGifUrl: banner.gif }); extension = buffer ? 'gif' : 'png'; }

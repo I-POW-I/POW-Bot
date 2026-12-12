@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.26.1
+
+A fix for the profile banner on welcome and leave images, which found no banner for members who had one.
+
+**Fixes**
+
+- **The banner is now looked up properly.** Discord's member information often says "no banner" when it simply has not looked, and 5.26.0 believed it, so the plain image style was used. The bot now asks Discord for the banner itself.
+- **Server profile banners.** A banner a member set only for your server is used first, then their main profile banner.
+- If a banner lookup fails, the log says so (a warning) instead of staying silent, and the image falls back to the normal style.
+
 ## 5.26.0
 
 The welcome and leave image can use the member's profile banner as its background. Nothing here needs a change in the Developer Portal, a new permission or a new slash command, and nothing is stored that was not stored before.
