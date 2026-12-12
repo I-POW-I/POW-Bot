@@ -61,6 +61,7 @@ function options(guildId, type) {
     embedText:   pick(`${p}EmbedText`, d.embedText),
     embedFooter: pick(`${p}EmbedFooter`, d.embedFooter),
     avatar:      c[`${p}EmbedAvatar`] !== false,
+    banner:      c[`${p}Banner`] === true,   // the member's profile banner as the image background (off unless the server turns it on)
     backText:    type === 'welcome' ? (c.welcomeBackText || '') : '',
   };
 }
@@ -69,7 +70,7 @@ function options(guildId, type) {
 const keys = (type) => ({
   card: `${type}Card`, format: `${type}Format`, style: `${type}Style`, shape: `${type}Shape`,
   title: `${type}CardTitle`, subtitle: `${type}CardSubtitle`, message: `${type}Message`, accent: `${type}Accent`,
-  embedTitle: `${type}EmbedTitle`, embedText: `${type}EmbedText`, embedFooter: `${type}EmbedFooter`, avatar: `${type}EmbedAvatar`,
+  embedTitle: `${type}EmbedTitle`, embedText: `${type}EmbedText`, embedFooter: `${type}EmbedFooter`, avatar: `${type}EmbedAvatar`, banner: `${type}Banner`,
 });
 
 /** Everything setup can reset for a type. */
@@ -141,7 +142,7 @@ function compose(guildId, type, ctx, look = null) {
     format: o.format,
     card: o.card,
     text: fill(back && !embedLike ? o.backText : o.message, ctx).trim().slice(0, 2000),
-    image: { title: fill(o.title, forImage), subtitle: fill(o.subtitle, forImage), accent: o.accent, style: o.style, shape: o.shape },
+    image: { title: fill(o.title, forImage), subtitle: fill(o.subtitle, forImage), accent: o.accent, style: o.style, shape: o.shape, banner: o.banner },
     embed: embedLike ? {
       title: fill(o.embedTitle, forImage).slice(0, 256), description: fill(back ? o.backText : o.embedText, ctx).slice(0, 4000),
       footer: fill(o.embedFooter, forImage).slice(0, 2048), colour: o.accent, avatar: o.avatar,

@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.26.0
+
+The welcome and leave image can use the member's profile banner as its background. Nothing here needs a change in the Developer Portal, a new permission or a new slash command, and nothing is stored that was not stored before.
+
+**Welcome & leave**
+
+- **Profile banner as the background.** On each post's page (/setup > Welcome & leave > Welcome post or Leave post) there is a new **Banner** button, off by default and kept separately for the welcome and the leave post. When it is on, the member's own profile banner fills the image behind the avatar and name, darkened a little (more at the bottom) so the text stays easy to read. It sits over the image style you picked, so members who have no banner still get that style, and a banner that cannot be loaded does the same. The summary on the page says whether it is on, and **Preview** shows it with your own banner.
+- **Animated banners animate.** Nitro members often have an animated banner (a GIF). For them the welcome or leave image is an animated GIF too, with the avatar and name on top. Discord's colour limit for GIFs is 256 colours, so a very colourful banner can look a little banded. A banner with a lot of frames is thinned to at most 50, keeping the same running time, and the image is kept under Discord's size limit.
+- **Falls back to a still picture.** If an animated card cannot be drawn (the GIF is broken, too big or takes too long), or when several animated banners arrive at once (one is drawn at a time, at most four a minute), the member gets the still card with the first frame of the banner instead. A post is never lost because of a banner.
+- **Cheap on busy days.** The banner is only looked up when the image is drawn, so during a raid, when only the first few joins each minute get a picture, the rest cost nothing extra. A member Discord already says has no banner costs no extra request.
+- **No new packages.** The GIF reading and writing is part of the bot (`src/gif.js`), so there is nothing new to install.
+
 ## 5.25.0
 
 Smarter forms for tickets and applications, and help that can answer a question before a ticket is opened. Nothing here needs a change in the Developer Portal, a new permission or a new slash command, and nothing is stored that was not stored before. Questions you already wrote keep working exactly as they were.

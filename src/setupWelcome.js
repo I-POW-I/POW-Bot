@@ -42,7 +42,7 @@ function summaryOf(guildId, type) {
 
 const stateOf = (c) => ((c.welcomeEnabled !== false || c.leaveEnabled !== false) ? (c.welcomeChannelId ? 'on' : 'setup') : 'off');
 
-kit.helpFor('welcome', 'Pick a channel for welcome posts, then press **Welcome post** or **Leave post** to change how each one looks. Preview shows exactly what will be posted.\n\nThe On/Off button switches both posts. Each post also has its own switch on its page.\n\nReset to default puts the look and wording of both posts back to the defaults. Channels and switches are not touched.');
+kit.helpFor('welcome', 'Pick a channel for welcome posts, then press **Welcome post** or **Leave post** to change how each one looks. Preview shows exactly what will be posted.\n\nThe On/Off button switches both posts. Each post also has its own switch on its page.\n\nOn each post page, **Banner** puts the member\'s own profile banner behind the image (members without one keep the style you picked, and an animated banner makes an animated image).\n\nReset to default puts the look and wording of both posts back to the defaults. Channels and switches are not touched.');
 
 function viewMain(guild, user, note) {
   const c = getGuildConfig(guild.id);
@@ -76,7 +76,7 @@ function viewPost(guild, type, note) {
   const postOn = getGuildConfig(guild.id)[type === 'welcome' ? 'welcomeEnabled' : 'leaveEnabled'] !== false;
   const lines = [note,
     `**Format:** ${cards.FORMATS[o.format].label}`,
-    o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
+    o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · profile banner ${onOff(o.banner)} · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
     `**Message above:** ${short(o.message, 60)}`,
     hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
     '',
@@ -96,6 +96,7 @@ function viewPost(guild, type, note) {
       new ActionRowBuilder().addComponents(
         button(`setup:welcome:ct:${L}`, 'Edit message & image'), button(`setup:welcome:et:${L}`, 'Edit embed', ButtonStyle.Secondary, !hasEmbed),
         button(`setup:welcome:shp:${L}`, `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card),
+        button(`setup:welcome:bnr:${L}`, `Banner: ${onOff(o.banner)}`, ButtonStyle.Secondary, !o.card),
         button(`setup:welcome:ava:${L}`, `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, !(o.format === 'embed'))),
       bar({ toggle: { id: `setup:welcome:pt:${L}`, on: postOn }, preview: `setup:welcome:pv:${L}`, reset: `setup:welcome:rs:${L}`, back: ['welcome', 'Back'] }),
     ],
@@ -214,6 +215,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (type && action === 'fmt') { await interaction.deferUpdate(); patch({ [k.format]: interaction.values[0], [k.card]: ['card', 'both'].includes(interaction.values[0]) }); done(`${type} format`, interaction.values[0]); return post(noteGood('Saved. Press **Preview** to see it.')); }
   if (type && action === 'sty') { await interaction.deferUpdate(); patch({ [k.style]: interaction.values[0] }); done(`${type} style`, interaction.values[0]); return post(noteGood('Saved. Press **Preview** to see it.')); }
   if (type && action === 'shp') { await interaction.deferUpdate(); patch({ [k.shape]: cards.options(guild.id, type).shape === 'circle' ? 'rounded' : 'circle' }); return post(); }
+  if (type && action === 'bnr') { await interaction.deferUpdate(); const on = !cards.options(guild.id, type).banner; patch({ [k.banner]: on }); done(`${type} profile banner`, on ? 'on' : 'off'); return post(noteGood(on ? 'Banner on. The member\'s profile banner is the image background; members without one keep the style you picked. An animated banner makes an animated image. Press **Preview** to see it.' : 'Banner off.')); }
   if (type && action === 'ava') { await interaction.deferUpdate(); patch({ [k.avatar]: !cards.options(guild.id, type).avatar }); return post(); }
   if (type && action === 'ct') return interaction.showModal(messageModal(guild, type)), true;
   if (type && action === 'et') return interaction.showModal(embedModal(guild, type)), true;

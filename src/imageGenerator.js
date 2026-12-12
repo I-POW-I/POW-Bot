@@ -10,6 +10,7 @@
  */
 
 const { createCanvas, loadImage } = require('@napi-rs/canvas');
+const gifs = require('./gif');
 
 const W        = 640;  // Canvas width
 const H        = 350;  // Canvas height (room under the subtitle for the panel styles)
@@ -70,26 +71,43 @@ function drawPanel(ctx, style, accent, isLeave) {
   }
 }
 
+/** Download a picture (a banner). Throws when Discord's picture server will not give it or it is too big. */
+async function download(url, maxBytes = 8 * 1024 * 1024) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`picture answered ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw new Error('picture too big');
+  return buf;
+}
+
 /**
- * Generate a welcome or leave card.
- * @param {'welcome'|'leave'} type
- * @param {string}  displayName  Member's display name
- * @param {string}  avatarUrl    Discord avatar URL
- * @param {number}  memberCount  Guild member count
- * @param {{ title?: string, subtitle?: string, accent?: string|null, style?: string, shape?: string }} [opts]  Server-customised text, colour and look
- * @returns {Buffer}  PNG image buffer
+ * The member's profile banner filling the card (cropped to fit), darkened a little, more so at the bottom, so the name stays easy to read.
+ * `img` is a loaded image or a canvas (one frame of an animated banner).
  */
-async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}) {
-  const canvas = createCanvas(W, H);
-  const ctx    = canvas.getContext('2d');
+function paintBanner(ctx, img) {
+  const x = 2, y = 2, w = W - 4, h = H - 4, scale = Math.max(w / img.width, h / img.height);
+  ctx.save();
+  roundedRect(ctx, x, y, w, h, 28); ctx.clip();
+  ctx.drawImage(img, x + (w - img.width * scale) / 2, y + (h - img.height * scale) / 2, img.width * scale, img.height * scale);
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, 'rgba(0,0,0,0.25)'); g.addColorStop(0.5, 'rgba(0,0,0,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0.75)');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.restore();
+  roundedRect(ctx, x, y, w, h, 28); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.stroke();
+}
+
+/** The still banner on the card. Returns false, leaving the card as it was, when the banner cannot be loaded. */
+async function drawBanner(ctx, url) {
+  try { paintBanner(ctx, await loadImage(await download(url))); return true; } catch { return false; }
+}
+
+/** The avatar with its ring, then the name and subtitle: everything that sits on top of the background. */
+async function drawFront(ctx, type, displayName, avatarUrl, opts, lightText) {
   const isLeave = type === 'leave';
   const accent  = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : null;
   const titleText = opts.title || displayName;
   const subtitleText = opts.subtitle !== undefined ? opts.subtitle : (isLeave ? `${displayName} has left the server` : '');
-
-  // Classic is transparent; the other styles draw a panel first
   const shape = opts.shape === 'rounded' ? 'rounded' : 'circle';
-  drawPanel(ctx, opts.style, accent, isLeave);
 
   // Subtle shadow ring so avatar stands out against dark backgrounds
   ctx.save();
@@ -112,9 +130,6 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
     ctx.clip();
     ctx.drawImage(img, AVATAR_X - AVATAR_R, AVATAR_Y - AVATAR_R, AVATAR_R * 2, AVATAR_R * 2);
     ctx.restore();
-
-
-
   } catch {
     // Fallback: plain coloured circle if avatar fails to load
     avatarPath(ctx, 0, shape);
@@ -143,7 +158,7 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
 
   if (subtitleText) {
     ctx.font      = '22px sans-serif';
-    ctx.fillStyle = '#9ca3af';
+    ctx.fillStyle = lightText ? '#e5e7eb' : '#9ca3af';
 
     const subtitle = subtitleText;
 
@@ -158,8 +173,79 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
     ctx.shadowBlur  = 4;
     ctx.fillText(sub, W / 2, AVATAR_Y + AVATAR_R + 82);
   }
+}
 
+/**
+ * Generate a welcome or leave card.
+ * @param {'welcome'|'leave'} type
+ * @param {string}  displayName  Member's display name
+ * @param {string}  avatarUrl    Discord avatar URL
+ * @param {number}  memberCount  Guild member count
+ * @param {{ title?: string, subtitle?: string, accent?: string|null, style?: string, shape?: string, bannerUrl?: string|null }} [opts]  Server-customised text, colour and look; `bannerUrl` (a still picture) is drawn as the background
+ * @returns {Buffer}  PNG image buffer
+ */
+async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}) {
+  const canvas = createCanvas(W, H);
+  const ctx    = canvas.getContext('2d');
+  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : null;
+
+  // Classic is transparent; the other styles draw a panel first
+  drawPanel(ctx, opts.style, accent, type === 'leave');
+  const hasBanner = opts.bannerUrl ? await drawBanner(ctx, opts.bannerUrl) : false;   // over the panel, so a missing banner leaves the chosen style
+  await drawFront(ctx, type, displayName, avatarUrl, opts, hasBanner);
   return canvas.toBuffer('image/png');
 }
 
-module.exports = { generateCard, STYLE_KEYS: ['classic', ...Object.keys(PANELS)] };
+const ANIMATION = { maxFrames: 50, maxMs: 8000, maxBytes: 7.5 * 1024 * 1024, maxSourcePixels: 1_000_000 };
+
+/**
+ * The same card with an animated banner (a GIF) behind it, as an animated GIF.
+ * Returns null when it cannot be done: the banner is not really animated, too big, too slow to draw or the result is too large for Discord.
+ * The caller then uses the still card. Long banners are thinned to at most 50 frames, keeping their running time.
+ * @param {string} opts.bannerGifUrl  The animated banner (GIF)
+ * @returns {Promise<Buffer|null>}
+ */
+async function generateAnimatedCard(type, displayName, avatarUrl, memberCount, opts = {}) {
+  const started = Date.now();
+  const tooSlow = () => Date.now() - started > ANIMATION.maxMs;
+  const accent = /^#[0-9a-f]{6}$/i.test(opts.accent || '') ? opts.accent : null;
+  const source = gifs.readGif(await download(opts.bannerGifUrl), { maxPixels: ANIMATION.maxSourcePixels });
+  if (source.frames.length < 2) return null;
+
+  // The parts that do not move are drawn once: the panel behind, and the avatar and text in front
+  const back = createCanvas(W, H), front = createCanvas(W, H);
+  drawPanel(back.getContext('2d'), opts.style, accent, type === 'leave');
+  await drawFront(front.getContext('2d'), type, displayName, avatarUrl, opts, true);
+
+  const step = Math.ceil(source.frames.length / ANIMATION.maxFrames);
+  const card = createCanvas(W, H), cctx = card.getContext('2d');
+  const still = createCanvas(source.width, source.height), sctx = still.getContext('2d');
+  const data = sctx.createImageData(source.width, source.height);
+  const pictures = [], delays = [];
+  let i = 0, pending = 0;
+  for (const f of gifs.frames(source)) {
+    pending += f.delay;
+    i++;
+    if (i % step !== 0 && i !== source.frames.length) continue;   // thinned out: its delay is added to the next frame shown
+    data.data.set(f.rgba); sctx.putImageData(data, 0, 0);
+    cctx.clearRect(0, 0, W, H);
+    cctx.drawImage(back, 0, 0);
+    paintBanner(cctx, still);
+    cctx.drawImage(front, 0, 0);
+    pictures.push(cctx.getImageData(0, 0, W, H).data);
+    delays.push(pending); pending = 0;
+    if (tooSlow()) return null;
+    await new Promise(resolve => setImmediate(resolve));   // let the bot do other things between frames
+  }
+
+  // One set of 255 colours for the whole animation (the last colour number is kept for the see-through corners), taken from frames spread across it
+  const picks = pictures.filter((_, n) => n % Math.max(1, Math.floor(pictures.length / 6)) === 0);
+  const palette = gifs.buildPalette(picks, 255);
+  const index = gifs.indexer(palette, 255);
+  const out = pictures.map((rgba, n) => ({ indices: index(rgba), delay: delays[n] }));
+  if (tooSlow()) return null;
+  const buffer = gifs.writeGif({ width: W, height: H, palette, transparent: 255, frames: out });
+  return buffer.length <= ANIMATION.maxBytes ? buffer : null;
+}
+
+module.exports = { generateCard, generateAnimatedCard, STYLE_KEYS: ['classic', ...Object.keys(PANELS)] };

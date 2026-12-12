@@ -6,13 +6,37 @@
 const { EmbedBuilder, AttachmentBuilder, GuildMemberFlags } = require('discord.js');
 const { getGuildConfig } = require('./guildConfig');
 const { selectOne } = require('./database');
-const { generateCard } = require('./imageGenerator');
+const { generateCard, generateAnimatedCard } = require('./imageGenerator');
 const cards = require('./cards');
 const { log } = require('./logger');
 const expiry = require('./expiry');
 
 const BLUE = 0x5865F2, GREY = 0x747F8D;
 const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : fallback);
+
+/**
+ * A member's profile banner: `still` is a picture address (an animated banner gives its first frame) and `gif` is the animated one,
+ * when they have one. Both are null when they have no banner (or Discord would not say).
+ */
+async function bannerOf(user) {
+  try {
+    const full = user.banner === undefined ? await user.fetch(true) : user;   // a banner is only known after the user is fetched on its own
+    const still = full.bannerURL({ extension: 'png', size: 1024, forceStatic: true }) || null;
+    const animated = !!still && String(full.banner).startsWith('a_');
+    return { still, gif: animated ? full.bannerURL({ extension: 'gif', size: 512 }) || null : null };
+  } catch { return { still: null, gif: null }; }
+}
+
+// Drawing an animated card takes a second or two of real work, so only one at a time and a few a minute; any other join gets the still card.
+const ANIMATED_PER_MINUTE = 4;
+let animating = false;
+const animatedAt = [];
+function animatedAllowed(now = Date.now()) {
+  while (animatedAt.length && now - animatedAt[0] > 60_000) animatedAt.shift();
+  if (animating || animatedAt.length >= ANIMATED_PER_MINUTE) return false;
+  animatedAt.push(now); animating = true;
+  return true;
+}
 
 /**
  * The message for a welcome or leave post: { content, embeds, files, allowedMentions }.
@@ -25,10 +49,18 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
   const avatar = avatarUrl || user.displayAvatarURL({ extension: 'png', size: 512 });
   const payload = { allowedMentions: mention ? { users: [member.id] } : { parse: [] } };
   if (post.text) payload.content = post.text;
+  let extension = 'png';   // 'gif' when the card is animated
 
   if (post.card && drawCard) {
-    const buffer = await generateCard(type, ctx.user, avatar, ctx.count, post.image);
-    payload.files = [new AttachmentBuilder(buffer, { name: `${type}.png` })];
+    const banner = post.image.banner ? await bannerOf(user) : { still: null, gif: null };
+    let buffer = null;
+    if (banner.gif && animatedAllowed()) {   // an animated banner makes an animated card, if it can be done
+      try { buffer = await generateAnimatedCard(type, ctx.user, avatar, ctx.count, { ...post.image, bannerGifUrl: banner.gif }); extension = buffer ? 'gif' : 'png'; }
+      catch (err) { log('WARN', 'Could not draw the animated welcome card, using a still one', { guild: guild.name, err }); }
+      finally { animating = false; }
+    }
+    if (!buffer) buffer = await generateCard(type, ctx.user, avatar, ctx.count, { ...post.image, bannerUrl: banner.still });
+    payload.files = [new AttachmentBuilder(buffer, { name: `${type}.${extension}` })];
   }
   if (post.embed) {
     const e = post.embed;
@@ -36,7 +68,7 @@ async function buildPost(guild, type, member, { count, joinedMs = null, returnin
     if (e.title) embed.setTitle(e.title);
     if (e.description) embed.setDescription(e.description);
     if (e.footer) embed.setFooter({ text: e.footer });
-    if (post.format === 'both' && post.card && drawCard) embed.setImage(`attachment://${type}.png`);
+    if (post.format === 'both' && post.card && drawCard) embed.setImage(`attachment://${type}.${extension}`);
     else if (e.avatar) embed.setThumbnail(avatar);
     payload.embeds = [embed];
   }
@@ -138,4 +170,4 @@ async function onMemberUpdate(before, after) {
   await giveJoinRoles(after, 'update');
 }
 
-module.exports = { buildPost, onJoin, onLeave, onMemberUpdate, giveJoinRoles, WHEN, whenOf, ready, isReturning, hasContent, cardAllowed, CARD_BURST };
+module.exports = { animatedAllowed, buildPost, onJoin, onLeave, onMemberUpdate, giveJoinRoles, WHEN, whenOf, ready, isReturning, hasContent, cardAllowed, CARD_BURST };
