@@ -19,6 +19,7 @@ const {
 } = require('discord.js');
 const kit = require('./setupKit');
 const A = require('./applications');
+const FQ = require('./formQuestions');
 const tickets = require('./tickets');
 const looks = require('./ui/looks');
 const { setGuildConfig } = require('./guildConfig');
@@ -88,18 +89,17 @@ function viewMain(guild, user, note) {
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
-const questionText = (pos) => A.questionsOf(pos).map(q => `${q.q}${q.long === false ? ' (short)' : ''}${q.optional ? ' (optional)' : ''}`).join('\n');
+const questionText = (pos) => A.questionsOf(pos).map(FQ.lineText).join('\n');
 function parseQuestions(text, mode) {
   const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean), max = mode === 'dm' ? A.MAX_DM_QUESTIONS : A.MAX_FORM_QUESTIONS;
   if (lines.length > max) return { error: `${mode === 'dm' ? 'Direct message' : 'Form'} applications can have at most ${max} questions.` };
-  return { questions: lines.map(line => {
-    let q = line, long = true, optional = false;
-    for (let i = 0; i < 2; i++) {
-      if (/\(short\)\s*$/i.test(q)) { long = false; q = q.replace(/\s*\(short\)\s*$/i, ''); }
-      if (/\(optional\)\s*$/i.test(q)) { optional = true; q = q.replace(/\s*\(optional\)\s*$/i, ''); }
-    }
-    return { q: q.slice(0, 500), long, ...(optional ? { optional: true } : {}) };
-  }) };
+  const r = FQ.parseLines(lines, { limit: 500, decline: true });
+  if (r.error) return { error: r.error };
+  if (mode !== 'dm') {
+    const need = FQ.partCount(r.questions);
+    if (need > A.MAX_FORM_PARTS) return { error: `With the conditions, this form would need ${need} parts, and the limit is ${A.MAX_FORM_PARTS}. A question that depends on an answer is asked in a later part than the one it depends on, so use fewer of them, or switch the position to direct messages.` };
+  }
+  return { questions: r.questions };
 }
 
 function viewPos(guild, id, note) {
@@ -108,7 +108,7 @@ function viewPos(guild, id, note) {
     section: SECTION, title: 'Positions', state: st.positions.length ? (pos?.open === false ? 'off' : 'on') : 'setup', note,
     intro: pos ? 'The things members can apply for. Pick one to change it.' : 'No positions yet. Press **Add position** to start from a preset.',
     fields: pos ? [
-      ['Name', label(pos)], ['Description', pos.desc || '*none*'], ['Questions', `${A.questionsOf(pos).length} ${pos.mode === 'dm' ? 'by direct message' : 'in a form'}`],
+      ['Name', label(pos)], ['Description', pos.desc || '*none*'], ['Questions', A.questionsOf(pos).length ? `${A.questionsOf(pos).length} ${pos.mode === 'dm' ? 'by direct message' : 'in a form'}\n${FQ.listText(A.questionsOf(pos), 700)}` : `None ${pos.mode === 'dm' ? 'by direct message' : 'in a form'}`], ['Question options', FQ.syntaxHelp(true)],
       ['Role on accept', role ? `${role}` : '*none*'], ['More roles', [(pos.removeRoleIds || []).length ? `takes away ${(pos.removeRoleIds || []).length}` : null, pos.denyRoleId ? 'gives one on deny' : null].filter(Boolean).join(', ') || 'None'],
       ['Own channels', [pos.reviewChannelId ? 'waiting' : null, pos.acceptedChannelId ? 'accepted' : null, pos.deniedChannelId ? 'denied' : null].filter(Boolean).join(', ') || 'None, it uses the server\'s'],
       ['Status', pos.open === false ? 'Closed' : 'Open'], ['Rules', [pos.minDays ? `${pos.minDays} days in the server` : null, pos.cooldownHours ? `${hours(pos.cooldownHours)} between tries` : null, pos.thread ? 'discussion thread' : null].filter(Boolean).join(', ') || 'None'],
@@ -152,7 +152,7 @@ function viewRules(guild, id, note) {
 const detailsModal = (pos) => new ModalBuilder().setCustomId(`setup:applications:pdetm:${pos.id}`).setTitle('Position details').addComponents(
   input('label', 'Name', TextInputStyle.Short, pos.label, 80, 'Moderator', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, pos.emoji, 50, '🛡️'), input('desc', 'Description (blank = none)', TextInputStyle.Short, pos.desc, 100, 'Help keep the server safe'));
 const questionsModal = (pos) => new ModalBuilder().setCustomId(`setup:applications:pqm:${pos.id}`).setTitle('Questions').addComponents(
-  input('q', 'One question per line', TextInputStyle.Paragraph, questionText(pos), 3500, 'Why do you want this position?\nAdd (short) for a one-line answer, (optional) to allow a blank'));
+  input('q', 'One question per line', TextInputStyle.Paragraph, questionText(pos), 4000, 'Why join? (min 50) (optional)\nPlatform? (choice: PC / Xbox)\nAge? (number 16-99) (decline if <16)'));
 
 function viewPanels(guild, id, note) {
   const st = A.settings(guild.id), panel = A.panelOf(st, id) || st.panels[0] || null;
@@ -549,9 +549,8 @@ async function handle(interaction, { guild, by, action, arg }) {
     if (action === 'prm') return respond(interaction, viewConfirm(`Remove ${p.label}?`, `setup:applications:prmy:${arg}`, 'setup:applications:pos', 'It is taken off every panel. Applications already sent stay in your review channel. Posted panels need Update post to lose the button.'));
     if (action === 'prmy') { await upd(); patch({ positions: st().positions.filter(x => x.id !== arg), panels: st().panels.map(x => ({ ...x, buttons: (x.buttons || []).filter(b => b.position !== arg) })) }); done('position removed', p.label); return pos(null, noteGood(`Removed **${p.label}**.`)); }
     if (action === 'ppv') {
-      const parts = A.partsOf(p);
-      if (p.mode === 'dm') return interaction.reply(eph({ content: `**Direct message application: ${p.label}**\n${A.questionsOf(p).map((q, i) => `${i + 1}. ${q.q}${q.optional ? ' (optional)' : ''}`).join('\n') || 'No questions yet.'}`.slice(0, 1900) }));
-      return interaction.reply(eph({ content: `**Form: ${p.label}** (${parts.length} part${parts.length === 1 ? '' : 's'})\n${parts.map((pt, i) => `${parts.length > 1 ? `*Part ${i + 1}*\n` : ''}${pt.map(q => `• ${q.q}${q.long === false ? ' (one line)' : ''}${q.optional ? ' (optional)' : ''}`).join('\n')}`).join('\n') || 'No questions yet.'}`.slice(0, 1900) }));
+      const qs = A.questionsOf(p), head = p.mode === 'dm' ? `**Direct message application: ${p.label}**` : `**Form: ${p.label}** (${FQ.partCount(qs)} part${FQ.partCount(qs) === 1 ? '' : 's'})`;
+      return interaction.reply(eph({ content: `${head}\n${qs.length ? FQ.listText(qs, 1700) : 'No questions yet.'}`.slice(0, 1900) }));
     }
     if (action === 'pdetm') {
       const lab = text('label'); if (!lab) return pos(arg, noteBad('A position needs a name.'));

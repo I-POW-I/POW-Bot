@@ -78,6 +78,7 @@ let shuttingDown = false;
 async function shutdown(reason, code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
+  try { require('./src/tickets').helpFlush(); } catch (_) {}   // help counts waiting to be saved
   try { await flushDatabase(); } catch (_) {}
   try { await alerts.notifyShutdown(reason); } catch (_) {}
   try { client.destroy(); } catch (_) {}

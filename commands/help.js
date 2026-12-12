@@ -104,10 +104,10 @@ const CATEGORIES = [
     text: [
       'Set these up in **`/setup` > Tickets & applications**. Both are off until you switch them on, and both keep your settings if you switch them off again.',
       '',
-      '**Tickets**: members press a button on a panel you post and get a private channel with your staff. You choose the categories (each with its own staff, wording and an optional form), the panel look, who can close or reopen a ticket, a transcript saved when it closes, a rating, and a log of what happens. Staff claim a ticket with a button, escalate it to another team, and save a transcript as HTML, text, CSV or JSON.',
+      '**Tickets**: members press a button on a panel you post and get a private channel with your staff. You choose the categories (each with its own staff, wording and an optional form, which can have dropdowns, answer checks and questions that depend on an answer), help shown before a ticket opens, the panel look, who can close or reopen a ticket, a transcript saved when it closes, a rating, and a log of what happens. Staff claim a ticket with a button, escalate it to another team, and save a transcript as HTML, text, CSV or JSON.',
       '**`/ticket`**: `mine` lists your own tickets, `close` closes the one you are in, and staff can `add` or `remove` someone or see `stats`.',
       '',
-      '**Applications**: members press a button on a panel and answer your questions, in a form or in a direct message. Each position has its own questions, rules (waiting time, one at a time, withdraw) and a review post for your team with Accept, Decline and Open ticket with user buttons. The member is told what happened.',
+      '**Applications**: members press a button on a panel and answer your questions, in a form or in a direct message. Each position has its own questions (dropdowns, answer checks, questions that depend on an answer, and an optional rule that stops an application), rules (waiting time, one at a time, withdraw) and a review post for your team with Accept, Decline and Open ticket with user buttons. The member is told what happened.',
       '**`/apply`**: `new` starts an application and `mine` shows yours and what happened to them.',
     ],
   },

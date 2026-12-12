@@ -24,12 +24,13 @@ const looks = require('./ui/looks');
 const { log } = require('./logger');
 const { sentFrom } = require('./serverButton');
 const { stamp } = require('./timezone');
+const FQ = require('./formQuestions');
 
 const eph = [MessageFlags.Ephemeral];
 const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
 const COLOURS = { blue: 'Blue', grey: 'Grey', green: 'Green', red: 'Red' };
 const REASON_KINDS = { accept: 'Accept', deny: 'Deny' }, MAX_REASONS = 25;
-const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_DM_QUESTIONS = 50, MAX_BLOCKED = 200;
+const MAX_POSITIONS = 25, MAX_PANELS = 10, MAX_PANEL_BUTTONS = 5, MAX_FORM_QUESTIONS = 20, MAX_FORM_PARTS = 5, MAX_DM_QUESTIONS = 50, MAX_BLOCKED = 200;
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 
@@ -116,7 +117,7 @@ function may(member, st, key) {
   return isStaff(member, st);
 }
 const safeJson = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
-const questionsOf = (pos) => (Array.isArray(pos.questions) ? pos.questions : []).filter(q => q?.q).slice(0, pos.mode === 'dm' ? MAX_DM_QUESTIONS : MAX_FORM_QUESTIONS);
+const questionsOf = (pos) => (Array.isArray(pos.questions) ? pos.questions : []).map(q => FQ.clean(q, 500)).filter(Boolean).slice(0, pos.mode === 'dm' ? MAX_DM_QUESTIONS : MAX_FORM_QUESTIONS);
 const partsOf = (pos) => { const qs = questionsOf(pos), out = []; for (let i = 0; i < qs.length; i += 5) out.push(qs.slice(i, i + 5)); return out; };
 
 const LAYOUTS = {
@@ -221,46 +222,98 @@ async function start(interaction, panelId, posId) {
   if (!questionsOf(pos).length) return say('⚠️ This position has no questions yet. Tell a server admin.');
   if (dm) return startDm(interaction, st, pos);
   sweepDrafts();
-  drafts.set(draftKey(interaction, pos.id), { answers: [], started: Date.now(), panel: panelId, expires: Date.now() + DRAFT_TTL });
-  return interaction.showModal(formModal(pos, 0));
+  const qs = questionsOf(pos), first = FQ.nextBatch(qs, [], 0);
+  drafts.set(draftKey(interaction, pos.id), { answers: [], qs, items: first.items, next: first.next, n: 0, started: Date.now(), panel: panelId, expires: Date.now() + DRAFT_TTL });
+  return interaction.showModal(formModal(pos, qs, first.items, 0));
 }
 
-function formModal(pos, part) {
-  const parts = partsOf(pos), qs = parts[part] || [];
-  const m = new ModalBuilder().setCustomId(`ap:fm:${pos.id}:${part}`).setTitle(clip(parts.length > 1 ? `${pos.label} (${part + 1} of ${parts.length})` : pos.label, 45));
-  m.addComponents(...qs.map((q, i) => row(new TextInputBuilder().setCustomId(`q${i}`).setLabel(clip(q.q, 45)).setPlaceholder(q.q.length > 45 ? clip(q.q, 100) : '').setStyle(q.long === false ? TextInputStyle.Short : TextInputStyle.Paragraph).setRequired(q.optional !== true).setMaxLength(q.long === false ? 300 : 1000))));
-  return m;
+function formModal(pos, qs, items, n, values) {
+  return FQ.modal({ customId: `ap:fm:${pos.id}:${n}`, title: FQ.title(pos.label, n, qs), items, values, isLong: q => q.long !== false, longMax: 1000, shortMax: 300 });
 }
 
-async function formPart(interaction, posId, part) {
-  const st = settings(interaction.guild.id), pos = positionOf(st, posId), parts = pos ? partsOf(pos) : [];
+/** The answers given so far, in question order, leaving out the questions that were not asked. */
+const givenAnswers = (d) => d.qs.map((q, i) => (d.answers[i] === null || d.answers[i] === undefined ? null : { q: q.q, a: d.answers[i] })).filter(Boolean);
+
+const tryAgainRow = (posId, n) => row(new ButtonBuilder().setCustomId(`ap:fr:${posId}:${n}`).setLabel('Try again').setStyle(ButtonStyle.Primary));
+
+/**
+ * An answer failed a "decline if" rule. The application is saved as denied and posted where decided applications go, with the message the applicant saw,
+ * so the team can still see who was turned away and why. It never reaches the waiting list and nobody is pinged. Returns the message for the applicant.
+ */
+async function autoDecline(guild, member, pos, answers, started, mode, message) {
+  const st = settings(guild.id), now = Date.now();
+  // someone who keeps sending the same failing answer is told every time, but only the first is posted for the team in an hour
+  const lately = await database.selectOne("SELECT id FROM applications WHERE guild_id = ? AND user_id = ? AND position = ? AND status = 'denied' AND decided_by IS NULL AND submitted_at > ?", [guild.id, member.id, pos.id, now - 3_600_000]);
+  const saved = lately ? false : await database.run('INSERT INTO applications (guild_id, position, user_id, status, answers, submitted_at, decided_at, reason, mode, took) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [guild.id, pos.id, member.id, 'denied', JSON.stringify(answers), now, now, clip(message, 800), mode, started ? now - started : null]);
+  if (saved) {
+    try {
+      const app = await database.selectOne('SELECT * FROM applications WHERE guild_id = ? AND user_id = ? AND submitted_at = ? ORDER BY id DESC LIMIT 1', [guild.id, member.id, now]);
+      const style = pos.decided && DECIDED[pos.decided] ? pos.decided : st.decided;
+      const channel = (style === 'move' ? channelFor(guild, st, pos, 'denied') : null) || channelFor(guild, st, pos, 'review');
+      if (app && channel) {
+        const out = await reviewMessage(guild, st, app, pos, member);
+        const posted = await channel.send({ ...out.send, allowedMentions: { parse: [] } }).catch(err => { log('WARN', 'Declined application post failed', { guild: guild.name, err }); return null; });
+        if (posted) await database.run('UPDATE applications SET review_channel_id = ?, review_message_id = ? WHERE id = ?', [channel.id, posted.id, app.id]);
+      }
+      await logEvent(guild, st, 'denied', { text: `${member} was declined automatically for **${pos.label}** (application ${app?.id}).\n**Message the applicant saw:** ${clip(message, 600)}`, colour: 0xED4245 });
+    } catch (err) { log('WARN', 'Declined application not recorded', { guild: guild.name, err }); }
+  }
+  return `Your **${pos.label}** application was declined. ${message}`;
+}
+
+async function formPart(interaction, posId, n) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId);
   const d = drafts.get(draftKey(interaction, posId));
-  if (!pos || !parts[part] || !d || d.expires < Date.now()) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
-  const base = parts.slice(0, part).reduce((n, p) => n + p.length, 0);
-  d.answers = [...d.answers.slice(0, base), ...parts[part].map((q, i) => ({ q: q.q, a: interaction.fields.getTextInputValue(`q${i}`).trim() }))];
+  if (!pos || !d || d.expires < Date.now() || d.n !== n) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
+  const values = FQ.read(interaction, d.items);
   d.expires = Date.now() + DRAFT_TTL;
-  if (part + 1 < parts.length) {
-    return interaction.reply({ content: `Part ${part + 1} of ${parts.length} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`ap:fc:${posId}:${part + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
+  const bad = FQ.checkBatch(d.items, values);
+  if (bad.length) {
+    d.retry = values;
+    return interaction.reply({ content: `⚠️ Some answers need a change:\n${bad.map(b => `• ${b.text}`).join('\n')}\n\nPress **Try again** and your answers will still be there.`, components: [tryAgainRow(posId, n)], flags: eph });
+  }
+  const no = FQ.firstDecline(d.items, values);
+  d.retry = null;
+  d.items.forEach(({ i }, j) => { d.answers[i] = values[j]; });
+  if (no) {
+    await interaction.deferReply({ flags: eph });
+    drafts.delete(draftKey(interaction, posId));
+    return interaction.editReply({ content: await autoDecline(interaction.guild, interaction.member, pos, givenAnswers(d), d.started, 'form', no) });
+  }
+  const more = FQ.nextBatch(d.qs, d.answers, d.next);
+  for (const i of more.skipped) d.answers[i] = null;
+  if (more.items.length) {
+    d.items = more.items; d.next = more.next; d.n = n + 1;
+    return interaction.reply({ content: `Part ${n + 1} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`ap:fc:${posId}:${n + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
   }
   await interaction.deferReply({ flags: eph });
   drafts.delete(draftKey(interaction, posId));
   const can = await canApply(interaction.guild, interaction.member, st, pos);
   if (!can.ok) return interaction.editReply({ content: `⚠️ ${can.text}` });
-  const r = await submit(interaction.guild, interaction.member, pos, d.answers, d.started, 'form');
+  const r = await submit(interaction.guild, interaction.member, pos, givenAnswers(d), d.started, 'form');
   return interaction.editReply({ content: r.ok ? `Your **${pos.label}** application was sent. You will hear back by direct message.` : `⚠️ ${r.text}` });
 }
 
-async function formContinue(interaction, posId, part) {
-  const st = settings(interaction.guild.id), pos = positionOf(st, posId), parts = pos ? partsOf(pos) : [];
+async function formContinue(interaction, posId, n) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId);
   const d = drafts.get(draftKey(interaction, posId));
-  if (!pos || !parts[part] || !d || d.expires < Date.now()) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
-  return interaction.showModal(formModal(pos, part));
+  if (!pos || !d || d.expires < Date.now() || d.n !== n) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(pos, d.qs, d.items, n));
+}
+
+/** Reopens the window with the answers that were given, after one did not pass its check. */
+async function formRetry(interaction, posId, n) {
+  const st = settings(interaction.guild.id), pos = positionOf(st, posId);
+  const d = drafts.get(draftKey(interaction, posId));
+  if (!pos || !d || d.expires < Date.now() || d.n !== n) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(pos, d.qs, d.items, n, d.retry || []));
 }
 
 async function startDm(interaction, st, pos) {
   const limit = pos.timeLimitMin || 180, n = questionsOf(pos).length;
   const intro = new EmbedBuilder().setColor(0x5865F2).setTitle(`${pos.label} application`)
-    .setDescription(clip(`You are applying in **${interaction.guild.name}**. I will ask ${n} question${n === 1 ? '' : 's'}, one at a time. Answer each one with a message. You have ${limit >= 60 ? `${limit / 60} hour${limit === 60 ? '' : 's'}` : `${limit} minutes`} to finish. Say **skip** for a question that is marked optional.`, 3000));
+    .setDescription(clip(`You are applying in **${interaction.guild.name}**. I will ask ${questionsOf(pos).some(q => q.cond) ? 'up to ' : ''}${n} question${n === 1 ? '' : 's'}, one at a time. Answer each one with a message. You have ${limit >= 60 ? `${limit / 60} hour${limit === 60 ? '' : 's'}` : `${limit} minutes`} to finish. Say **skip** for a question that is marked optional.`, 3000));
   const sent = await interaction.user.send({ embeds: [intro], components: [row(new ButtonBuilder().setCustomId(`ap:dmgo:${interaction.user.id}:${interaction.guild.id}:${pos.id}`).setLabel('Start').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`ap:dmno:${interaction.user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary))] }).catch(() => null);
   if (!sent) return interaction.editReply({ content: '⚠️ I could not send you a direct message. Turn on direct messages from this server (Server menu > Privacy settings), then try again.' });
   return interaction.editReply({ content: 'Check your direct messages. I sent you the questions there.' });
@@ -294,22 +347,57 @@ async function runSession(user, guild, pos) {
   const answers = [];
   try {
     const dm = await user.createDM();
+    const conditional = qs.some(q => q.cond), cancel = () => new ButtonBuilder().setCustomId(`ap:dmno:${user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary);
+    const given = [];   // by question number; null when the question was left out because of an earlier answer
+    let asked = 0;
     for (let i = 0; i < qs.length; i++) {
       if (session.cancelled) return;
-      await dm.send({ content: clip(`**Question ${i + 1} of ${qs.length}**${qs[i].optional ? ' (optional, say **skip** to pass)' : ''}\n${qs[i].q}`, 1900), components: [row(new ButtonBuilder().setCustomId(`ap:dmno:${user.id}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary))] });
-      const reply = await new Promise((resolve) => {
-        const left = deadline - Date.now();
-        if (left <= 0) return resolve(null);
-        session.collector = dm.createMessageCollector({ filter: m => m.author.id === user.id, max: 1, time: left });
-        session.collector.on('end', (c, why) => resolve(why === 'limit' ? c.first() : null));
-      });
-      if (session.cancelled) return;
-      if (!reply) { await dm.send('Time ran out, so the application was cancelled. Press the button in the server to start again.').catch(() => {}); return; }
-      const files = [...reply.attachments.values()].map(a => a.url).join('\n');
-      let a = [reply.content, files].filter(Boolean).join('\n').trim();
-      if (!a) { a = qs[i].optional ? '' : '(no text)'; }
-      if (qs[i].optional && a.toLowerCase() === 'skip') a = '';
-      answers.push({ q: qs[i].q, a: clip(a, 1500) });
+      const q = qs[i];
+      if (q.cond && !FQ.condMet(q.cond, given[q.cond.q - 1])) { given[i] = null; continue; }
+      asked++;
+      const head = `**Question ${asked}${conditional ? '' : ` of ${qs.length}`}**${q.optional ? (q.options ? ' (optional)' : ' (optional, say **skip** to pass)') : ''}`;
+      let a;
+      for (;;) {   // asks again until the answer passes its check
+        const prompt = clip(`${head}\n${q.q}${q.options ? (q.type === 'multi' ? '\nPick one or more from the menu.' : '\nPick one from the menu.') : ''}`, 1900);
+        let components = [row(cancel())];
+        if (q.options) {
+          const menu = new StringSelectMenuBuilder().setCustomId(`ap:dmsel:${user.id}:${i}`).setPlaceholder(q.type === 'multi' ? 'Choose one or more' : 'Choose one')
+            .setMinValues(1).setMaxValues(q.type === 'multi' ? q.options.length : 1).addOptions(q.options.map(o => ({ label: o, value: o })));
+          components = [row(menu), row(...(q.optional ? [new ButtonBuilder().setCustomId(`ap:dmskip:${user.id}:${i}`).setLabel('Skip').setStyle(ButtonStyle.Secondary)] : []), cancel())];
+        }
+        await dm.send({ content: prompt, components });
+        const reply = await new Promise((resolve) => {
+          const left = deadline - Date.now();
+          if (left <= 0) return resolve(null);
+          if (q.options) {
+            session.collector = dm.createMessageComponentCollector({ filter: c => c.user.id === user.id && /^ap:dm(sel|skip):/.test(c.customId), max: 1, time: left });
+            session.collector.on('collect', c => { c.update({ content: `${prompt}\n**Your answer:** ${c.isStringSelectMenu() ? c.values.join(', ') : 'skipped'}`, components: [] }).catch(() => {}); });
+          } else session.collector = dm.createMessageCollector({ filter: m => m.author.id === user.id, max: 1, time: left });
+          session.collector.on('end', (c, why) => resolve(why === 'limit' ? c.first() : null));
+        });
+        if (session.cancelled) return;
+        if (!reply) { await dm.send('Time ran out, so the application was cancelled. Press the button in the server to start again.').catch(() => {}); return; }
+        if (q.options) a = reply.isStringSelectMenu() ? reply.values.filter(v => q.options.includes(v)).join(', ') : '';
+        else {
+          const files = [...reply.attachments.values()].map(x => x.url).join('\n');
+          a = [reply.content, files].filter(Boolean).join('\n').trim();
+          if (!a) a = q.optional ? '' : '(no text)';
+          if (q.optional && a.toLowerCase() === 'skip') a = '';
+          a = clip(a, 1500);
+        }
+        const wrong = FQ.problem(q, a);
+        if (!wrong) break;
+        await dm.send(`⚠️ This answer ${wrong}. Please answer again.`).catch(() => {});
+      }
+      const no = FQ.declined(q, a);
+      given[i] = a;
+      answers.push({ q: q.q, a });
+      if (no) {
+        const member = await guild.members.fetch(user.id).catch(() => null);
+        const said = member ? await autoDecline(guild, member, positionOf(settings(guild.id), pos.id) || pos, answers, started, 'dm', no) : `Your **${pos.label}** application was declined. ${no}`;
+        await dm.send({ content: said }).catch(() => {});
+        return;
+      }
     }
     const st = settings(guild.id), fresh = positionOf(st, pos.id) || pos, member = await guild.members.fetch(user.id).catch(() => null);
     if (!member) { await dm.send('You are no longer in that server, so the application was not sent.').catch(() => {}); return; }
@@ -394,8 +482,9 @@ async function reviewMessage(guild, st, app, pos, member) {
   }
   const blocks = [{ type: 'text', value: lines.join('\n') }, ...answerBlocks(answers)];
   if (decided) {
-    const word = { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn', expired: 'Expired' }[app.status] || app.status;
-    blocks.push({ type: 'text', value: `**${word}** ${app.status === 'withdrawn' ? 'by the applicant' : app.status === 'expired' ? 'with no decision' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**Reason:** ${clip(app.reason, 600)}` : ''}` });
+    const auto = app.status === 'denied' && !app.decided_by;
+    const word = auto ? 'Declined automatically' : { accepted: 'Accepted', denied: 'Denied', withdrawn: 'Withdrawn', expired: 'Expired' }[app.status] || app.status;
+    blocks.push({ type: 'text', value: `**${word}** ${auto ? 'by a rule of this position' : app.status === 'withdrawn' ? 'by the applicant' : app.status === 'expired' ? 'with no decision' : `by <@${app.decided_by}>`} on ${stamp(guild.id, app.decided_at || Date.now())}${app.reason ? `\n**${auto ? 'Message the applicant saw' : 'Reason'}:** ${clip(app.reason, 600)}` : ''}` });
   }
   const colour = { accepted: 0x57F287, denied: 0xED4245, withdrawn: 0x95A5A6, expired: 0x95A5A6 }[app.status] ?? 0x5865F2;
   return looks.render({ title: `${pos?.label || app.position} application`, hint: decided ? null : `Application ${app.id}`, blocks, rows: reviewBar(st, app), label: guild.name }, { style: st.format || 'container', banner: false, colour }, guild);
@@ -575,9 +664,9 @@ async function statsOf(guild, position = null) {
   if (!by.length) return { embeds: [embedOf('Application numbers', 'No applications yet.')], flags: eph };
   const per = new Map();
   for (const r of by) { const cur = per.get(r.position) || { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 }; cur[r.status] = Number(r.n); per.set(r.position, cur); }
-  const decided = await database.selectOne(`SELECT AVG(decided_at - submitted_at) AS t FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL`, arg);
+  const decided = await database.selectOne(`SELECT AVG(decided_at - submitted_at) AS t FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL AND decided_by IS NOT NULL`, arg);
   const took = await database.selectOne(`SELECT AVG(took) AS t FROM applications WHERE ${where} AND took IS NOT NULL`, arg);
-  const recent = (await database.selectAll(`SELECT submitted_at, decided_at FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL AND decided_at > ? ORDER BY id DESC LIMIT 5000`, [...arg, Date.now() - 30 * 86_400_000]))
+  const recent = (await database.selectAll(`SELECT submitted_at, decided_at FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL AND decided_by IS NOT NULL AND decided_at > ? ORDER BY id DESC LIMIT 5000`, [...arg, Date.now() - 30 * 86_400_000]))
     .map(r => Number(r.decided_at) - Number(r.submitted_at)).filter(ms => ms >= 0).sort((x, y) => x - y);
   const oldest = await database.selectOne(`SELECT COUNT(*) AS n, MIN(submitted_at) AS first FROM applications WHERE ${where} AND status = 'pending'`, arg);
   const all = { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 };
@@ -661,6 +750,7 @@ async function handle(interaction) {
   try {
     if (action === 'dmgo') { await dmGo(interaction, a, b, c); return true; }
     if (action === 'dmno') { await dmNo(interaction, a); return true; }
+    if (action === 'dmsel' || action === 'dmskip') return true;   // answered by the running application, which is listening for these
     if (action === 'wd') { await withdraw(interaction, a); return true; }
     if (!interaction.guild) return false;
     const features = require('./features');
@@ -669,6 +759,7 @@ async function handle(interaction) {
     if (action === 'menu' && interaction.isStringSelectMenu()) { await start(interaction, a, interaction.values[0]); return true; }
     if (action === 'fm' && interaction.isModalSubmit()) { await formPart(interaction, a, Number(b) || 0); return true; }
     if (action === 'fc') { await formContinue(interaction, a, Number(b) || 0); return true; }
+    if (action === 'fr') { await formRetry(interaction, a, Number(b) || 0); return true; }
     if (action === 'a') { await decide(interaction, a, 'accepted'); return true; }
     if (action === 'd') { await decide(interaction, a, 'denied'); return true; }
     if (action === 'ar' || action === 'dr') {
@@ -741,8 +832,8 @@ function startTicker(client) {
 }
 
 module.exports = {
-  REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_DM_QUESTIONS,
-  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, isStaff, may, answerBlocks, MAX_BLOCKED,
+  REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_FORM_PARTS, MAX_DM_QUESTIONS,
+  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, givenAnswers, isStaff, may, answerBlocks, MAX_BLOCKED,
   pendingList, reviewOne, historyOf, statsOf, block, unblock, blockedList, exportOf,
   panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, remindSweep, channelFor, isReady, REASON_KINDS, MAX_REASONS, mine, chooser, start, sessions, drafts, canApply,
 };

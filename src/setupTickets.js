@@ -25,6 +25,7 @@ const {
 } = require('discord.js');
 const kit = require('./setupKit');
 const T = require('./tickets');
+const FQ = require('./formQuestions');
 const looks = require('./ui/looks');
 const database = require('./database');
 const { setGuildConfig } = require('./guildConfig');
@@ -110,8 +111,11 @@ function viewMore(guild, note) {
 
 const formText = (cat) => {
   const parts = T.formsOf(cat);
-  return parts.length ? parts.map(p => p.map(q => `${q.q}${q.long === false ? ' (short)' : ''}${q.optional ? ' (optional)' : ''}`).join('\n')).join('\n---\n') : '';
+  return parts.length ? parts.map(p => p.map(FQ.lineText).join('\n')).join('\n---\n') : '';
 };
+
+/** The questions numbered the way a condition counts them. */
+const questionList = (parts) => `${parts.flat().length} in ${parts.length} part${parts.length === 1 ? '' : 's'}\n${FQ.listText(parts.flat())}`;
 
 function viewCats(guild, key, note) {
   const st = T.settings(guild.id), cat = T.categoryOf(st, key) || st.categories[0] || null;
@@ -121,7 +125,7 @@ function viewCats(guild, key, note) {
     intro: cat ? 'The kinds of ticket members can open. Pick one to change it.' : 'Add the first kind of ticket from a preset. You can change everything afterwards.',
     fields: cat ? [
       ['Name', catLine(cat)], ['Description', cat.desc || '*none*'], ['Hours', cat.hours || '*not shown*'],
-      ['Questions', parts.length ? `${parts.reduce((n, p) => n + p.length, 0)} in ${parts.length} part${parts.length === 1 ? '' : 's'}` : 'None, opens straight away'],
+      ['Questions', parts.length ? questionList(parts) : 'None, opens straight away'], ['Question options', FQ.syntaxHelp()],
       ['Staff', cat.staffRoleIds?.length ? roles(cat.staffRoleIds) : 'The server staff roles'], ['Status', cat.open === false ? 'Closed to new tickets' : 'Open'],
       ['Auto replies', (cat.autoReplies || []).length ? `${cat.autoReplies.length} set` : 'None'],
       ['Own channels', [cat.openCategoryId || cat.closedCategoryId ? 'its own categories' : null, cat.logChannelId ? 'a log' : null, cat.transcriptChannelId ? 'transcripts' : null].filter(Boolean).join(', ') || 'None, it uses the server\'s'],
@@ -137,7 +141,7 @@ function viewCats(guild, key, note) {
   if (st.categories.length < T.MAX_CATEGORIES) {
     comps.push(menu('setup:tickets:cadd', 'Add a category…', [...Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji })), { label: 'Blank category', value: 'blank', description: 'Start empty' }]));
   }
-  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'], extra: cat ? [button(`setup:tickets:ar:${cat.key}`, `Auto replies${(cat.autoReplies || []).length ? ` (${cat.autoReplies.length})` : ''}`), button(`setup:tickets:cch:${cat.key}`, 'Channels')] : [] }));
+  comps.push(bar({ preview: cat ? `setup:tickets:cpv:${cat.key}` : null, back: ['tickets', 'Back'], extra: cat ? [button(`setup:tickets:ar:${cat.key}`, `Auto replies${(cat.autoReplies || []).length ? ` (${cat.autoReplies.length})` : ''}`), button(`setup:tickets:cch:${cat.key}`, 'Channels'), button(`setup:tickets:hp:${cat.key}`, `Before opening${T.helpOf(cat).on ? ' (on)' : ''}`)] : [] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
@@ -148,7 +152,7 @@ function detailsModal(cat) {
 }
 function questionsModal(cat) {
   return new ModalBuilder().setCustomId(`setup:tickets:cqm:${cat.key}`).setTitle('Questions').addComponents(
-    input('q', 'One question per line (5 a part, 4 parts)', TextInputStyle.Paragraph, formText(cat), 2000, 'What do you need help with?\nAdd (short) for a one-line answer, (optional) to allow a blank\nA line of --- starts the next part'));
+    input('q', 'One question per line', TextInputStyle.Paragraph, formText(cat), 4000, 'Platform? (choice: PC / Xbox)\nDetails (min 50) (optional)\nConsole? (choice: A / B) (if 1 = Xbox)'));
 }
 function welcomeModal(cat) {
   const w = cat.welcome || {};
@@ -161,18 +165,15 @@ function welcomeModal(cat) {
 function parseQuestions(text) {
   const parts = String(text || '').split(/^\s*-{3,}\s*$/m).map(p => p.split('\n').map(l => l.trim()).filter(Boolean)).filter(p => p.length);
   if (parts.length > T.MAX_FORM_PARTS) return { error: `A form can have at most ${T.MAX_FORM_PARTS} parts.` };
+  for (const p of parts) if (p.length > T.MAX_Q) return { error: `A part can hold at most ${T.MAX_Q} questions. Start the next part with a line of three dashes.` };
+  const r = FQ.parseLines(parts.flat(), { limit: 200 });
+  if (r.error) return { error: r.error };
   const forms = [];
-  for (const p of parts) {
-    if (p.length > T.MAX_Q) return { error: `A part can hold at most ${T.MAX_Q} questions. Start the next part with a line of three dashes.` };
-    forms.push(p.map(line => {
-      let q = line, long = true, optional = false;
-      for (let i = 0; i < 2; i++) {
-        if (/\(short\)\s*$/i.test(q)) { long = false; q = q.replace(/\s*\(short\)\s*$/i, ''); }
-        if (/\(optional\)\s*$/i.test(q)) { optional = true; q = q.replace(/\s*\(optional\)\s*$/i, ''); }
-      }
-      return { q: q.slice(0, 200), long, ...(optional ? { optional: true } : {}) };
-    }));
-  }
+  let at = 0;
+  for (const p of parts) { forms.push(r.questions.slice(at, at + p.length)); at += p.length; }
+  const breaks = new Set(forms.map((_, k) => forms.slice(0, k).reduce((n, f) => n + f.length, 0)));
+  const need = FQ.partCount(r.questions, { breaks });
+  if (need > T.MAX_FORM_PARTS) return { error: `With the conditions, this form would need ${need} parts, and the limit is ${T.MAX_FORM_PARTS}. A question that depends on an answer is asked in a later part than the one it depends on, so use fewer of them or put them together.` };
   return { forms };
 }
 
@@ -249,10 +250,10 @@ function viewEscalate(guild, note) {
   const embed = screen({ section: SECTION, title: 'Escalate', state: on ? 'on' : 'off', note,
     intro: 'Staff send a ticket on to another kind of ticket and its team, with a reason. It works from the Escalate button inside a ticket and from `/ticket escalate`.',
     fields: [['Escalate button', on ? 'Shown in tickets' : 'Hidden, so only `/ticket escalate` works'], ['Hand the ticket back', e.unclaim ? 'Yes, it is free to claim again' : 'No, whoever claimed it keeps it'],
-      ['Rename the ticket', e.rename ? `Yes, using the name pattern \`${st.namePattern}\`` : 'No'], ['Message in the ticket', e.message ? short(e.message, 300) : 'The default: who escalated it, where to, and the reason'], ['Words you can use', `\`${ESCALATE_WORDS}\``]] });
+      ['Rename the ticket', e.rename ? `Yes, using the name pattern \`${st.namePattern}\`` : 'No'], ['Post the new kind\'s welcome', e.welcome ? 'Yes, its welcome title and text are posted after the escalation message' : 'No'], ['Message in the ticket', e.message ? short(e.message, 300) : 'The default: who escalated it, where to, and the reason'], ['Words you can use', `\`${ESCALATE_WORDS}\``]] });
   return { embeds: [embed], components: [
     row(button('setup:tickets:esb', on ? 'Button: shown' : 'Button: hidden', on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esu', `Hand back: ${e.unclaim ? 'on' : 'off'}`, e.unclaim ? ButtonStyle.Success : ButtonStyle.Secondary),
-      button('setup:tickets:esr', `Rename: ${e.rename ? 'on' : 'off'}`, e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
+      button('setup:tickets:esr', `Rename: ${e.rename ? 'on' : 'off'}`, e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esw', `New welcome: ${e.welcome ? 'on' : 'off'}`, e.welcome ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
     bar({ preview: 'setup:tickets:espv', back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -512,6 +513,35 @@ const ruleModal = (id, title, r = {}) => new ModalBuilder().setCustomId(id).setT
   input('text', 'What I answer', TextInputStyle.Paragraph, r.text, 1500, 'Roles come back once you finish verification. If it has been more than 5 minutes, press the verify button again.', true),
   input('repeat', 'Repeat: once, or minutes between answers', TextInputStyle.Short, r.once === false ? String(r.gapMin || 10) : 'once', 4, 'once'));
 
+// ---------- help before a ticket opens ----------
+const helpModalOf = (id, title, e = {}) => new ModalBuilder().setCustomId(id).setTitle(title).addComponents(
+  input('name', 'Name (only you see it)', TextInputStyle.Short, e.name, 40, 'Verification help', true),
+  input('words', 'Words or phrases, one per line', TextInputStyle.Paragraph, wordsText(e), 600, 'verify\nverification\nrole missing', true),
+  input('text', 'The answer people get', TextInputStyle.Paragraph, e.text, 1500, 'Roles come back once you finish verification. Press the verify button again if it has been a few minutes.', true));
+
+function viewHelp(guild, catKey, entryKey, note) {
+  const st = T.settings(guild.id), cat = T.categoryOf(st, catKey);
+  if (!cat) return viewCats(guild, null, noteBad('That category no longer exists.'));
+  const h = T.helpOf(cat), entry = h.entries.find(e => e.key === entryKey) || null, usable = !!(h.text || h.entries.length);
+  const embed = screen({
+    section: SECTION, title: `Before opening · ${cat.label}`, state: h.on && usable ? 'on' : 'off', note,
+    intro: 'Shown to a member after they press this category\'s button and before the form. They can read it, or type a few words to get an answer, and they can always carry on to open the ticket.',
+    fields: [
+      ['Status', h.on ? (usable ? 'On' : 'On, but there is nothing to show yet') : 'Off'],
+      ['Message', h.text ? clip(h.text, 500) : '*none. Without one, members go straight to typing a few words.*'],
+      ...(h.entries.length ? h.entries.map(e => [e.name || 'Answer', `${(e.words || []).slice(0, 6).map(w => `\`${w}\``).join(' ')}${(e.words || []).length > 6 ? ' …' : ''}`]) : [['Answers', 'None yet. Press **Add answer**.']]),
+      ['So far', `Answers shown: **${h.stats.shown}** · solved without a ticket: **${h.stats.solved}** · opened a ticket anyway: **${h.stats.opened}**`],
+    ].slice(0, 24),
+  });
+  const comps = [];
+  if (h.entries.length) comps.push(menu(`setup:tickets:hppick:${catKey}`, 'Pick an answer to change…', h.entries.map(e => ({ label: clip(e.name || 'Answer', 100), value: e.key, description: clip((e.words || []).join(', '), 100) || undefined, default: entry?.key === e.key }))));
+  comps.push(row(button(`setup:tickets:hpon:${catKey}`, h.on ? 'On' : 'Off', h.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:tickets:hpmsg:${catKey}`, 'Message', ButtonStyle.Primary),
+    button(`setup:tickets:hpadd:${catKey}`, 'Add answer', ButtonStyle.Primary, h.entries.length >= T.MAX_HELP_ENTRIES), button(`setup:tickets:hped:${catKey}.${entry?.key || ''}`, 'Edit', ButtonStyle.Secondary, !entry),
+    button(`setup:tickets:hpdel:${catKey}.${entry?.key || ''}`, 'Delete', ButtonStyle.Danger, !entry)));
+  comps.push(bar({ preview: usable ? `setup:tickets:hppv:${catKey}` : null, back: [`tickets:cats:${catKey}`, 'Back'], extra: [button(`setup:tickets:hptest:${catKey}`, 'Try a message', ButtonStyle.Secondary, !h.entries.length), button(`setup:tickets:hpclr:${catKey}`, 'Reset counts', ButtonStyle.Secondary, !(h.stats.shown || h.stats.solved || h.stats.opened))] }));
+  return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
 // ---------- saved replies ----------
 const MAX_SAVED = 25;
 function viewSaved(guild, key, note) {
@@ -586,10 +616,11 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'closing') return respond(interaction, viewClosing(guild));
   if (action === 'more') return respond(interaction, viewMore(guild));
   if (action === 'esc') return respond(interaction, viewEscalate(guild));
-  if (['esu', 'esr', 'esb'].includes(action)) {
+  if (['esu', 'esr', 'esw', 'esb'].includes(action)) {
     await upd();
+    const field = { esu: 'unclaim', esr: 'rename', esw: 'welcome' }[action];
     if (action === 'esb') setBtnLook('o-escalate', { on: !T.buttonLook(st(), 'escalate').on });
-    else patch({ escalate: { ...st().escalate, [action === 'esu' ? 'unclaim' : 'rename']: !st().escalate[action === 'esu' ? 'unclaim' : 'rename'] } });
+    else patch({ escalate: { ...st().escalate, [field]: !st().escalate[field] } });
     done(`escalate ${action}`); return respond(interaction, viewEscalate(guild, noteGood('Saved.')));
   }
   if (action === 'esm') return interaction.showModal(new ModalBuilder().setCustomId('setup:tickets:esmm').setTitle('Escalate message').addComponents(
@@ -934,6 +965,49 @@ async function handle(interaction, { guild, by, action, arg }) {
     done('panel posted', panel.id); return respond(interaction, viewWiz(guild, 6, noteGood(`Posted in <#${panel.channelId}>.`)));
   }
   if (action === 'wtg') { await upd(); patch({ on: true }); done('tickets on'); return respond(interaction, viewWiz(guild, 6, noteGood('Tickets are on.'))); }
+
+  // help before a ticket opens
+  if (action === 'hp') return respond(interaction, viewHelp(guild, arg));
+  if (action === 'hppick') { await upd(); return respond(interaction, viewHelp(guild, arg, interaction.values[0])); }
+  if (['hpon', 'hpmsg', 'hpmsgm', 'hpadd', 'hped', 'hpdel', 'hppv', 'hptest', 'hptestm', 'hpclr', 'hpadm', 'hpem'].includes(action)) {
+    const [catKey, entryKey] = String(arg || '').split('.'), cat = T.categoryOf(st(), catKey);
+    if (!cat) return cats(null, noteBad('That category no longer exists.'));
+    const h = T.helpOf(cat), entry = h.entries.find(e => e.key === entryKey) || null;
+    const view = (note, key) => respond(interaction, viewHelp(guild, catKey, key === undefined ? entryKey : key, note));
+    // the stored help keeps the counts and any entry that was not valid, so only the part being changed is replaced
+    const saveHelp = (obj) => setCat(catKey, { help: { ...(cat.help || {}), ...obj } });
+    if (action === 'hpon') {
+      if (!h.on && !h.text && !h.entries.length) return view(noteBad('Add a message or an answer first.'));
+      await upd(); saveHelp({ on: !h.on }); done(`help before opening ${h.on ? 'off' : 'on'}`, cat.label);
+      return view(noteGood(h.on ? 'Off. Members go straight to the form.' : 'On.'));
+    }
+    if (action === 'hpmsg') return interaction.showModal(new ModalBuilder().setCustomId(`setup:tickets:hpmsgm:${catKey}`).setTitle('Message before opening').addComponents(
+      input('text', 'Message (blank = none)', TextInputStyle.Paragraph, h.text, 1500, 'Check #faq first. Most questions are answered there.\nYou can use {user}, {category} and {server}.')));
+    if (action === 'hpmsgm') { saveHelp({ text: text('text') }); done('help message', cat.label); return view(noteGood(text('text') ? 'Saved.' : 'Message removed.')); }
+    if (action === 'hpadd') return interaction.showModal(helpModalOf(`setup:tickets:hpadm:${catKey}`, 'Add answer'));
+    if (['hpadm', 'hpem'].includes(action)) {
+      const name = text('name'), words = parseWords(text('words')), body = text('text');
+      if (!name || !words.length || !body) return view(noteBad('An answer needs a name, at least one word and a message.'), action === 'hpem' ? entryKey : null);
+      if (action === 'hpadm') {
+        if (h.entries.length >= T.MAX_HELP_ENTRIES) return view(noteBad(`A category can have ${T.MAX_HELP_ENTRIES} answers.`), null);
+        const key = T.newKey(h.entries, name); saveHelp({ entries: [...h.entries, { key, name, words, text: body }] }); done('help answer added', `${cat.label}: ${name}`);
+        return view(noteGood('Added. Try it with **Try a message**.'), key);
+      }
+      if (!entry) return view(noteBad('That answer no longer exists.'), null);
+      saveHelp({ entries: h.entries.map(e => (e.key === entry.key ? { ...e, name, words, text: body } : e)) }); done('help answer changed', `${cat.label}: ${name}`);
+      return view(noteGood('Saved.'), entry.key);
+    }
+    if (action === 'hptest') return interaction.showModal(new ModalBuilder().setCustomId(`setup:tickets:hptestm:${catKey}`).setTitle('Try a message').addComponents(input('msg', 'What the person writes', TextInputStyle.Paragraph, '', 300, 'how do i get my role back', true)));
+    if (action === 'hptestm') { const hit = h.entries.find(e => T.hits(e, text('msg'))); return view(hit ? noteGood(`That would show **${hit.name}**.`) : noteBad('No answer matches that, so the member would be offered the ticket.'), null); }
+    if (action === 'hpclr') { await upd(); saveHelp({ stats: { shown: 0, solved: 0, opened: 0 } }); done('help counts reset', cat.label); return view(noteGood('Counts reset.')); }
+    if (action === 'hppv') {
+      const body = [h.text ? `**Before you open a ticket**\n${T.fill(h.text, { user: 'Alex', category: cat.label, server: guild.name })}` : null, h.entries.length ? '*Members can type a few words to get an answer.*' : null].filter(Boolean).join('\n\n').slice(0, 1900);
+      return interaction.reply(eph({ content: body || 'Nothing to show yet.' }));
+    }
+    if (!entry) return view(noteBad('Pick an answer first.'), null);
+    if (action === 'hped') return interaction.showModal(helpModalOf(`setup:tickets:hpem:${catKey}.${entry.key}`, 'Edit answer', entry));
+    if (action === 'hpdel') { await upd(); saveHelp({ entries: h.entries.filter(e => e.key !== entry.key) }); done('help answer deleted', `${cat.label}: ${entry.name}`); return view(noteGood('Deleted.'), null); }
+  }
 
   // automatic replies
   if (action === 'ar') return respond(interaction, viewAuto(guild, arg));

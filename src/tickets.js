@@ -24,6 +24,7 @@ const looks = require('./ui/looks');
 const { log } = require('./logger');
 const { sentFrom } = require('./serverButton');
 const { duration } = require('./duration');
+const FQ = require('./formQuestions');
 
 const eph = [MessageFlags.Ephemeral];
 const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
@@ -92,7 +93,7 @@ const DEFAULTS = {
   transcript: { format: 'html', to: 'log', days: 90, auto: true }, rating: false,
   buttons: {}, closedButtons: {}, events: {}, categories: [], panels: [],
   transcriptChannelId: null, replies: [], eventChannels: {}, deleteClosedDays: 0,
-  escalate: { unclaim: true, rename: true, message: '' },
+  escalate: { unclaim: true, rename: true, welcome: false, message: '' },
 };
 
 function settings(guildId) {
@@ -237,13 +238,17 @@ const DRAFT_TTL = 20 * 60_000;
 const draftKey = (i, cat) => `${i.guild.id}:${i.user.id}:${cat}`;
 const sweepDrafts = () => { const now = Date.now(); for (const [k, v] of drafts) if (v.expires < now) drafts.delete(k); };
 
-const formsOf = (cat) => (Array.isArray(cat.forms) ? cat.forms : []).map(part => (Array.isArray(part) ? part : []).filter(q => q?.q).slice(0, MAX_Q)).filter(p => p.length).slice(0, MAX_FORM_PARTS);
+const formsOf = (cat) => (Array.isArray(cat.forms) ? cat.forms : []).map(part => (Array.isArray(part) ? part : []).map(q => FQ.clean(q, 200)).filter(Boolean).slice(0, MAX_Q)).filter(p => p.length).slice(0, MAX_FORM_PARTS);
+/** The form as one list of questions, plus where each typed part starts. Conditions count the questions from 1 across the whole list. */
+function flatForm(cat) {
+  const qs = [], breaks = new Set();
+  for (const part of formsOf(cat)) { breaks.add(qs.length); qs.push(...part); }
+  return { qs, breaks };
+}
+const formOpts = (form) => ({ breaks: form.breaks });
 
-function formModal(cat, part) {
-  const forms = formsOf(cat), qs = forms[part] || [];
-  const m = new ModalBuilder().setCustomId(`tk:fm:${cat.key}:${part}`).setTitle(clip(forms.length > 1 ? `${cat.label} (${part + 1} of ${forms.length})` : cat.label, 45));
-  m.addComponents(...qs.map((q, i) => row(new TextInputBuilder().setCustomId(`q${i}`).setLabel(clip(q.q, 45)).setPlaceholder(q.q.length > 45 ? clip(q.q, 100) : '').setStyle(q.long ? TextInputStyle.Paragraph : TextInputStyle.Short).setRequired(q.optional !== true).setMaxLength(q.long ? 1000 : 200))));
-  return m;
+function formModal(cat, form, items, n, values) {
+  return FQ.modal({ customId: `tk:fm:${cat.key}:${n}`, title: FQ.title(cat.label, n, form.qs, formOpts(form)), items, values, isLong: q => !!q.long, longMax: 1000, shortMax: 200 });
 }
 
 async function countOpen(guildId, userId, category = null) {
@@ -272,33 +277,149 @@ async function start(interaction, panelId, catKey) {
   if (!cat) return interaction.reply({ content: 'That kind of ticket was removed. Ask a server admin to repost the panel.', flags: eph });
   const can = await canOpen(interaction, st, cat);
   if (!can.ok) return interaction.reply({ content: `⚠️ ${can.text}`, flags: eph });
+  const help = helpOf(cat);
+  if (help.on && (help.text || help.entries.length)) return helpFirst(interaction, panelId, cat, help);
+  return openFlow(interaction, st, cat, panelId);
+}
+
+/** Shows the form, or opens the ticket straight away. `fromMessage` is true when the person pressed a button on a help message. */
+async function openFlow(interaction, st, cat, panelId, fromMessage = false) {
   sweepDrafts();
-  drafts.set(draftKey(interaction, cat.key), { answers: [], panel: panelId, expires: Date.now() + DRAFT_TTL });
-  if (formsOf(cat).length) return interaction.showModal(formModal(cat, 0));
-  await interaction.deferReply({ flags: eph });
+  const form = flatForm(cat), first = FQ.nextBatch(form.qs, [], 0, formOpts(form));
+  drafts.set(draftKey(interaction, cat.key), { answers: [], form, items: first.items, next: first.next, n: 0, panel: panelId, expires: Date.now() + DRAFT_TTL });
+  if (first.items.length) return interaction.showModal(formModal(cat, form, first.items, 0));
+  if (fromMessage) await interaction.update({ content: 'Opening your ticket…', components: [] });
+  else await interaction.deferReply({ flags: eph });
   return create(interaction, st, cat, panelId, []);
 }
 
-async function formPart(interaction, catKey, part) {
-  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey), forms = cat ? formsOf(cat) : [];
+// ---------- help before a ticket opens ----------
+const MAX_HELP_ENTRIES = 10;
+/** What a category shows people before opening a ticket: a fixed message and/or answers matched to what they type. Off unless switched on. */
+function helpOf(cat) {
+  const h = cat?.help && typeof cat.help === 'object' ? cat.help : {}, n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+  return {
+    on: h.on === true, text: clip(String(h.text || ''), 1500),
+    entries: (Array.isArray(h.entries) ? h.entries : []).filter(e => e?.key && e.text && (e.words || []).length).slice(0, MAX_HELP_ENTRIES),
+    stats: { shown: n(h.stats?.shown), solved: n(h.stats?.solved), opened: n(h.stats?.opened) },
+  };
+}
+const helpPending = new Map();   // `${guild}\n${category}` -> { shown, solved, opened } not yet saved
+let helpTimer = null;
+/** Saves the counts that were waiting. They are kept for a short while and saved together, because every save writes the whole settings file. */
+function helpFlush() {
+  helpTimer = null;
+  const batch = [...helpPending]; helpPending.clear();
+  const byGuild = new Map();
+  for (const [key, add] of batch) { const [g, c] = key.split('\n'); if (!byGuild.has(g)) byGuild.set(g, []); byGuild.get(g).push([c, add]); }
+  for (const [guildId, list] of byGuild) {
+    try {
+      const st = settings(guildId);
+      save(guildId, { categories: st.categories.map(c => {
+        const add = list.find(([k]) => k === c.key)?.[1]; if (!add) return c;
+        const now = helpOf(c).stats;
+        return { ...c, help: { ...(c.help || {}), stats: { shown: now.shown + add.shown, solved: now.solved + add.solved, opened: now.opened + add.opened } } };
+      }) });
+    } catch (err) { log('WARN', 'Help counts not saved', { err }); }
+  }
+}
+/** Counts one of shown, solved or opened for a category. Counting never stops anyone opening a ticket. */
+function helpCount(guildId, catKey, what) {
+  const key = `${guildId}\n${catKey}`, cur = helpPending.get(key) || { shown: 0, solved: 0, opened: 0 };
+  cur[what]++; helpPending.set(key, cur);
+  if (!helpTimer) { helpTimer = setTimeout(helpFlush, 30_000); helpTimer.unref?.(); }
+}
+const helpVars = (i, cat) => ({ user: i.member?.displayName || i.user.username, category: cat.label, server: i.guild.name, number: '', id: '', staff: '' });
+
+function helpModal(cat, panelId) {
+  return new ModalBuilder().setCustomId(`tk:hm:${cat.key}:${panelId}`).setTitle(clip(`${cat.label}: quick help`, 45)).addComponents(
+    row(new TextInputBuilder().setCustomId('q').setLabel('What do you need help with?').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(300).setPlaceholder('A few words is enough')));
+}
+
+async function helpFirst(interaction, panelId, cat, help) {
+  if (!help.text) return interaction.showModal(helpModal(cat, panelId));
+  const buttons = [new ButtonBuilder().setCustomId(`tk:hc:${cat.key}:${panelId}`).setLabel('Continue').setStyle(ButtonStyle.Primary)];
+  if (help.entries.length) buttons.push(new ButtonBuilder().setCustomId(`tk:hs:${cat.key}:${panelId}`).setLabel('Search for an answer').setStyle(ButtonStyle.Secondary));
+  return interaction.reply({ content: clip(`**Before you open a ticket**\n${fill(help.text, helpVars(interaction, cat))}`, 1950), components: [row(...buttons)], flags: eph, allowedMentions: { parse: [] } });
+}
+
+/** Opens the ticket flow after the help message: checks the rules again, then shows the form or opens the ticket. */
+async function helpContinue(interaction, catKey, panelId, counted = false) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
+  if (!cat) return interaction.update({ content: 'That kind of ticket was removed. Ask a server admin to repost the panel.', components: [] });
+  if (!require('./features').on('tickets', interaction.guild.id)) return interaction.update({ content: 'Tickets are switched off in this server right now.', components: [] });
+  const can = await canOpen(interaction, st, cat);
+  if (!can.ok) return interaction.update({ content: `⚠️ ${can.text}`, components: [] });
+  if (counted) helpCount(interaction.guild.id, catKey, 'opened');
+  return openFlow(interaction, st, cat, panelId, true);
+}
+
+async function helpSearch(interaction, catKey, panelId) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
+  if (!cat) return interaction.update({ content: 'That kind of ticket was removed. Ask a server admin to repost the panel.', components: [] });
+  return interaction.showModal(helpModal(cat, panelId));
+}
+
+/** What the person typed in the help window: show the first answer that matches, or offer to open the ticket. */
+async function helpAnswer(interaction, catKey, panelId) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
+  if (!cat) return interaction.reply({ content: 'That kind of ticket was removed. Ask a server admin to repost the panel.', flags: eph });
+  const text = interaction.fields.getTextInputValue('q'), entry = helpOf(cat).entries.find(e => hits(e, text));
+  if (!entry) {
+    return interaction.reply({ content: 'I could not find a quick answer for that. You can open a ticket and the team will help.', components: [row(new ButtonBuilder().setCustomId(`tk:hn:${cat.key}:${panelId}`).setLabel('Open a ticket').setStyle(ButtonStyle.Primary))], flags: eph });
+  }
+  helpCount(interaction.guild.id, cat.key, 'shown');
+  return interaction.reply({ content: clip(`**${entry.name || 'Help'}**\n${fill(entry.text, helpVars(interaction, cat))}`, 1950), allowedMentions: { parse: [] }, flags: eph,
+    components: [row(new ButtonBuilder().setCustomId(`tk:hy:${cat.key}:${entry.key}`).setLabel('That solved it').setStyle(ButtonStyle.Success), new ButtonBuilder().setCustomId(`tk:ha:${cat.key}:${panelId}`).setLabel('Open a ticket anyway').setStyle(ButtonStyle.Secondary))] });
+}
+
+async function helpSolved(interaction, catKey) {
+  helpCount(interaction.guild.id, catKey, 'solved');
+  return interaction.update({ content: 'Glad that helped. No ticket was opened.', components: [] });
+}
+
+/** The answers given so far, in question order, leaving out the questions that were not asked. */
+const givenAnswers = (d) => d.form.qs.map((q, i) => (d.answers[i] === null || d.answers[i] === undefined ? null : { q: q.q, a: d.answers[i] })).filter(Boolean);
+
+const tryAgainRow = (catKey, n) => row(new ButtonBuilder().setCustomId(`tk:fr:${catKey}:${n}`).setLabel('Try again').setStyle(ButtonStyle.Primary));
+
+async function formPart(interaction, catKey, n) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
   const d = drafts.get(draftKey(interaction, catKey));
-  if (!cat || !forms[part] || !d || d.expires < Date.now()) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
-  const answers = forms[part].map((q, i) => ({ q: q.q, a: interaction.fields.getTextInputValue(`q${i}`).trim() }));
-  d.answers = [...d.answers.slice(0, forms.slice(0, part).reduce((n, p) => n + p.length, 0)), ...answers];
+  if (!cat || !d || d.expires < Date.now() || d.n !== n) return interaction.reply({ content: 'That form expired. Press the button on the panel again.', flags: eph });
+  const values = FQ.read(interaction, d.items);
   d.expires = Date.now() + DRAFT_TTL;
-  if (part + 1 < forms.length) {
-    return interaction.reply({ content: `Part ${part + 1} of ${forms.length} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`tk:fc:${catKey}:${part + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
+  const bad = FQ.checkBatch(d.items, values);
+  if (bad.length) {
+    d.retry = values;
+    return interaction.reply({ content: `⚠️ Some answers need a change:\n${bad.map(b => `• ${b.text}`).join('\n')}\n\nPress **Try again** and your answers will still be there.`, components: [tryAgainRow(catKey, n)], flags: eph });
+  }
+  d.retry = null;
+  d.items.forEach(({ i }, j) => { d.answers[i] = values[j]; });
+  const more = FQ.nextBatch(d.form.qs, d.answers, d.next, formOpts(d.form));
+  for (const i of more.skipped) d.answers[i] = null;
+  if (more.items.length) {
+    d.items = more.items; d.next = more.next; d.n = n + 1;
+    return interaction.reply({ content: `Part ${n + 1} saved. Press Continue for the next questions.`, components: [row(new ButtonBuilder().setCustomId(`tk:fc:${catKey}:${n + 1}`).setLabel('Continue').setStyle(ButtonStyle.Primary))], flags: eph });
   }
   await interaction.deferReply({ flags: eph });
   drafts.delete(draftKey(interaction, catKey));
-  return create(interaction, st, cat, d.panel, d.answers);
+  return create(interaction, st, cat, d.panel, givenAnswers(d));
 }
 
-async function formContinue(interaction, catKey, part) {
-  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey), forms = cat ? formsOf(cat) : [];
+async function formContinue(interaction, catKey, n) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
   const d = drafts.get(draftKey(interaction, catKey));
-  if (!cat || !forms[part] || !d || d.expires < Date.now()) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
-  return interaction.showModal(formModal(cat, part));
+  if (!cat || !d || d.expires < Date.now() || d.n !== n) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(cat, d.form, d.items, n));
+}
+
+/** Reopens the window with the answers that were given, after one did not pass its check. */
+async function formRetry(interaction, catKey, n) {
+  const st = settings(interaction.guild.id), cat = categoryOf(st, catKey);
+  const d = drafts.get(draftKey(interaction, catKey));
+  if (!cat || !d || d.expires < Date.now() || d.n !== n) return interaction.update({ content: 'That form expired. Press the button on the panel again.', components: [] });
+  return interaction.showModal(formModal(cat, d.form, d.items, n, d.retry || []));
 }
 
 async function nextNumber(guildId) {
@@ -390,6 +511,7 @@ const priorityOf = (t) => (PRIORITIES[t?.priority] ? t.priority : 'normal');
  * the priority, the staff) and one block for every answer to the form, then the buttons. Each block is its own section so the
  * answers have room around them.
  */
+const WELCOME_TEXT = 'Thanks for opening a ticket, {user}. Someone from the team will be with you soon. Tell us as much as you can while you wait.';
 function welcomeRender(guild, st, cat, t, member, answers, vars, preview = false) {
   const w = cat.welcome || {};
   const staff = staffRolesFor(st, cat).filter(id => guild.roles.cache.has(id));
@@ -404,7 +526,7 @@ function welcomeRender(guild, st, cat, t, member, answers, vars, preview = false
   const spec = {
     title: fill(w.title || '{category} ticket', vars),
     blocks: [
-      { type: 'text', value: fill(w.text || 'Thanks for opening a ticket, {user}. Someone from the team will be with you soon. Tell us as much as you can while you wait.', vars) },
+      { type: 'text', value: fill(w.text || WELCOME_TEXT, vars) },
       { type: 'section', name: 'Ticket details', value: details },
       ...answers.map(a => ({ type: 'section', name: clip(a.q, 200), value: clip(a.a, 900) || '​' })),
     ],
@@ -991,6 +1113,13 @@ async function moveCategory(interaction, catKey, up = null) {
   const said = up ? escalateMessage(g.st, { staff: `${interaction.member}`, from: g.cat?.label || g.t.category || 'Ticket', to: to.label, reason, user: `<@${g.t.user_id}>`, number: String(g.t.number).padStart(4, '0') }) : `${interaction.member} moved this ticket to **${to.label}**.`;
   const teams = staff.map(id => `<@&${id}>`).join(' ');
   await ch.send({ content: up ? `${clip(said, 1500)}${teams ? `\n${teams}` : ''}${handBack ? `\n-# <@${g.t.claimed_by}> had this ticket. It is free to claim again.` : ''}` : `${said}${teams ? ` ${teams}` : ''}`, allowedMentions: { roles: staff, users: [] } }).catch(() => {});
+  if (up && g.st.escalate.welcome) {
+    // the new kind's own welcome words, as a new message, so the new team sees what that kind of ticket is for
+    const opener = await guild.members.fetch(g.t.user_id).catch(() => null), vars = varsOf(guild, fresh, to, opener), w = to.welcome || {};
+    const out = looks.render({ title: fill(w.title || '{category} ticket', vars), blocks: [{ type: 'text', value: fill(w.text || WELCOME_TEXT, vars) }], rows: [], footer: `Ticket ${vars.number}` },
+      { style: w.format || g.st.welcomeFormat || 'container', banner: false, colour: Number.isInteger(w.colour) ? w.colour : 0x5865F2 }, guild);
+    await ch.send({ ...(out.container ? out.send : { ...out.send, content: `<@${g.t.user_id}>` }), allowedMentions: { users: [g.t.user_id] } }).catch(err => log('WARN', 'Escalate welcome not sent', { guild: guild.name, err }));
+  }
   if (up && g.st.escalate.rename) {
     const opener = await guild.members.fetch(g.t.user_id).catch(() => null);
     const base = channelName(g.st.namePattern, varsOf(guild, fresh, to, opener)), mark = PRIORITIES[priorityOf(fresh)].mark;
@@ -1140,6 +1269,12 @@ async function handle(interaction) {
     if (action === 'menu' && interaction.isStringSelectMenu()) { await start(interaction, a, interaction.values[0]); return true; }
     if (action === 'fm' && interaction.isModalSubmit()) { await formPart(interaction, a, Number(b) || 0); return true; }
     if (action === 'fc') { await formContinue(interaction, a, Number(b) || 0); return true; }
+    if (action === 'fr') { await formRetry(interaction, a, Number(b) || 0); return true; }
+    if (action === 'hc' || action === 'hn') { await helpContinue(interaction, a, b); return true; }
+    if (action === 'ha') { await helpContinue(interaction, a, b, true); return true; }
+    if (action === 'hs') { await helpSearch(interaction, a, b); return true; }
+    if (action === 'hm' && interaction.isModalSubmit()) { await helpAnswer(interaction, a, b); return true; }
+    if (action === 'hy') { await helpSolved(interaction, a); return true; }
     if (action === 'claim') { await claim(interaction); return true; }
     if (action === 'close') { await askClose(interaction); return true; }
     if (action === 'cr') { await reasonForm(interaction); return true; }
@@ -1193,5 +1328,5 @@ module.exports = {
   settings, save, buttonLook, categoryOf, panelOf, newKey, formsOf, fill, isStaff, staffRolesFor,
   panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep, cleanSweep, logChannelFor, transcriptChannelFor,
   PRIORITIES, autoReplyView, may, guard, claim, unclaim, reopen, deleteTicket, askOpener, transcriptNow, renameTo, setPriority, addNote, showNotes, showInfo, moveCategory, sayReply, peopleRole, postPanelFor, autoReply, hits, notesOf, refreshWelcome,
-  timing, escalateMessage, escalatePicker, userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
+  timing, escalateMessage, escalatePicker, givenAnswers, helpOf, helpFlush, MAX_HELP_ENTRIES, userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
 };

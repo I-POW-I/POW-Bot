@@ -1,5 +1,26 @@
 # Changelog
 
+## 5.25.0
+
+Smarter forms for tickets and applications, and help that can answer a question before a ticket is opened. Nothing here needs a change in the Developer Portal, a new permission or a new slash command, and nothing is stored that was not stored before. Questions you already wrote keep working exactly as they were.
+
+**Forms (tickets and applications)**
+
+- **Dropdown questions.** Add `(choice: PC / Xbox / PlayStation)` to the end of a question line and people pick one answer from a dropdown inside the form. `(multi: A / B / C)` lets them pick several. Up to 25 choices (the choices of a pick-several question can't contain commas). In an application answered by direct message, the same questions show a menu under the message instead.
+- **Answer checks.** `(min 50)` needs at least 50 characters, `(number 16-99)` needs a number in that range, and `(link)` needs a web link. The form window enforces the length by itself. For the rest, a wrong answer brings up a message saying what to change and a **Try again** button that opens the form again with everything they typed still filled in. In a direct message the bot just asks the question again.
+- **Questions that only show for some answers.** `(if 3 = Yes)` asks a question only when question 3 was answered Yes. `(if 3 != No)` asks it for any other answer, and `(if 3 = Yes / Maybe)` matches either. The bot works out the parts of the form by itself: a question goes in a later part than the one it depends on, and it is left out of the answers when it is not asked. Questions are numbered from 1, counting every line, and the Questions screen now shows them with their numbers and what is special about each one. A form can still have at most 4 parts (5 for applications), and the editor says so when conditions would make it longer.
+- **Decline rule for applications.** `(decline if <16: You must be 16 or older.)` declines the application as soon as the answer fails the rule, and the applicant sees the message you wrote. The application is saved as denied and posted where decided applications go (the Denied channel, or the waiting channel if you keep decided posts there), marked **Declined automatically** with the message and all the answers given so far. It has no buttons, nobody is pinged, and it is left out of the decision-time stats. It also shows in `/apply mine`, the log and the CSV export, and it counts for the waiting time between tries like any denied application. Works with `<` and `>` for numbers and `=` and `!=` for dropdown answers. Someone who keeps sending the same failing answer is told every time, but only the first is posted for your team in an hour.
+- The Questions screens in /setup now list what you can put in brackets, and the editor holds up to 4000 characters, so longer questions with choices are not cut off.
+
+**Tickets**
+
+- **Help before a ticket opens.** Each category has a new page, **Before opening** (/setup > Tickets > Categories). It can show a message first, with a Continue button, and it can answer questions: you add answers with a few words to look for, the member types what they need, and if a word matches they see your answer privately with **That solved it** and **Open a ticket anyway**. No match, or no wish for help, and they carry on to the form. It is off by default for every category, the page counts how many answers were shown, how many solved it and how many opened a ticket anyway, and every rule (open or closed, limits per person, roles) is still checked.
+- **Escalate can post the new kind's welcome.** Under /setup > Tickets > More > Escalate there is a new switch, off by default. When it is on, the new category's welcome title and text are posted in the ticket after the escalation message, so the new team sees what that kind of ticket is for.
+
+**Left for later**
+
+- Closing or pinging tickets after a time without a reply. It needs a small database change, so it comes on its own.
+
 ## 5.24.0
 
 Ticket upgrades, plus faster My card and User lookup. Nothing here needs a change in the Developer Portal or a new permission. The slash commands update by themselves when the bot starts (`/ticket` gets one new command, `escalate`).
