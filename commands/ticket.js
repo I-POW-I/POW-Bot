@@ -28,13 +28,18 @@ module.exports = {
       .addStringOption(o => o.setName('name').setDescription('The new name').setRequired(true).setMaxLength(90)))
     .addSubcommand(s => s.setName('move').setDescription('Change the kind of ticket, for example from Support to Report (staff only).')
       .addStringOption(o => o.setName('category').setDescription('The kind of ticket to move it to').setRequired(true).setAutocomplete(true)))
+    .addSubcommand(s => s.setName('escalate').setDescription('Send the ticket on to another kind of ticket and its team (staff only).')
+      .addStringOption(o => o.setName('category').setDescription('The kind of ticket to send it to').setRequired(true).setAutocomplete(true))
+      .addStringOption(o => o.setName('reason').setDescription('Why it is being escalated').setMaxLength(500)))
     .addSubcommand(s => s.setName('priority').setDescription('Set how urgent the ticket is (staff only).')
       .addStringOption(o => o.setName('level').setDescription('How urgent').setRequired(true).addChoices(
         { name: 'Low', value: 'low' }, { name: 'Normal', value: 'normal' }, { name: 'High', value: 'high' }, { name: 'Urgent', value: 'urgent' })))
     .addSubcommand(s => s.setName('note').setDescription('Add a note only staff can read (staff only).')
       .addStringOption(o => o.setName('text').setDescription('The note').setRequired(true).setMaxLength(500)))
     .addSubcommand(s => s.setName('notes').setDescription('Read the notes on this ticket (staff only).'))
-    .addSubcommand(s => s.setName('transcript').setDescription('Save a transcript of the ticket you are in (staff only).'))
+    .addSubcommand(s => s.setName('transcript').setDescription('Save a transcript of the ticket you are in (staff only).')
+      .addStringOption(o => o.setName('format').setDescription('The file to make (the server\'s own choice if you leave this)').addChoices(
+        ...Object.entries(tickets.FORMATS).map(([value, f]) => ({ name: f.label, value })))))
     .addSubcommand(s => s.setName('reply').setDescription('Send one of the saved replies (staff only).')
       .addStringOption(o => o.setName('name').setDescription('Which saved reply').setRequired(true).setAutocomplete(true))),
 
@@ -62,13 +67,14 @@ module.exports = {
     if (sub === 'delete') return tickets.deleteTicket(interaction);
     if (sub === 'claim') return tickets.claim(interaction);
     if (sub === 'unclaim') return tickets.unclaim(interaction);
-    if (sub === 'transcript') return tickets.transcriptNow(interaction);
+    if (sub === 'transcript') return tickets.transcriptNow(interaction, opt('format'));
     if (sub === 'info') return tickets.showInfo(interaction);
     if (sub === 'notes') return tickets.showNotes(interaction);
     if (sub === 'note') return tickets.addNote(interaction, opt('text'));
     if (sub === 'rename') return tickets.renameTo(interaction, opt('name'));
     if (sub === 'priority') return tickets.setPriority(interaction, opt('level'));
     if (sub === 'move') return tickets.moveCategory(interaction, opt('category'));
+    if (sub === 'escalate') return tickets.moveCategory(interaction, opt('category'), { reason: (opt('reason') || '').trim() });
     if (sub === 'reply') return tickets.sayReply(interaction, opt('name'));
     if (sub === 'assign') return tickets.userPicked(interaction, 'move', [interaction.options.getUser('person').id]);
     // add and remove: a person or a role

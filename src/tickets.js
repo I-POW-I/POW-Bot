@@ -10,7 +10,8 @@
  *   tk:open:<panel>:<category>   a panel button          tk:menu:<panel>   a panel drop-down
  *   tk:fm:<category>:<part>      a form part (modal)     tk:fc:<category>:<part>  Continue to the next part
  *   tk:claim · tk:close · tk:cy (confirm close) · tk:cn · tk:cr (close with a reason) · tk:ask (ask the opener to close)
- *   tk:rename · tk:add · tk:remove · tk:move (reassign) · tk:tr (transcript) · tk:reopen · tk:del · tk:rate:<id>:<n> · tk:mine
+ *   tk:rename · tk:add · tk:remove · tk:move (reassign) · tk:tr (transcript, then tk:trfmt picks the format) · tk:reopen · tk:del · tk:rate:<id>:<n> · tk:mine
+ *   tk:esc (escalate, then tk:escpick picks where and tk:escm:<category> asks for a reason)
  */
 
 const {
@@ -22,6 +23,7 @@ const database = require('./database');
 const looks = require('./ui/looks');
 const { log } = require('./logger');
 const { sentFrom } = require('./serverButton');
+const { duration } = require('./duration');
 
 const eph = [MessageFlags.Ephemeral];
 const STYLE = { blue: ButtonStyle.Primary, grey: ButtonStyle.Secondary, green: ButtonStyle.Success, red: ButtonStyle.Danger };
@@ -41,6 +43,7 @@ const BUTTONS = {
   add:        { label: 'Add person',        style: 'grey',  on: true,  help: 'Let someone else into the ticket' },
   remove:     { label: 'Remove person',     style: 'grey',  on: false, help: 'Take someone out of the ticket' },
   rename:     { label: 'Rename',            style: 'grey',  on: false, help: 'Change the ticket name' },
+  escalate:   { label: 'Escalate',          style: 'grey',  on: false, help: 'Send the ticket on to another kind of ticket and its team, with a reason' },
   transcript: { label: 'Transcript',        style: 'grey',  on: false, help: 'Make a transcript of the chat so far' },
 };
 /** The bar under a closed ticket. */
@@ -57,6 +60,13 @@ const CLOSE_STYLES = {
   delete:  { label: 'Delete the channel', desc: 'The channel is deleted 10 seconds after closing' },
   archive: { label: 'Lock and keep it',   desc: 'Locked for the person who opened it, with Reopen, Transcript and Delete for staff' },
   rename:  { label: 'Rename and move',    desc: 'Renamed to closed-<number> and moved to the closed category, locked' },
+};
+/** The files a transcript can be made as. */
+const FORMATS = {
+  html: { label: 'HTML page',       desc: 'Looks like the chat, opens in a browser', ext: 'html' },
+  text: { label: 'Plain text',      desc: 'A simple .txt file',                       ext: 'txt' },
+  csv:  { label: 'CSV spreadsheet', desc: 'One row per message, opens in Excel or Sheets', ext: 'csv' },
+  json: { label: 'JSON',            desc: 'Every message as data, for other tools',   ext: 'json' },
 };
 const PRESETS = {
   support: { label: 'Support', emoji: '🎫', desc: 'Get help from the team', forms: [[{ q: 'What do you need help with?', long: true }]] },
@@ -82,12 +92,14 @@ const DEFAULTS = {
   transcript: { format: 'html', to: 'log', days: 90, auto: true }, rating: false,
   buttons: {}, closedButtons: {}, events: {}, categories: [], panels: [],
   transcriptChannelId: null, replies: [], eventChannels: {}, deleteClosedDays: 0,
+  escalate: { unclaim: true, rename: true, message: '' },
 };
 
 function settings(guildId) {
   const t = getGuildConfig(guildId).tickets || {};
   const merge = (def, own) => ({ ...def, ...(own && typeof own === 'object' ? own : {}) });
-  const out = { ...DEFAULTS, ...t, transcript: merge(DEFAULTS.transcript, t.transcript) };
+  const out = { ...DEFAULTS, ...t, transcript: merge(DEFAULTS.transcript, t.transcript), escalate: merge(DEFAULTS.escalate, t.escalate) };
+  out.escalate.message = clip(String(out.escalate.message || ''), 1000);
   out.staffRoleIds = Array.isArray(t.staffRoleIds) ? t.staffRoleIds.slice(0, 10) : [];
   out.pingRoleIds = Array.isArray(t.pingRoleIds) ? t.pingRoleIds.slice(0, 5) : [];
   out.categories = Array.isArray(t.categories) ? t.categories : [];
@@ -98,6 +110,7 @@ function settings(guildId) {
   out.deleteClosedDays = Math.min(365, Math.max(0, Math.floor(Number(t.deleteClosedDays) || 0)));
   if (!CLOSE_STYLES[out.closeStyle]) out.closeStyle = 'archive';
   out.transcript.days = Math.min(365, Math.max(1, Number(out.transcript.days) || 90));
+  if (out.transcript.format !== 'off' && !FORMATS[out.transcript.format]) out.transcript.format = 'html';
   return out;
 }
 const save = (guildId, patch) => setGuildConfig(guildId, { tickets: { ...(getGuildConfig(guildId).tickets || {}), ...patch } });
@@ -325,7 +338,7 @@ async function make(interaction, st, cat, panelId, answers) {
 }
 
 /**
- * Make a ticket for someone without a button press (used by applications for interviews). Runs in the same queue as
+ * Make a ticket for someone without a button press (used by the Open ticket with user button in applications). Runs in the same queue as
  * ordinary tickets. Returns { ok, channel } or { ok: false, text }.
  */
 function openFor({ guild, member, cat, answers = [], host = null, intro = null }) {
@@ -427,6 +440,7 @@ async function refreshWelcome(channel, st, t) {
   } catch { /* the header is a nicety: the change itself already happened */ }
 }
 
+const BAR_IDS = { closeReason: 'cr', transcript: 'tr', escalate: 'esc' };   // the customId of the buttons whose key is not the id
 /** The buttons inside a ticket, as the server set them. */
 function ticketBar(st, t, preview = false) {
   const keys = Object.keys(BUTTONS).filter(k => buttonLook(st, k).on);
@@ -434,7 +448,7 @@ function ticketBar(st, t, preview = false) {
   const buttons = keys.map(k => {
     const look = buttonLook(st, k);
     if (k === 'claim' && claimed) return makeButton('tk:claim', { ...look, label: 'Claimed', style: 'grey' }).setDisabled(true);
-    return makeButton(`tk:${k === 'closeReason' ? 'cr' : k === 'transcript' ? 'tr' : k}`, look).setDisabled(preview);
+    return makeButton(`tk:${BAR_IDS[k] || k}`, look).setDisabled(preview);
   });
   const rows = [];
   for (let i = 0; i < buttons.length; i += 5) rows.push(row(...buttons.slice(i, i + 5)));
@@ -723,39 +737,54 @@ async function collect(channel, max = 1500) {
   return all.reverse();
 }
 
-/** Build the transcript text (or HTML) of a ticket and store it. Returns { name, body, id } or null when transcripts are off. */
+const csvCell = (v) => { let t = String(v ?? '').replace(/\r?\n/g, ' '); if (/^[=+\-@\t]/.test(t)) t = `'${t}`; return /[",]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+
+/** What a transcript says about each message, whatever file it ends up in. */
+const MAX_BODY = 900_000;
+function transcriptBody(fmt, head, tz, lines, t) {
+  if (fmt === 'text') return `${head}\nTimes are in ${tz}.\n\n${lines.map(l => `[${l.at}] ${l.who}: ${l.text}${l.files.length ? `\n  Files: ${l.files.join(' ')}` : ''}`).join('\n')}\n`;
+  if (fmt === 'csv') return `${['Time', 'Author', 'Author id', 'Bot', 'Message', 'Files'].join(',')}\n${lines.map(l => [l.iso, l.who, l.id, l.bot ? 'yes' : 'no', l.text, l.files.join(' ')].map(csvCell).join(',')).join('\n')}\n`;
+  if (fmt === 'json') return `${JSON.stringify({ ticket: t.number, category: t.category || null, openedBy: t.user_id, timeZone: tz, messages: lines.map(l => ({ at: l.iso, author: l.who, authorId: l.id, bot: l.bot, content: l.text, files: l.files })) }, null, 2)}\n`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(head)}</title><style>body{font:14px system-ui,sans-serif;background:#313338;color:#dbdee1;margin:0;padding:24px}h1{font-size:16px;color:#fff}.m{padding:6px 0;border-bottom:1px solid #3f4147}.w{font-weight:600;color:#fff}.b{background:#5865f2;color:#fff;border-radius:3px;padding:0 4px;font-size:11px;margin-left:4px}.t{color:#949ba4;font-size:12px;margin-left:8px}.c{white-space:pre-wrap;word-break:break-word}a{color:#00a8fc}</style></head><body><h1>${esc(head)}</h1><p class="t">Times are in ${esc(tz)}.</p>${lines.map(l => `<div class="m"><span class="w">${esc(l.who)}</span>${l.bot ? '<span class="b">BOT</span>' : ''}<span class="t">${esc(l.at)}</span><div class="c">${esc(l.text)}</div>${l.files.map(u => `<div><a href="${esc(u)}">${esc(u)}</a></div>`).join('')}</div>`).join('')}</body></html>`;
+}
+
+/** Build the transcript of a ticket (HTML, text, CSV or JSON) and store it. Returns { name, body } or null when transcripts are off. */
 async function makeTranscript(channel, t, st, format = null) {
   const fmt = format || st.transcript.format;
-  if (fmt === 'off') return null;
+  if (fmt === 'off' || !FORMATS[fmt]) return null;
   const tz = require('./timezone').zoneOf(channel.guild.id);
   const when = (ms) => new Date(ms).toLocaleString('en-GB', { timeZone: tz, hour12: true, day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const msgs = await collect(channel);
-  const lines = msgs.map(m => ({ at: when(m.createdTimestamp), who: m.author?.tag || 'unknown', bot: !!m.author?.bot, text: [m.content, ...m.embeds.map(e => [e.title, e.description].filter(Boolean).join(' — '))].filter(Boolean).join('\n'), files: [...m.attachments.values()].map(a => a.url) }));
-  const head = `Ticket ${String(t.number).padStart(4, '0')} · ${t.category || ''} · opened by ${t.user_id} · ${msgs.length} message${msgs.length === 1 ? '' : 's'}${msgs.length >= 1500 ? ' (the first 1500)' : ''}`;
-  let body, name;
-  if (fmt === 'text') {
-    body = `${head}\nTimes are in ${tz}.\n\n${lines.map(l => `[${l.at}] ${l.who}: ${l.text}${l.files.length ? `\n  Files: ${l.files.join(' ')}` : ''}`).join('\n')}\n`;
-    name = `ticket-${String(t.number).padStart(4, '0')}.txt`;
-  } else {
-    body = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(head)}</title><style>body{font:14px system-ui,sans-serif;background:#313338;color:#dbdee1;margin:0;padding:24px}h1{font-size:16px;color:#fff}.m{padding:6px 0;border-bottom:1px solid #3f4147}.w{font-weight:600;color:#fff}.b{background:#5865f2;color:#fff;border-radius:3px;padding:0 4px;font-size:11px;margin-left:4px}.t{color:#949ba4;font-size:12px;margin-left:8px}.c{white-space:pre-wrap;word-break:break-word}a{color:#00a8fc}</style></head><body><h1>${esc(head)}</h1><p class="t">Times are in ${esc(tz)}.</p>${lines.map(l => `<div class="m"><span class="w">${esc(l.who)}</span>${l.bot ? '<span class="b">BOT</span>' : ''}<span class="t">${esc(l.at)}</span><div class="c">${esc(l.text)}</div>${l.files.map(u => `<div><a href="${esc(u)}">${esc(u)}</a></div>`).join('')}</div>`).join('')}</body></html>`;
-    name = `ticket-${String(t.number).padStart(4, '0')}.html`;
-  }
-  if (body.length > 900_000) body = `${body.slice(0, 900_000)}\n[cut: too long]`;
+  let lines = msgs.map(m => ({ at: when(m.createdTimestamp), iso: new Date(m.createdTimestamp).toISOString(), id: m.author?.id || '', who: m.author?.tag || 'unknown', bot: !!m.author?.bot, text: [m.content, ...m.embeds.map(e => [e.title, e.description].filter(Boolean).join(' — '))].filter(Boolean).join('\n'), files: [...m.attachments.values()].map(a => a.url) }));
+  const head = (n, cut) => `Ticket ${String(t.number).padStart(4, '0')} · ${t.category || ''} · opened by ${t.user_id} · ${n} message${n === 1 ? '' : 's'}${cut ? ' (the oldest were left out to fit)' : msgs.length >= 1500 ? ' (the latest 1500)' : ''}`;
+  let body = transcriptBody(fmt, head(lines.length, false), tz, lines, t);
+  // a JSON or CSV file cut in the middle is no use: drop the oldest tenth until the rest fits
+  while (body.length > MAX_BODY && lines.length > 1 && (fmt === 'json' || fmt === 'csv')) { lines = lines.slice(Math.ceil(lines.length / 10)); body = transcriptBody(fmt, head(lines.length, true), tz, lines, t); }
+  if (body.length > MAX_BODY) body = `${body.slice(0, MAX_BODY)}\n[cut: too long]`;
+  const name = `ticket-${String(t.number).padStart(4, '0')}.${FORMATS[fmt].ext}`;
   const now = Date.now();
   await database.run('INSERT INTO ticket_transcripts (guild_id, ticket_id, format, body, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)', [channel.guild.id, t.id, fmt, body, now, now + st.transcript.days * 86_400_000]);
   return { name, body };
 }
 
-async function transcriptNow(interaction) {
+/**
+ * The Transcript button and /ticket transcript. A button asks which file to make (HTML, text, CSV or JSON); the command uses
+ * the one it was given, or the server's own choice.
+ */
+async function transcriptNow(interaction, format = null) {
   const g = await guard(interaction); if (!g) return true;
   if (!g.may('tickets.transcript')) return interaction.reply({ content: 'Only staff can get a transcript.', flags: eph });
-  await interaction.deferReply({ flags: eph });
-  const fmt = g.st.transcript.format === 'off' ? 'html' : g.st.transcript.format;
+  if (!format && interaction.isButton()) {
+    return interaction.reply({ content: 'Which file do you want?', components: [row(new StringSelectMenuBuilder().setCustomId('tk:trfmt').setPlaceholder('Pick a format').addOptions(Object.entries(FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc }))))], flags: eph });
+  }
+  const fmt = FORMATS[format] ? format : (FORMATS[g.st.transcript.format] ? g.st.transcript.format : 'html');
+  if (interaction.isStringSelectMenu()) await interaction.update({ content: 'Making the transcript…', components: [] });
+  else await interaction.deferReply({ flags: eph });
   const tr = await makeTranscript(interaction.channel, g.t, g.st, fmt).catch(() => null);
-  if (!tr) return interaction.editReply({ content: 'I could not make the transcript.' });
+  if (!tr) return interaction.editReply({ content: 'I could not make the transcript.', components: [] });
   const file = new AttachmentBuilder(Buffer.from(tr.body, 'utf8'), { name: tr.name });
-  await logEvent(interaction.guild, g.st, 'transcript', { ticket: g.t, text: `${interaction.member} saved a transcript of <#${g.t.channel_id}>.`, files: ['log', 'both'].includes(g.st.transcript.to) ? [file] : [] });
-  return interaction.editReply({ content: `Here is the transcript. It is kept for ${g.st.transcript.days} days.`, files: [new AttachmentBuilder(Buffer.from(tr.body, 'utf8'), { name: tr.name })] });
+  await logEvent(interaction.guild, g.st, 'transcript', { ticket: g.t, text: `${interaction.member} saved a ${FORMATS[fmt].label} transcript of <#${g.t.channel_id}>.`, files: ['log', 'both'].includes(g.st.transcript.to) ? [file] : [] });
+  return interaction.editReply({ content: `Here is the transcript. It is kept for ${g.st.transcript.days} days.`, components: [], files: [new AttachmentBuilder(Buffer.from(tr.body, 'utf8'), { name: tr.name })] });
 }
 
 async function rate(interaction, id, n) {
@@ -827,6 +856,29 @@ async function mine(guild, user) {
   return { embeds: [e], flags: eph };
 }
 
+/**
+ * How quickly tickets are answered and closed. A first response is the first message from staff, or the ticket being claimed,
+ * whichever comes first. Rows need opened_at, staff_replied_at, closed_at and category.
+ */
+function timing(rows) {
+  const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
+  const median = (a) => { if (!a.length) return null; const v = [...a].sort((x, y) => x - y), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  const spans = (list, from, to) => list.map(r => [Number(r[from]), Number(r[to])]).filter(([a, b]) => a > 0 && b >= a).map(([a, b]) => b - a);
+  const first = spans(rows.filter(r => r.staff_replied_at), 'opened_at', 'staff_replied_at'), closed = spans(rows.filter(r => r.closed_at), 'opened_at', 'closed_at');
+  const byCategory = new Map();
+  for (const r of rows.filter(x => x.staff_replied_at)) {
+    const ms = Number(r.staff_replied_at) - Number(r.opened_at);
+    if (!(ms >= 0)) continue;
+    const list = byCategory.get(r.category) || []; list.push(ms); byCategory.set(r.category, list);
+  }
+  return {
+    first: { n: first.length, mean: mean(first), median: median(first), withinHour: first.length ? first.filter(x => x <= 3_600_000).length / first.length : null },
+    close: { n: closed.length, mean: mean(closed), median: median(closed) },
+    byCategory: [...byCategory.entries()].map(([key, list]) => ({ key, n: list.length, mean: mean(list) })).sort((a, b) => b.n - a.n),
+  };
+}
+const spanText = (ms) => (ms == null ? 'n/a' : ms < 60_000 ? 'under a minute' : duration(Math.round(ms / 60_000) * 60_000));
+
 async function stats(guild) {
   const one = async (sql, args = []) => Number((await database.selectOne(sql, [guild.id, ...args]))?.n || 0);
   const open = await one("SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND status = 'open'");
@@ -834,12 +886,21 @@ async function stats(guild) {
   const week = await one('SELECT COUNT(*) AS n FROM tickets WHERE guild_id = ? AND opened_at > ?', [Date.now() - 7 * 86_400_000]);
   const avg = (await database.selectOne('SELECT AVG(rating) AS a, COUNT(rating) AS n FROM tickets WHERE guild_id = ? AND rating IS NOT NULL', [guild.id])) || {};
   const top = await database.selectAll('SELECT claimed_by AS id, COUNT(*) AS n FROM tickets WHERE guild_id = ? AND claimed_by IS NOT NULL GROUP BY claimed_by ORDER BY n DESC LIMIT 5', [guild.id]);
+  const recent = await database.selectAll('SELECT category, opened_at, staff_replied_at, closed_at FROM tickets WHERE guild_id = ? AND opened_at > ? ORDER BY id DESC LIMIT 5000', [guild.id, Date.now() - 30 * 86_400_000]);
+  const waiting = await database.selectOne("SELECT COUNT(*) AS n, MIN(opened_at) AS oldest FROM tickets WHERE guild_id = ? AND status = 'open' AND staff_replied_at IS NULL", [guild.id]);
+  const tm = timing(recent), cats = T_categories(guild.id);
   const e = new EmbedBuilder().setColor(0x5865F2).setAuthor({ name: 'Tickets · Stats' }).setTitle('Ticket stats').addFields(
     { name: 'Open now', value: String(open), inline: true }, { name: 'Last 7 days', value: String(week), inline: true }, { name: 'All time', value: String(total), inline: true },
     { name: 'Ratings', value: avg.n ? `${Number(avg.a).toFixed(1)} out of 5 (${avg.n})` : 'None yet', inline: true },
-    { name: 'Most tickets claimed', value: top.length ? top.map((r, i) => `${i + 1}. <@${r.id}> · ${r.n}`).join('\n') : 'Nobody yet' });
+    { name: 'Most tickets claimed', value: top.length ? top.map((r, i) => `${i + 1}. <@${r.id}> · ${r.n}`).join('\n') : 'Nobody yet' },
+    { name: 'First response, last 30 days', value: tm.first.n ? `Average **${spanText(tm.first.mean)}** · median **${spanText(tm.first.median)}**\n${Math.round(tm.first.withinHour * 100)}% within an hour · ${tm.first.n} ticket${tm.first.n === 1 ? '' : 's'}` : 'No answered tickets yet' },
+    { name: 'Time to close, last 30 days', value: tm.close.n ? `Average **${spanText(tm.close.mean)}** · median **${spanText(tm.close.median)}** · ${tm.close.n} ticket${tm.close.n === 1 ? '' : 's'}` : 'No closed tickets yet' },
+    { name: 'Waiting for a first response', value: Number(waiting?.n) ? `${waiting.n} open · the oldest has waited **${spanText(Date.now() - Number(waiting.oldest))}**` : 'Nothing is waiting' });
+  if (tm.byCategory.length) e.addFields({ name: 'First response by kind of ticket', value: clip(tm.byCategory.slice(0, 6).map(c => `**${cats.get(c.key) || c.key}** · ${spanText(c.mean)} (${c.n})`).join('\n'), 1000) });
+  e.setFooter({ text: 'A first response is the first message from staff, or the ticket being claimed.' });
   return { embeds: [e], flags: eph, allowedMentions: { parse: [] } };
 }
+const T_categories = (guildId) => new Map(settings(guildId).categories.map(c => [c.key, c.label]));
 
 
 // ---------- staff commands: priority, notes, info, move, assign, saved replies, people and roles ----------
@@ -899,10 +960,14 @@ async function showInfo(interaction) {
   return interaction.reply({ embeds: [e], flags: eph, allowedMentions: { parse: [] } });
 }
 
-/** /ticket move: change the kind of ticket (and with it the Discord category and the staff who can see it). */
-async function moveCategory(interaction, catKey) {
+/**
+ * /ticket move: change the kind of ticket (and with it the Discord category and the staff who can see it).
+ * Called with `up` ({ reason }) by the Escalate button and /ticket escalate: the same move, plus what the server chose under
+ * Escalate in /setup (hand the ticket back to the team, give it the new kind's name, and a message of its own).
+ */
+async function moveCategory(interaction, catKey, up = null) {
   const g = await guard(interaction); if (!g) return true;
-  if (!g.may('tickets.edit')) return interaction.reply({ content: 'Only staff can move a ticket.', flags: eph });
+  if (!g.may('tickets.edit')) return interaction.reply({ content: `Only staff can ${up ? 'escalate' : 'move'} a ticket.`, flags: eph });
   if (g.t.status !== 'open') return interaction.reply({ content: 'This ticket is closed.', flags: eph });
   const to = categoryOf(g.st, catKey);
   if (!to) return interaction.reply({ content: 'I don\'t know that kind of ticket. Pick one from the list.', flags: eph });
@@ -917,12 +982,57 @@ async function moveCategory(interaction, catKey) {
     const parentId = [to.openCategoryId, g.st.openCategoryId].find(id => id && guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
     if (parentId) await ch.setParent(parentId, { lockPermissions: false }).catch(() => {});
   }
-  await database.run('UPDATE tickets SET category = ? WHERE id = ?', [to.key, g.t.id]);
+  const handBack = !!(up && g.st.escalate.unclaim && g.t.claimed_by);
+  await database.run(`UPDATE tickets SET category = ?${handBack ? ', claimed_by = NULL' : ''} WHERE id = ?`, [to.key, g.t.id]);
   const fresh = await ticketOf(interaction.channelId);
   await refreshWelcome(ch, g.st, fresh);
-  await ch.send({ content: `${interaction.member} moved this ticket to **${to.label}**.${(staffRolesFor(g.st, to).length) ? ` ${staffRolesFor(g.st, to).map(id => `<@&${id}>`).join(' ')}` : ''}`, allowedMentions: { roles: staffRolesFor(g.st, to) } }).catch(() => {});
-  await logEvent(guild, g.st, 'reassigned', { ticket: fresh, text: `${interaction.member} moved <#${fresh.channel_id}> to ${to.label}.`, colour: 0x5865F2 });
-  return interaction.editReply({ content: `Moved to **${to.label}**.` });
+  const reason = up?.reason ? clip(up.reason, 500) : '';
+  const staff = staffRolesFor(g.st, to);
+  const said = up ? escalateMessage(g.st, { staff: `${interaction.member}`, from: g.cat?.label || g.t.category || 'Ticket', to: to.label, reason, user: `<@${g.t.user_id}>`, number: String(g.t.number).padStart(4, '0') }) : `${interaction.member} moved this ticket to **${to.label}**.`;
+  const teams = staff.map(id => `<@&${id}>`).join(' ');
+  await ch.send({ content: up ? `${clip(said, 1500)}${teams ? `\n${teams}` : ''}${handBack ? `\n-# <@${g.t.claimed_by}> had this ticket. It is free to claim again.` : ''}` : `${said}${teams ? ` ${teams}` : ''}`, allowedMentions: { roles: staff, users: [] } }).catch(() => {});
+  if (up && g.st.escalate.rename) {
+    const opener = await guild.members.fetch(g.t.user_id).catch(() => null);
+    const base = channelName(g.st.namePattern, varsOf(guild, fresh, to, opener)), mark = PRIORITIES[priorityOf(fresh)].mark;
+    await setNameSoon(ch, mark ? `${mark}-${base}`.slice(0, 100) : base);
+  }
+  await logEvent(guild, g.st, 'reassigned', { ticket: fresh, text: `${interaction.member} ${up ? 'escalated' : 'moved'} <#${fresh.channel_id}> to ${to.label}${reason ? `\n**Reason:** ${clip(reason, 300)}` : '.'}`, colour: up ? 0xFAA61A : 0x5865F2 });
+  return interaction.editReply({ content: `${up ? 'Escalated' : 'Moved'} to **${to.label}**.` });
+}
+
+/** The line posted in a ticket when it is escalated: the server's own wording, or the default. */
+function escalateMessage(st, v) {
+  const own = String(st.escalate.message || '').trim();
+  if (!own) return `${v.staff} escalated this ticket from **${v.from}** to **${v.to}**.${v.reason ? `\n**Reason:** ${v.reason}` : ''}`;
+  return own.replace(/\{(staff|from|to|reason|user|number)\}/gi, (_, k) => v[k.toLowerCase()] ?? '');
+}
+
+/** The Escalate button: pick where the ticket goes. */
+async function escalatePicker(interaction) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.may('tickets.edit')) return interaction.reply({ content: 'Only staff can escalate a ticket.', flags: eph });
+  if (g.t.status !== 'open') return interaction.reply({ content: 'This ticket is closed.', flags: eph });
+  const options = g.st.categories.filter(c => c.key !== g.t.category).slice(0, 25).map(c => {
+    const o = { label: clip(c.label, 100), value: c.key };
+    if (c.desc) o.description = clip(c.desc, 100);
+    if (c.emoji) o.emoji = c.emoji;
+    return o;
+  });
+  if (!options.length) return interaction.reply({ content: 'There is no other kind of ticket to escalate to. Add one in /setup > Tickets.', flags: eph });
+  let menu;
+  try { menu = new StringSelectMenuBuilder().setCustomId('tk:escpick').setPlaceholder('Where should this ticket go?').addOptions(options); menu.toJSON(); }
+  catch { menu = new StringSelectMenuBuilder().setCustomId('tk:escpick').setPlaceholder('Where should this ticket go?').addOptions(options.map(({ emoji, ...o }) => { void emoji; return o; })); }
+  return interaction.reply({ content: 'Escalate this ticket to…', components: [row(menu)], flags: eph });
+}
+
+/** A kind of ticket was picked: ask for the reason (optional), then move it. */
+async function escalateReason(interaction, catKey) {
+  const g = await guard(interaction); if (!g) return true;
+  if (!g.may('tickets.edit')) return interaction.reply({ content: 'Only staff can escalate a ticket.', flags: eph });
+  const to = categoryOf(g.st, catKey);
+  if (!to) return interaction.update({ content: 'I don\'t know that kind of ticket any more. Press Escalate again.', components: [] });
+  return interaction.showModal(new ModalBuilder().setCustomId(`tk:escm:${to.key}`).setTitle(clip(`Escalate to ${to.label}`, 45)).addComponents(row(
+    new TextInputBuilder().setCustomId('reason').setLabel('Why is it being escalated?').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(500))));
 }
 
 /** /ticket reply: post one of the saved replies. */
@@ -1054,6 +1164,10 @@ async function handle(interaction) {
     if (action === 'rnm') { await renameDone(interaction); return true; }
     if (action === 'ask') { await askOpener(interaction); return true; }
     if (action === 'tr') { await transcriptNow(interaction); return true; }
+    if (action === 'trfmt' && interaction.isStringSelectMenu()) { await transcriptNow(interaction, interaction.values[0]); return true; }
+    if (action === 'esc') { await escalatePicker(interaction); return true; }
+    if (action === 'escpick' && interaction.isStringSelectMenu()) { await escalateReason(interaction, interaction.values[0]); return true; }
+    if (action === 'escm' && interaction.isModalSubmit()) { await moveCategory(interaction, a, { reason: interaction.fields.getTextInputValue('reason').trim() }); return true; }
     if (action === 'reopen') { await reopen(interaction); return true; }
     if (action === 'del') { await deleteTicket(interaction); return true; }
     if (action === 'ars') { await autoSolved(interaction); return true; }
@@ -1075,9 +1189,9 @@ function startTicker(client) {
 }
 
 module.exports = {
-  BUTTONS, CLOSED_BUTTONS, EVENTS, CLOSE_STYLES, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_CATEGORIES, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_PARTS, MAX_Q,
+  BUTTONS, CLOSED_BUTTONS, EVENTS, CLOSE_STYLES, FORMATS, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_CATEGORIES, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_PARTS, MAX_Q,
   settings, save, buttonLook, categoryOf, panelOf, newKey, formsOf, fill, isStaff, staffRolesFor,
   panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep, cleanSweep, logChannelFor, transcriptChannelFor,
   PRIORITIES, autoReplyView, may, guard, claim, unclaim, reopen, deleteTicket, askOpener, transcriptNow, renameTo, setPriority, addNote, showNotes, showInfo, moveCategory, sayReply, peopleRole, postPanelFor, autoReply, hits, notesOf, refreshWelcome,
-  userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
+  timing, escalateMessage, escalatePicker, userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
 };

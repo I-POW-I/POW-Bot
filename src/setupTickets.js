@@ -97,13 +97,13 @@ async function viewMain(guild, user, note) {
 
 function viewMore(guild, note) {
   const st = T.settings(guild.id);
-  const embed = screen({ section: SECTION, title: 'More ticket settings', state: stateOf(st), note, intro: 'Limits, transcripts, ratings, the log, the buttons inside a ticket and saved replies.', fields: [
+  const embed = screen({ section: SECTION, title: 'More ticket settings', state: stateOf(st), note, intro: 'Limits, transcripts, ratings, the log, the buttons inside a ticket, Escalate and saved replies.', fields: [
     ['Per person', st.limitPerUser ? `${st.limitPerUser} open` : 'No limit'], ['Per staff member', st.limitPerStaff ? `${st.limitPerStaff} claimed` : 'No limit'], ['Ping staff after', st.pingAfterMin ? `${st.pingAfterMin} min` : 'Off'],
-    ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()}, ${{ log: 'to the log', dm: 'to the opener', both: 'to both' }[st.transcript.to]}, ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off'],
+    ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${T.FORMATS[st.transcript.format].label}, ${{ log: 'to the log', dm: 'to the opener', both: 'to both' }[st.transcript.to]}, ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off'],
     ['Logged events', `${Object.keys(T.EVENTS).filter(k => st.events[k] !== false).length} of ${Object.keys(T.EVENTS).length}`], ['Saved replies', String(st.replies.length)]] });
   return { embeds: [embed], components: [
     row(button('setup:tickets:limits', 'Limits and pings', ButtonStyle.Primary), button('setup:tickets:tr', 'Transcripts and ratings', ButtonStyle.Primary), button('setup:tickets:events', 'Log events', ButtonStyle.Primary), button('setup:tickets:btns', 'Ticket buttons'), button('setup:tickets:sr', 'Saved replies')),
-    row(button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)),
+    row(button('setup:tickets:esc', 'Escalate', ButtonStyle.Primary), button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)),
     bar({ back: ['tickets', 'Back'] }),
   ] };
 }
@@ -241,6 +241,22 @@ function viewPanelButtons(guild, arg, note) {
   return { embeds: [embed], components: comps };
 }
 
+/** /setup > Tickets > More > Escalate: what happens when staff send a ticket on to another kind of ticket. */
+const ESCALATE_WORDS = '{staff} {from} {to} {reason} {user} {number}';
+const escalateSample = { staff: '@Mia', from: 'Support', to: 'Report', reason: 'This needs a moderator.', user: '@Sam', number: '0042' };
+function viewEscalate(guild, note) {
+  const st = T.settings(guild.id), e = st.escalate, on = T.buttonLook(st, 'escalate').on;
+  const embed = screen({ section: SECTION, title: 'Escalate', state: on ? 'on' : 'off', note,
+    intro: 'Staff send a ticket on to another kind of ticket and its team, with a reason. It works from the Escalate button inside a ticket and from `/ticket escalate`.',
+    fields: [['Escalate button', on ? 'Shown in tickets' : 'Hidden, so only `/ticket escalate` works'], ['Hand the ticket back', e.unclaim ? 'Yes, it is free to claim again' : 'No, whoever claimed it keeps it'],
+      ['Rename the ticket', e.rename ? `Yes, using the name pattern \`${st.namePattern}\`` : 'No'], ['Message in the ticket', e.message ? short(e.message, 300) : 'The default: who escalated it, where to, and the reason'], ['Words you can use', `\`${ESCALATE_WORDS}\``]] });
+  return { embeds: [embed], components: [
+    row(button('setup:tickets:esb', on ? 'Button: shown' : 'Button: hidden', on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esu', `Hand back: ${e.unclaim ? 'on' : 'off'}`, e.unclaim ? ButtonStyle.Success : ButtonStyle.Secondary),
+      button('setup:tickets:esr', `Rename: ${e.rename ? 'on' : 'off'}`, e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
+    bar({ preview: 'setup:tickets:espv', back: ['tickets:more', 'Back'] }),
+  ] };
+}
+
 function viewBtns(guild, arg, note) {
   const st = T.settings(guild.id);
   const all = [...Object.keys(T.BUTTONS).map(k => `o-${k}`), ...Object.keys(T.CLOSED_BUTTONS).map(k => `c-${k}`)];
@@ -290,10 +306,10 @@ function viewLimits(guild, note) {
 
 function viewTranscripts(guild, note) {
   const st = T.settings(guild.id), tr = st.transcript;
-  const embed = screen({ section: SECTION, title: 'Transcripts and ratings', state: tr.format === 'off' ? 'off' : 'on', note, intro: 'A copy of the chat is saved when a ticket closes. It is deleted after the number of days you choose.',
-    fields: [['Format', { html: 'HTML page', text: 'Plain text', off: 'Off' }[tr.format]], ['Sent to', { log: 'The log channel', dm: 'The person who opened it', both: 'Both' }[tr.to]], ['Kept for', `${tr.days} days`], ['Made on close', tr.auto ? 'Automatically' : 'Only when a staff member asks'], ['Rating', st.rating ? 'Asked by DM after closing' : 'Off']] });
+  const embed = screen({ section: SECTION, title: 'Transcripts and ratings', state: tr.format === 'off' ? 'off' : 'on', note, intro: 'A copy of the chat is saved when a ticket closes. It is deleted after the number of days you choose. Staff who press the Transcript button choose the file themselves.',
+    fields: [['Format', tr.format === 'off' ? 'Off' : T.FORMATS[tr.format].label], ['Sent to', { log: 'The log channel', dm: 'The person who opened it', both: 'Both' }[tr.to]], ['Kept for', `${tr.days} days`], ['Made on close', tr.auto ? 'Automatically' : 'Only when a staff member asks'], ['Rating', st.rating ? 'Asked by DM after closing' : 'Off']] });
   return { embeds: [embed], components: [
-    menu('setup:tickets:tfmt', 'Transcript format', [{ label: 'HTML page', value: 'html', description: 'Looks like the chat, opens in a browser', default: tr.format === 'html' }, { label: 'Plain text', value: 'text', description: 'A simple .txt file', default: tr.format === 'text' }, { label: 'Off', value: 'off', description: 'No transcripts', default: tr.format === 'off' }]),
+    menu('setup:tickets:tfmt', 'Transcript format', [...Object.entries(T.FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc, default: tr.format === value })), { label: 'Off', value: 'off', description: 'No transcripts', default: tr.format === 'off' }]),
     menu('setup:tickets:tto', 'Where the transcript goes', [{ label: 'The log channel', value: 'log', default: tr.to === 'log' }, { label: 'The person who opened the ticket', value: 'dm', default: tr.to === 'dm' }, { label: 'Both', value: 'both', default: tr.to === 'both' }]),
     menu('setup:tickets:tdays', 'How long transcripts are kept', [7, 30, 60, 90, 180, 365].map(v => ({ label: `${v} days`, value: String(v), default: tr.days === v }))),
     row(button('setup:tickets:tau', `Made on close: ${tr.auto ? 'on' : 'off'}`, tr.auto ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:rat', `Rating: ${st.rating ? 'on' : 'off'}`, st.rating ? ButtonStyle.Success : ButtonStyle.Secondary)),
@@ -449,10 +465,10 @@ function viewWiz(guild, stepIn, note) {
         menu('setup:tickets:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
   }
   if (step === 5) return mk('Closing and transcripts', 'What happens when a ticket is closed, how long closed tickets are kept, and whether a copy of the chat is saved.',
-    [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Closed tickets are deleted', deleteText(st)], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${st.transcript.format.toUpperCase()} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
+    [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Closed tickets are deleted', deleteText(st)], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${T.FORMATS[st.transcript.format].label} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
     [menu('setup:tickets:cstyle:w5', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
       deleteMenu('setup:tickets:cdel:w5', st),
-      menu('setup:tickets:tfmt:w5', 'Transcript format', [{ label: 'HTML page', value: 'html', default: st.transcript.format === 'html' }, { label: 'Plain text', value: 'text', default: st.transcript.format === 'text' }, { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
+      menu('setup:tickets:tfmt:w5', 'Transcript format', [...Object.entries(T.FORMATS).map(([value, f]) => ({ label: f.label, value, default: st.transcript.format === value })), { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
       nav()]);
   const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
   const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', st.categories.length ? '✅ Categories' : '⬜ Categories', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Tickets are on' : '⬜ Tickets are off'];
@@ -569,12 +585,23 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'btns') return respond(interaction, viewBtns(guild, null));
   if (action === 'closing') return respond(interaction, viewClosing(guild));
   if (action === 'more') return respond(interaction, viewMore(guild));
+  if (action === 'esc') return respond(interaction, viewEscalate(guild));
+  if (['esu', 'esr', 'esb'].includes(action)) {
+    await upd();
+    if (action === 'esb') setBtnLook('o-escalate', { on: !T.buttonLook(st(), 'escalate').on });
+    else patch({ escalate: { ...st().escalate, [action === 'esu' ? 'unclaim' : 'rename']: !st().escalate[action === 'esu' ? 'unclaim' : 'rename'] } });
+    done(`escalate ${action}`); return respond(interaction, viewEscalate(guild, noteGood('Saved.')));
+  }
+  if (action === 'esm') return interaction.showModal(new ModalBuilder().setCustomId('setup:tickets:esmm').setTitle('Escalate message').addComponents(
+    input('text', 'Message (blank = the default)', TextInputStyle.Paragraph, st().escalate.message, 1000, '{staff} sent this ticket on to {to}. {reason}')));
+  if (action === 'esmm') { patch({ escalate: { ...st().escalate, message: text('text') } }); done('escalate message'); return respond(interaction, viewEscalate(guild, noteGood(text('text') ? 'Message saved.' : 'Back to the default message.'))); }
+  if (action === 'espv') return interaction.reply(eph({ content: `**Preview.**\n${T.escalateMessage(st(), escalateSample)}`, allowedMentions: { parse: [] } }));
   if (action === 'limits') return respond(interaction, viewLimits(guild));
   if (action === 'tr') return respond(interaction, viewTranscripts(guild));
   if (action === 'events') return respond(interaction, viewEvents(guild));
   if (action === 'rs') {
     await upd();
-    patch({ mode: 'channels', closeStyle: 'archive', closeConfirm: true, creatorClose: true, namePattern: '{category}-{number}', limitPerUser: 3, limitPerStaff: 0, pingAfterMin: 0, pingRoleIds: [], transcript: { ...T.DEFAULTS.transcript }, rating: false, buttons: {}, closedButtons: {}, events: {}, welcomeFormat: null });
+    patch({ mode: 'channels', closeStyle: 'archive', closeConfirm: true, creatorClose: true, namePattern: '{category}-{number}', limitPerUser: 3, limitPerStaff: 0, pingAfterMin: 0, pingRoleIds: [], transcript: { ...T.DEFAULTS.transcript }, escalate: { ...T.DEFAULTS.escalate }, rating: false, buttons: {}, closedButtons: {}, events: {}, welcomeFormat: null });
     done('settings reset'); return main(noteGood('Back to the defaults. Your staff roles, categories and panels were kept.'));
   }
   if (action === 'rm') return respond(interaction, viewConfirm('Remove Tickets?', 'setup:tickets:rmy', 'setup:tickets', 'This clears every ticket setting, category and panel. Panels already posted stay in their channels until you delete them, and tickets that are open keep working. To just pause tickets, use the On/Off button instead.'));
@@ -800,7 +827,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   // transcripts and ratings
   if (['tfmt', 'tto', 'tdays', 'tau', 'rat'].includes(action)) {
     await upd(); const tr = { ...st().transcript };
-    if (action === 'tfmt' && ['html', 'text', 'off'].includes(interaction.values[0])) tr.format = interaction.values[0];
+    if (action === 'tfmt' && [...Object.keys(T.FORMATS), 'off'].includes(interaction.values[0])) tr.format = interaction.values[0];
     if (action === 'tto' && ['log', 'dm', 'both'].includes(interaction.values[0])) tr.to = interaction.values[0];
     if (action === 'tdays') { const n = Number(interaction.values[0]); if (n >= 1 && n <= 365) tr.days = n; }
     if (action === 'tau') tr.auto = !tr.auto;

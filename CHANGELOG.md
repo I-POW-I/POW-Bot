@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.24.0
+
+Ticket upgrades, plus faster My card and User lookup. Nothing here needs a change in the Developer Portal or a new permission. The slash commands update by themselves when the bot starts (`/ticket` gets one new command, `escalate`).
+
+**Tickets**
+
+- **Escalate.** A new button inside tickets (off by default, switch it on under /setup > Tickets > More > Ticket buttons) and `/ticket escalate`. Staff pick another kind of ticket, add a reason if they want, and the ticket moves to that team: the old team loses access, the new team gets it and is pinged, the header shows the new kind, and the reason goes in the ticket and the log. Under /setup > Tickets > More > Escalate you choose whether the ticket is handed back so anyone can claim it (on), whether it is renamed with the new kind (on), and what the message says, with a preview. `/ticket move` works as before.
+- **Choose the export format.** The Transcript button and `/ticket transcript` now offer HTML, plain text, **CSV** (one row per message, opens in Excel or Sheets) and **JSON**. The format a transcript is made in when a ticket closes can be CSV or JSON too (/setup > Tickets > More > Transcripts). A transcript that is too big for Discord drops its oldest messages instead of being cut in half. Text starting with `=` or `+` is marked in CSV so a spreadsheet does not run it.
+- **Response times.** `/ticket stats` now shows the last 30 days: average and median time to a first response, how many were answered within an hour, average and median time to close, how many tickets are waiting for a first response and for how long, and the first response time for each kind of ticket. A first response is the first message from staff, or the ticket being claimed, whichever comes first.
+- **Applications.** `/application stats` adds the last 30 days: average and median time to decide, the share decided within a day, and how long the oldest waiting application has waited.
+- **Renamed.** The applications button **Interview** is now **Open ticket with user**, which says what it does. Servers that renamed it themselves keep their name. It opens an Applicant ticket by default.
+
+**Fixes**
+
+- **My card and User lookup no longer time out.** They built the whole card before answering and, on a slow database, Discord gave up waiting ("This interaction failed"). The bot now answers straight away and sends the card when it is ready.
+
 ## 5.23.0
 
 A bigger Who can do what (bot manager roles), voice habits on the member card and in User lookup, and a Feeds page that says why feeds are not posting. Nothing here needs a change in the Developer Portal. Setups you already made keep working and are shown with an access level. The database gets two small new tables the first time the bot starts.

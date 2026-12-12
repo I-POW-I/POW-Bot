@@ -145,11 +145,10 @@ async function openWrapped(interaction) {
   return wrapped.reply(interaction, await wrapped.memberWrapped(interaction.guild, interaction.member));
 }
 
-/** A member card, privately: one message per card (the chart has its own), the first as the reply and the rest after it. */
-async function replyCard(interaction, view) {
-  const list = wrapped.parts(view);
-  await interaction.reply({ ...list[0], flags: EPHEMERAL });
-  for (const p of list.slice(1)) await interaction.followUp({ ...p, flags: EPHEMERAL });
+/** A member card, privately: one message per card (the chart has its own). The answer is acknowledged first, because building the card takes several database round trips. */
+async function replyCard(interaction, build) {
+  await interaction.deferReply({ flags: EPHEMERAL });
+  return wrapped.reply(interaction, await build());
 }
 
 const lookupPrompt = (interaction) => interaction.reply({
@@ -207,7 +206,7 @@ async function button(interaction, client) {
       return refreshPanel(client);
     }
     case 'bot_myinfo':
-      return replyCard(interaction, await require('./statusUpdater').buildMemberView(member, guild, 'My card', interaction.user.id));
+      return replyCard(interaction, () => require('./statusUpdater').buildMemberView(member, guild, 'My card', interaction.user.id));
     case 'bot_lookup':
       return lookupPrompt(interaction);
     case 'bot_leaderboard':
@@ -263,9 +262,9 @@ async function menu(interaction, client) {
 async function userPick(interaction) {
   const { guild } = interaction;
   const user = interaction.users.first();
-  const target = await guild.members.fetch(user.id).catch(() => null);
+  const target = guild.members.cache.get(user.id) || await guild.members.fetch(user.id).catch(() => null);
   if (!target) return say(interaction, 'I could not find that member.');
-  return replyCard(interaction, await require('./statusUpdater').buildMemberView(target, guild, 'Member', interaction.user.id));
+  return replyCard(interaction, () => require('./statusUpdater').buildMemberView(target, guild, 'Member', interaction.user.id));
 }
 
 const IDS = /^bot_(join|join_here|join_pick|join_channel|move|move_pick|move_ok|move_no|leave|leave_ok|leave_no|myinfo|lookup|lookup_user|leaderboard|info|busy|recap|swrapped|mywrapped|more)(:|$)/;

@@ -8,7 +8,7 @@
  *   look/pbtn  how a panel looks, and each button on it
  *   review     how the review post looks and which buttons it has
  *   decisions  what happens to the post after a decision, and where it goes
- *   notices    messages to the applicant, the log, interviews, and the stats on the post
+ *   notices    messages to the applicant, the log, the Open ticket with user button, and the stats on the post
  *
  * customIds: setup:applications[:<action>[:<arg>]]   (arg is a position id, a panel id, or <panel>.<position>)
  */
@@ -307,15 +307,15 @@ function viewReminders(guild, note) {
 
 function viewNotices(guild, note) {
   const st = A.settings(guild.id), tk = tickets.settings(guild.id), cat = tk.categories.find(c => c.key === st.interview.category);
-  const embed = screen({ section: SECTION, title: 'Notices and more', state: null, note, intro: 'Messages to the applicant, the log, and interviews.',
+  const embed = screen({ section: SECTION, title: 'Notices and more', state: null, note, intro: 'Messages to the applicant, the log, and the Open ticket with user button.',
     fields: [['Log channel', chan(st.logChannelId)], ['Logged', list(Object.keys(A.EVENTS).filter(k => st.events[k] !== false).map(k => A.EVENTS[k]), 'Nothing')],
       ['Applicant is told when', list([st.dm.submitted ? 'it is received' : null, st.dm.accepted ? 'it is accepted' : null, st.dm.declined ? 'it is declined' : null].filter(Boolean), 'never')],
-      ['Interview button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Interview ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Blocked from applying', st.blocked.length ? `${st.blocked.length} (manage with \`/application blacklist\`)` : 'Nobody']] });
+      ['Open ticket with user button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Applicant ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Blocked from applying', st.blocked.length ? `${st.blocked.length} (manage with \`/application blacklist\`)` : 'Nobody']] });
   return { embeds: [embed], components: [
     chanPick('setup:applications:log', 'Where should events be logged?', st.logChannelId),
     menu('setup:applications:evs', 'Which events are logged?', Object.entries(A.EVENTS).map(([value, l]) => ({ label: l, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(A.EVENTS).length }),
-    menu('setup:applications:icat', 'Which ticket category do interviews use?', [{ label: 'A built-in Interview ticket', value: '-', description: 'Staff roles of this page, no questions', default: !cat }, ...tk.categories.slice(0, 24).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: cat?.key === c.key }))]),
-    row(toggle('setup:applications:dms', 'Received', st.dm.submitted), toggle('setup:applications:dma', 'Accepted', st.dm.accepted), toggle('setup:applications:dmd', 'Declined', st.dm.declined), toggle('setup:applications:ion', 'Interview', st.interview.on)),
+    menu('setup:applications:icat', 'Which ticket category does Open ticket with user use?', [{ label: 'A built-in Applicant ticket', value: '-', description: 'Staff roles of this page, no questions', default: !cat }, ...tk.categories.slice(0, 24).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: cat?.key === c.key }))]),
+    row(toggle('setup:applications:dms', 'Received', st.dm.submitted), toggle('setup:applications:dma', 'Accepted', st.dm.accepted), toggle('setup:applications:dmd', 'Declined', st.dm.declined), toggle('setup:applications:ion', 'Open ticket button', st.interview.on)),
     bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId), button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)] }),
   ] };
 }

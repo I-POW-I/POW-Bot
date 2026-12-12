@@ -11,7 +11,7 @@
  *   ap:start:<panel>:<position> · ap:menu:<panel> · ap:fm:<position>:<part> · ap:fc:<position>:<part>
  *   ap:dmgo:<user> · ap:dmno:<user>                    start or cancel a direct message application
  *   ap:a / ap:d / ap:ar / ap:dr / ap:arm / ap:drm      accept, deny, with a reason (+ the reason forms), each :<id>
- *   ap:h:<id> history · ap:i:<id> interview · ap:t:<id> discussion thread · ap:full:<id> every answer · ap:wd:<id> withdraw
+ *   ap:h:<id> history · ap:i:<id> open ticket with user · ap:t:<id> discussion thread · ap:full:<id> every answer · ap:wd:<id> withdraw
  */
 
 const {
@@ -41,10 +41,10 @@ const REVIEW = {
   denyReason:   { label: 'Deny with reason',   style: 'red',   on: true,  help: 'Deny and say why. The reason goes to the applicant' },
   history:      { label: 'History',            style: 'grey',  on: true,  help: 'Every earlier application from this person in this server' },
   full:         { label: 'All answers',        style: 'grey',  on: true,  help: 'Every answer in full, when the post had to shorten them' },
-  interview:    { label: 'Interview',          style: 'blue',  on: false, help: 'Open a private ticket with the applicant' },
+  interview:    { label: 'Open ticket with user', style: 'blue', on: false, help: 'Open a private ticket with the applicant' },
   discuss:      { label: 'Discuss',            style: 'grey',  on: false, help: 'Start a thread under the post for staff to talk it over' },
 };
-const EVENTS = { submitted: 'An application comes in', accepted: 'An application is accepted', denied: 'An application is denied', withdrawn: 'An application is withdrawn', expired: 'An application expires', interview: 'An interview is opened' };
+const EVENTS = { submitted: 'An application comes in', accepted: 'An application is accepted', denied: 'An application is denied', withdrawn: 'An application is withdrawn', expired: 'An application expires', interview: 'A ticket is opened with an applicant' };
 const DECIDED = {
   edit:   { label: 'Edit the post', desc: 'The same post turns green or red and says who decided and when' },
   move:   { label: 'Move the post', desc: 'The post moves to your Accepted or Denied channel' },
@@ -519,17 +519,17 @@ async function interview(interaction, id) {
   const g = await loadFor(interaction, id); if (!g) return true;
   const { st, app, pos } = g, guild = interaction.guild, tickets = require('./tickets');
   const tk = tickets.settings(guild.id);
-  if (!require('./features').on('tickets', guild.id) || !tk.on) return interaction.reply({ content: '⚠️ Interviews open a ticket, and Tickets are switched off. Turn them on in /setup > Tickets first.', flags: eph });
+  if (!require('./features').on('tickets', guild.id) || !tk.on) return interaction.reply({ content: '⚠️ This button opens a ticket, and Tickets are switched off. Turn them on in /setup > Tickets first.', flags: eph });
   const member = await guild.members.fetch(app.user_id).catch(() => null);
   if (!member) return interaction.reply({ content: 'The applicant has left the server.', flags: eph });
-  const cat = tickets.categoryOf(tk, st.interview.category) || { key: 'interview', label: 'Interview', emoji: '', desc: '', staffRoleIds: st.staffRoleIds, forms: [], open: true };
+  const cat = tickets.categoryOf(tk, st.interview.category) || { key: 'interview', label: 'Applicant', emoji: '', desc: '', staffRoleIds: st.staffRoleIds, forms: [], open: true };
   const existing = await database.selectOne("SELECT channel_id FROM tickets WHERE guild_id = ? AND user_id = ? AND category = ? AND status = 'open'", [guild.id, member.id, cat.key]);
-  if (existing) return interaction.reply({ content: `An interview is already open: <#${existing.channel_id}>`, flags: eph });
+  if (existing) return interaction.reply({ content: `A ticket with this applicant is already open: <#${existing.channel_id}>`, flags: eph });
   await interaction.deferReply({ flags: eph });
-  const r = await tickets.openFor({ guild, member, cat, host: interaction.channel, answers: [], intro: `Interview for the ${pos.label} application (${app.id}), opened by ${interaction.user.tag}.` });
+  const r = await tickets.openFor({ guild, member, cat, host: interaction.channel, answers: [], intro: `Ticket for the ${pos.label} application (${app.id}), opened by ${interaction.user.tag}.` });
   if (!r.ok) return interaction.editReply({ content: `⚠️ ${r.text}` });
-  await logEvent(guild, st, 'interview', { text: `${interaction.member} opened an interview with <@${member.id}> for application ${app.id}: ${r.channel}.`, colour: 0x5865F2 });
-  return interaction.editReply({ content: `Interview opened: ${r.channel}` });
+  await logEvent(guild, st, 'interview', { text: `${interaction.member} opened a ticket with <@${member.id}> for application ${app.id}: ${r.channel}.`, colour: 0x5865F2 });
+  return interaction.editReply({ content: `Ticket opened: ${r.channel}` });
 }
 
 // ---------- staff commands (/application) ----------
@@ -577,10 +577,13 @@ async function statsOf(guild, position = null) {
   for (const r of by) { const cur = per.get(r.position) || { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 }; cur[r.status] = Number(r.n); per.set(r.position, cur); }
   const decided = await database.selectOne(`SELECT AVG(decided_at - submitted_at) AS t FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL`, arg);
   const took = await database.selectOne(`SELECT AVG(took) AS t FROM applications WHERE ${where} AND took IS NOT NULL`, arg);
+  const recent = (await database.selectAll(`SELECT submitted_at, decided_at FROM applications WHERE ${where} AND status IN ('accepted', 'denied') AND decided_at IS NOT NULL AND decided_at > ? ORDER BY id DESC LIMIT 5000`, [...arg, Date.now() - 30 * 86_400_000]))
+    .map(r => Number(r.decided_at) - Number(r.submitted_at)).filter(ms => ms >= 0).sort((x, y) => x - y);
+  const oldest = await database.selectOne(`SELECT COUNT(*) AS n, MIN(submitted_at) AS first FROM applications WHERE ${where} AND status = 'pending'`, arg);
   const all = { pending: 0, accepted: 0, denied: 0, withdrawn: 0, expired: 0 };
   const lines = [...per.entries()].map(([id, c]) => { for (const k of Object.keys(all)) all[k] += c[k]; const done = c.accepted + c.denied; return `**${posName(st, id)}** · ${c.pending} waiting · ${c.accepted} accepted · ${c.denied} denied · ${c.withdrawn} withdrawn${c.expired ? ` · ${c.expired} expired` : ''}${done ? ` · ${Math.round(c.accepted / done * 100)}% accepted` : ''}`; });
   const done = all.accepted + all.denied;
-  const head = `**${all.pending + done + all.withdrawn + all.expired}** in total · **${all.pending}** waiting · ${done ? `**${Math.round(all.accepted / done * 100)}%** of decided ones accepted` : 'none decided yet'}\nAverage time to a decision: **${span(Number(decided?.t))}** · Average time to fill in: **${span(Number(took?.t))}**`;
+  const head = `**${all.pending + done + all.withdrawn + all.expired}** in total · **${all.pending}** waiting · ${done ? `**${Math.round(all.accepted / done * 100)}%** of decided ones accepted` : 'none decided yet'}\nAverage time to a decision: **${span(Number(decided?.t))}** · Average time to fill in: **${span(Number(took?.t))}**${recent.length ? `\nLast 30 days: average **${span(recent.reduce((x, y) => x + y, 0) / recent.length)}** to decide · median **${span(recent.length % 2 ? recent[recent.length >> 1] : (recent[recent.length / 2 - 1] + recent[recent.length / 2]) / 2)}** · **${Math.round(recent.filter(ms => ms <= 86_400_000).length / recent.length * 100)}%** within a day (${recent.length} decided)` : ''}${Number(oldest?.n) ? `\nWaiting now: **${oldest.n}** · the oldest has waited **${span(Date.now() - Number(oldest.first))}**` : ''}`;
   return { embeds: [embedOf(position ? `Numbers: ${posName(st, position)}` : 'Application numbers', `${head}\n\n${lines.join('\n')}`)], flags: eph };
 }
 
