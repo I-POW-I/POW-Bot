@@ -176,6 +176,12 @@ function staffButtons(guildId, userId) {
   );
 }
 
+/** True when an administrator accepted this role's mild permissions (and they have not changed since). */
+function confirmedRisky(guildId, role) {
+  const guard = require('./roleGuard'), ok = getGuildConfig(guildId).verifyRiskOk;
+  return !!role && !!guard.confirmable(role) && ok === `${role.id}:${guard.fingerprint(role)}`;
+}
+
 /** Add or remove a role with every safety check; never throws. */
 async function changeRole(member, roleId, add, reason) {
   const guild = member.guild;
@@ -184,7 +190,7 @@ async function changeRole(member, roleId, add, reason) {
   if (!role) return { ok: false, error: 'The role no longer exists — an admin needs to pick it again in /setup.' };
   if (!me?.permissions.has(PermissionFlagsBits.ManageRoles)) return { ok: false, error: 'I need the **Manage Roles** permission.' };
   if (!role.editable) return { ok: false, error: `I can't manage **${role.name}** — move my role above it in Server Settings → Roles.` };
-  if (add && require('./roleGuard').powerful(role).length) return { ok: false, error: `**${role.name}** has powerful permissions, so I will not give it out. Pick a role without them in /setup.` };
+  if (add && require('./roleGuard').powerful(role).length && !confirmedRisky(guild.id, role)) return { ok: false, error: `**${role.name}** has permissions I never hand out (${require('./roleGuard').powerful(role).join(', ')}), so I will not give it out. Switch them off on the role, or pick another in /setup.` };
   try {
     if (add) await member.roles.add(role, reason); else await member.roles.remove(role, reason);
     return { ok: true, role };
@@ -605,7 +611,7 @@ function startSweeper(client) {
 function stopSweeper() { clearInterval(sweeper); sweeper = null; }
 
 module.exports = {
-  settings, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
+  settings, confirmedRisky, changeRole, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
   onMemberJoin, onMemberLeave, handleInteraction, sweep, startSweeper, stopSweeper,
   _sessions: sessions, _lockouts: lockouts,
 };

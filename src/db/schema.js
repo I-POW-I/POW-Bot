@@ -8,7 +8,7 @@ const { types } = require('./dialect');
 /** Every data table, in the order they are copied, with the key that gives each row a stable order. */
 const TABLES = [
   { name: 'vc_sessions',            key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'channel_id', 'channel_name', 'joined_at', 'left_at', 'duration_ms', 'summary'], sum: 'joined_at' },
-  { name: 'stream_sessions',        key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'joined_at', 'left_at', 'duration_ms'], sum: 'joined_at' },
+  { name: 'stream_sessions',        key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'joined_at', 'left_at', 'duration_ms', 'shared_ms'], sum: 'joined_at' },
   { name: 'voice_states',          key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'kind', 'started_at', 'ended_at', 'duration_ms'], sum: 'started_at' },
   { name: 'stats_hidden',          key: ['user_id'], cols: ['user_id', 'at'], sum: 'at' },
   { name: 'announcements',          key: ['id'],   cols: ['id', 'style', 'title', 'payload', 'sent_at', 'sent_by', 'servers'], sum: 'sent_at' },
@@ -282,6 +282,11 @@ function migrations(dialect) {
         `CREATE TABLE IF NOT EXISTS afk_status (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, reason TEXT, since ${INT} NOT NULL, PRIMARY KEY (guild_id, user_id))`,
         `CREATE TABLE IF NOT EXISTS starboard_posts (guild_id TEXT NOT NULL, message_id TEXT NOT NULL, channel_id TEXT NOT NULL, star_message_id TEXT, stars ${INT} NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, message_id))`,
       ],
+    },
+    {
+      // Screen share time with someone else in the call (the rule Discord's Streaming badge uses), kept on each stream
+      id: 21, name: 'screen share with others',
+      sql: [`ALTER TABLE stream_sessions ADD COLUMN shared_ms ${INT}`],
     },
   ];
 }

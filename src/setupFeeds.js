@@ -56,7 +56,7 @@ function offReason(guild, user) {
   const g = require('./globalConfig'), where = user && require('./permissions').isOwner(user.id) ? ' (Bot owner: `/owner` > Features > Feeds.)' : '';
   if (g.get().features?.feeds === false) return `Feeds are switched off for the whole bot by the bot owner.${where}`;
   if (g.isLocked(guild.id, 'feeds')) return `Feeds are locked off for this server by the bot owner.${where}`;
-  return `Feeds are in beta and this server is not one of the servers let in yet.${where}`;
+  return `The bot owner has not switched Feeds on for this server.${where}`;
 }
 
 async function viewFeeds(guild, user, note) {

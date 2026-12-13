@@ -11,12 +11,12 @@ module.exports = {
     .setContexts(InteractionContextType.Guild),
 
   async execute(interaction) {
-    // A public post everyone can read, so it has no personal "your position" line and no menu that would change it for others
+    // A public post everyone can read, so it has no personal "your position" line and nothing that would change it for others
     await interaction.deferReply();
     if (interaction.options.getString('ranking') === 'levels') {
       if (!leaderboard.levelsOn(interaction.guild.id)) return interaction.editReply({ content: 'Levels are not switched on in this server. A server admin can turn them on in **/setup > Levels**.' });
-      const v = await leaderboard.levelsView(interaction.guild, null, 0);
-      return interaction.editReply({ embeds: v.embeds });
+      const v = await leaderboard.levelsView(interaction.guild, null, 0, true);   // buttons answer the person who presses them, in private
+      return interaction.editReply({ embeds: v.embeds, components: v.components });
     }
     const { embeds, showpiece } = await leaderboard.view(interaction.guild, interaction.options.getString('period') || 'all', null);
     await interaction.editReply({ embeds, showpiece });

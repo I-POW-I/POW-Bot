@@ -1,5 +1,74 @@
 # Changelog
 
+## 5.30.0
+
+The last of the setup audit, and the Verified role can now be accepted with a confirm.
+
+- **Verified role with a mild extra permission.** If the role has only Mention @everyone, Manage Messages, Timeout Members or Manage Webhooks, you get a confirm screen saying what every verified member would get. Only an Administrator can press **Use it anyway**. If the role's permissions change later, verification stops giving it and Permission check says so. Administrator, Manage Server, Manage Roles, Manage Channels, Kick and Ban are still refused, and so is @everyone.
+- **The setup home starts with "Start here"** (Logs, Welcome & leave, Permission check). What you have set up shows by what it does ("Posting to #welcome"), and the optional tools you have not set up are a count instead of a list of 30. Discord allows five rows of menus on a message, so there are five menus, not seven: Permission check moved to Bot settings, and Tickets, applications and alerts share one menu.
+- **Discord settings check.** A new page under Bot settings, and a read-only line on Verification, Welcome & leave, Logs, AutoMod, Raid protection, Events and Role menus, saying what Discord already does (its verification level and rules screening, its own join message, its audit log, its AutoMod rule count, raid alerts and paused invites). It only reads Discord, stores nothing and changes nothing.
+- **Switchboard lists every feature**, grouped, including Voice panel, Streamer alerts, Game and Free game alerts, Feeds (once the bot owner switches them on), Role menus, Scheduled posts, Stat channels and Events. A feature with no single switch says "no switch". The two extra menus for opening features are gone, because the Setup home does that.
+- **One name for each feature.** Invite tracking and Custom replies had a different name on their screen than in the menu, and the Switchboard screen is called Switchboard.
+- **One rule for buttons: the label says what pressing does.** The On and Off button on a page is now "Turn on" or "Turn off" (green when pressing it turns something on), and Verification's DM prompt and Staff buttons and the Owner message button follow the same rule.
+- **Logs** has a "Where do other logs go?" section for the pages that keep a log channel of their own: Security Check Point, Invite tracking, Tickets, Applications and Auto roles.
+
+## 5.29.0
+
+The rest of the setup audit: one clearer "Who can do what", test buttons for the alerts, and a clearer message when a role is refused. This version also includes everything in 5.28.0, which was never pushed.
+
+**Roles the bot refuses**
+
+- **The refusal names every permission** the role has that the bot never hands out (for example "Mention @everyone, @here and All Roles", which a copy of the default Member role usually has) and says where to switch it off: Server Settings > Roles > the role > Permissions. Verification says the same when the role cannot be given. There is no way around the refusal on purpose: a role that can ping everyone or manage the server is not given out by the bot.
+
+**Who can do what**
+
+- **"Setups" are now called role groups** everywhere (screens, help, audit log).
+- **Fewer, clearer areas.** The Tickets and Applications setup pages sit in the Tickets and Applications areas, and the leftover area is named Setup: Alerts and feeds.
+- **One list, three buttons.** Each area is one list of options. Tick what you want, then press **Allow ticked**, **Block ticked** or **Default for ticked**. Allow only shows for a group that picks what is allowed. Risky pages still need an Administrator.
+
+**Setup pages**
+
+- **Command rules** shows how many staff commands there are and how many a role group changes, and lists only those. Cooldowns lists only the commands that have one.
+- **Voice panel:** the buttons-and-look page says what Display gives, and has a Preview button (every button switched off).
+- **Call card:** Move and Leave have a colour dropdown (Blurple, Grey, Green, Red). The wording pop-up is plain text boxes, with no "wording | colour" typing.
+- **Voice leaderboard:** the tier roles are on one screen with a tier list and a role picker, and it moves to the next tier that has no role.
+- **Streamer alerts** and **Free game alerts** are numbered steps. Add streamer and the test buttons are switched off until a channel is picked, and there is a **Send a test alert** and **Send a test post** button (no ping).
+- **Feeds** stays off the setup home menu until the bot owner switches it on for the server.
+- **Tickets:** **Remove feature** is on the main page. The first message look has its own screen (More > First message look), and the Ticket buttons screen only holds the buttons.
+- **Applications:** a position's rules are grouped under Who can apply, When one comes in, and After a decision.
+
+## 5.28.0
+
+Setup that lets you name everything yourself, a "Where things go" screen for Applications, ticket categories for each kind of ticket, a stats fix, and the rest of the setup audit.
+
+**Tickets and applications**
+
+- **Your own kinds of ticket and positions first.** The guided setup for tickets and for applications starts with **Make your own** (name, emoji, description and questions). The presets are still there as an extra, so nobody has to use them. The same button is on the page that adds a position.
+- **A category for each kind of ticket.** Support, Bug reports and the rest can each have their own category for open tickets and one for closed tickets. There is a new step in the guided setup for it (the guided setup now has seven steps), with **Make for this kind** and **Make for every kind** to create the categories for you. Nothing already chosen is replaced.
+- **Ticket names for each kind.** A kind of ticket can have its own name pattern, such as `partner-{number}`, in the guided setup or in its Details. A kind without one uses the server's pattern. Escalating a ticket uses the new kind's pattern.
+- **Each kind shows a checklist** (description, questions, welcome text, staff, own category). The ticket page's **More** button is now called **Limits and more**. The Escalate buttons say what they do ("Free it for others to claim: yes").
+- **Applications: one Where things go screen** for the waiting, accepted and denied channels, with Make the missing channels. The accepted and denied pickers only show when posts move. **Waiting channel** is the name everywhere. Decisions only shows the delete timer when posts are deleted. **Remove feature** moved to the main page, and there is a **Blocked people** page with a user picker to block and a list to unblock.
+
+**Stats**
+
+- **Screen share with others.** My card and User lookup show how much of a person's streaming time someone else was in the call (the bot cannot see who is watching, so this is the most the Discord Streaming badge could count). Time streaming now also shows its share of voice time, like muted and deafened time.
+- **Fixed:** leaving voice, or moving to another channel, while streaming never closed the stream, so that time was lost. It is now saved.
+
+**Setup**
+
+- **Make it for me** now also works for the Sticky messages page, Discord Onboarding's channel lists, the Custom replies channel list (the channels already chosen are kept) and the log channel for one kind of event.
+- **Verification:** the method, the youngest account and the auto-remove time are three dropdowns with plain choices on one screen, and **Make the roles for me** creates the Verified and Unverified roles.
+- **Anti-nuke:** the limits screen lists and edits all nine limits (before, four of the full level's limits could not be changed). The alert reads as a sentence.
+- **Birthdays:** the time zone is a dropdown of plain names, like Display, with "Follow the server time zone".
+- **/leaderboard (levels):** the post in the channel has Previous, Next and Show voice time buttons. They answer the person who presses them in private and never change the post for others.
+- **Logs:** the rule that Moderation actions and Verification always record everything is said once, on the Logs page. More options links to Message filters, Raid protection and Security Check Point.
+- **Wording:** Raid protection says what raid mode catches and what the age gate always does. The AutoMod timeout menus are labelled Filter timeout and Strike timeout. Security Check Point says who is never actioned. The Stats command shows the channel picker only for One channel only. Suggestions, Stat channels and Events lose their greyed-out buttons and repeated lines. Scheduled posts has a Time zone button. Custom replies shows the chosen roles and channels, and has the placeholders under Help. The Display buttons name their current choice.
+- **Easier to read.** Sentences written as small text in setup screens and log cards are shown at the normal size. Small text is only kept for short labels.
+
+**Discord changes**
+
+- Since 16 November Discord shows a channel the bot cannot see as `___hidden___`. The bot no longer saves or shows that name for voice sessions, the voice panel or the startup log.
+
 ## 5.27.0
 
 A big update: templates you can fully control and share, Discord's own Onboarding managed from the bot, Moderation folded into Logs, a better voice panel, free game alerts that find Steam giveaways again, and a set of member features (levels, reminders, AFK, starboard, counting, sticky messages). Two files are removed (`src/onboarding.js` and `src/setupModeration.js`). Two new database steps (19 and 20) run by themselves and only add tables and columns. There are three new slash commands (`/rank`, `/afk`, `/remind`): the bot registers them when it starts. No new permission or Developer Portal change is needed, but Discord's Onboarding needs Manage Server and Manage Roles, which the invite already includes.

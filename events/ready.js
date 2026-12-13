@@ -58,7 +58,8 @@ module.exports = {
           selfMute:       false,
         });
 
-        attachDisconnectHandler(connection, guild.name, channel.name);
+        const shownName = require('../src/channelName').labelOf(channel, store.getEntry(guild.id)?.channelName);   // a channel I cannot view is called ___hidden___ by Discord
+        attachDisconnectHandler(connection, guild.name, shownName);
         attachSilencePlayer(connection, guild.id);
 
         const saved          = getStats(guild.id);
@@ -67,7 +68,7 @@ module.exports = {
 
         store.setConnection(guild.id, {
           channelId:   channel.id,
-          channelName: channel.name,
+          channelName: shownName,
           guildName:   guild.name,
           joinedAt,
           reconnectCount,
@@ -79,7 +80,7 @@ module.exports = {
 
         log('VOICE', 'Auto-rejoined on startup', {
           guild:   guild.name,
-          channel: channel.name,
+          channel: shownName,
           uptime:  store.formatUptime(joinedAt),
         });
         rejoined++;

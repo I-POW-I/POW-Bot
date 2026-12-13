@@ -63,9 +63,9 @@ async function viewStreamers(guild, user, note) {
     section: 'Streamer alerts', title: 'Streamer alerts', state: total ? 'on' : 'off', note,
     intro: 'Posts in a channel when a Twitch, Kick or YouTube streamer you follow goes live. Pick the channel and an optional role, then press Add streamer and paste their channel link.',
     fields: [
-      ['Watching', lines.length ? lines.join('\n').slice(0, 900) + (total > rows.length ? `\n…and ${total - rows.length} more` : '') : 'No streamers yet'],
-      ['Alerts channel', chan(d.channelId)],
-      ['Role to ping', d.roleId ? role(d.roleId) : 'None'],
+      ['1. Alerts channel', chan(d.channelId)],
+      ['2. Role to ping (optional)', d.roleId ? role(d.roleId) : 'None'],
+      ['3. Streamers', lines.length ? lines.join('\n').slice(0, 900) + (total > rows.length ? `\n…and ${total - rows.length} more` : '') : 'None yet. Pick the channel, then press Add streamer.'],
     ],
   });
 
@@ -74,7 +74,8 @@ async function viewStreamers(guild, user, note) {
     components: [
       channelSelect('setup:streamers:ch', 'Post live alerts in…', d.channelId, ALERT_CHANNELS),
       roleSelect('setup:streamers:role', 'Role to ping (optional)', d.roleId, true),
-      bar({ extra: [button('setup:streamers:add', 'Add streamer', ButtonStyle.Primary), button('setup:streamers:rm', 'Remove streamer', ButtonStyle.Secondary, total === 0), kit.announcementButton('setup:streamers:annch', guild)].filter(Boolean), help: 'streamers' }),
+      new ActionRowBuilder().addComponents(button('setup:streamers:test', 'Send a test alert', ButtonStyle.Primary, !(d.channelId || rows[0]?.discord_channel_id))),
+      bar({ extra: [button('setup:streamers:add', 'Add streamer', ButtonStyle.Primary, !d.channelId), button('setup:streamers:rm', 'Remove streamer', ButtonStyle.Secondary, total === 0), kit.announcementButton('setup:streamers:annch', guild)].filter(Boolean), help: 'streamers' }),
     ],
   };
 }
@@ -151,6 +152,17 @@ async function handleStreamers(interaction, { guild, by, action }) {
     await interaction.deferUpdate();
     const res = await addStreamer(guild, by, d, interaction.fields.getTextInputValue('url'));
     return await show(res.ok ? noteGood(res.text) : noteBad(res.text));
+  }
+  if (action === 'test') {   // an example alert in the alerts channel, with no ping
+    const first = await selectOne('SELECT discord_channel_id FROM streamer_subscriptions WHERE guild_id = ? ORDER BY id LIMIT 1', [guild.id]);
+    const channel = guild.channels.cache.get(d.channelId || first?.discord_channel_id);
+    if (!channel) return await show(noteBad('Choose the alerts channel first.'));
+    const missing = missingIn(channel, guild);
+    if (missing.length) return await show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    const embed = require('./streamerPoller').buildLiveEmbed('twitch', { display_name: 'Example streamer', username: 'example' }, { url: 'https://www.twitch.tv/', title: 'This is a test alert, so nothing is wrong and nobody was pinged.', category: 'Just Chatting', viewers: 42, thumbnail: null });
+    try { await channel.send({ embeds: [embed], showpiece: 'links', allowedMentions: { parse: [] } }); } catch (err) { log('WARN', 'Streamer test alert failed', { guild: guild.name, err }); return await show(noteBad(`I couldn't post in ${channel}. Check my permissions there.`)); }
+    audit({ action: 'Streamer test alert sent', actor: by, guild, details: `→ #${channel.name}` });
+    return await show(noteGood(`Sent an example alert to ${channel}.`));
   }
   if (action === 'rm') return respond(interaction, await viewStreamerRemove(guild));
   if (action === 'rmpick') {
@@ -368,18 +380,18 @@ async function saveFree(guild, channelId, roleId) {
 
 async function viewFree(guild, note) {
   const rows = await freeRows(guild.id), current = rows[0], on = new Set(rows.map(r => r.app_id));
-  const stores = IDS.map(id => `${on.has(id) ? 'On' : 'Off'}: ${STORES[id].label}`);
+  const stores = current ? IDS.map(id => `${on.has(id) ? 'On' : 'Off'}: ${STORES[id].label}`) : ['Pick a channel first. Then each store can be turned on or off here.'];
   return {
     embeds: [screen({
       section: 'Free game alerts', title: 'Free game alerts', state: current ? 'on' : 'off', note,
       intro: current ? 'Each new free game is posted as its own message. Use the buttons to follow or stop following a store.' : 'Pick a channel and all three stores (Epic, Steam and GOG) start posting there. You can turn any of them off after.',
-      fields: [['Channel', current ? chan(current.channel_id) : 'Not set'], ['Ping', current?.role_id ? role(current.role_id) : 'None'], ['Stores', stores.join('\n')]],
+      fields: [['1. Channel', current ? chan(current.channel_id) : 'Not set'], ['2. Role to ping (optional)', current?.role_id ? role(current.role_id) : 'None'], ['3. Stores', stores.join('\n')]],
     })],
     components: [
       channelSelect('setup:free:ch', 'Post free games in…', current?.channel_id, ALERT_CHANNELS),
       roleSelect('setup:free:role', 'Role to ping (optional)', current?.role_id, true),
       new ActionRowBuilder().addComponents(...IDS.map(id => button(`setup:free:store:${id}`, `${STORES[id].short}: ${on.has(id) ? 'on' : 'off'}`, on.has(id) ? ButtonStyle.Success : ButtonStyle.Secondary, !current))),
-      bar({ extra: [button('setup:free:off', 'Turn all off', ButtonStyle.Danger, !current), kit.announcementButton('setup:free:annch', guild)].filter(Boolean), help: 'free' }),
+      bar({ extra: [button('setup:free:test', 'Send a test post', ButtonStyle.Primary, !current), button('setup:free:off', 'Turn all off', ButtonStyle.Danger, !current), kit.announcementButton('setup:free:annch', guild)].filter(Boolean), help: 'free' }),
     ],
   };
 }
@@ -413,6 +425,16 @@ async function handleFree(interaction, { guild, by, action, arg }) {
     audit({ action: `Free games on ${STORES[arg].label}`, actor: by, guild, details: existing ? 'off' : 'on' });
     if (!(await freeRows(guild.id)).length) return await show(noteGood(`${STORES[arg].label} is off. No stores are followed, so free game alerts are off.`));
     return await show(noteGood(`${STORES[arg].label} is now ${existing ? 'off' : 'on'}.`));
+  }
+  if (action === 'test') {   // an example post in the channel, with no ping
+    const channel = current && guild.channels.cache.get(current.channel_id);
+    if (!channel) return await show(noteBad('Choose a channel first.'));
+    const missing = missingIn(channel, guild);
+    if (missing.length) return await show(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    const embed = new EmbedBuilder().setColor(BLUE).setTitle('Example game is free').setDescription('This is a test post, so nothing is wrong and nobody was pinged. Real posts show the game, its store and a button to claim it.').setFooter({ text: 'Free game alerts • Test' });
+    try { await channel.send({ embeds: [embed], allowedMentions: { parse: [] } }); } catch (err) { log('WARN', 'Free game test post failed', { guild: guild.name, err }); return await show(noteBad(`I couldn't post in ${channel}. Check my permissions there.`)); }
+    audit({ action: 'Free game test post sent', actor: by, guild, details: `→ #${channel.name}` });
+    return await show(noteGood(`Sent an example post to ${channel}.`));
   }
   if (action === 'off') {
     await run(`DELETE FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]);

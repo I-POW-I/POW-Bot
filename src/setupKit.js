@@ -87,7 +87,7 @@ const helpEmbed = (page, section) => screen({ section: section || (HELP.get(`${p
  */
 function bar({ toggle = null, preview = null, reset = null, help = null, back = ['home', 'Back'], extra = [] } = {}) {
   const b = [];
-  if (toggle) b.push(new ButtonBuilder().setCustomId(toggle.id).setLabel(toggle.on ? 'On' : 'Off').setStyle(toggle.on ? ButtonStyle.Success : ButtonStyle.Secondary));
+  if (toggle) b.push(new ButtonBuilder().setCustomId(toggle.id).setLabel(toggle.on ? 'Turn off' : 'Turn on').setStyle(toggle.on ? ButtonStyle.Secondary : ButtonStyle.Success));
   if (preview) b.push(new ButtonBuilder().setCustomId(preview).setLabel('Preview').setStyle(ButtonStyle.Primary));
   if (reset) b.push(new ButtonBuilder().setCustomId(reset).setLabel('Reset to default').setStyle(ButtonStyle.Secondary));
   b.push(...extra);
@@ -117,6 +117,7 @@ function withSection(interaction, view) {
 
 /** Answer a setup interaction by editing the screen in place (or opening it fresh from a command). */
 async function respond(interaction, view) {
+  view = await require('./discordStatus').inject(interaction, view);   // what Discord already does, read-only, on the pages that overlap with it
   view = require('./channelMakers').augment(withSection(interaction, view), interaction.guild);   // "Make #name for me" next to a channel picker
   if (interaction.deferred || interaction.replied) return interaction.editReply(view);
   if (interaction.isFromMessage?.() || interaction.isMessageComponent?.()) return interaction.update(view);

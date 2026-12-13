@@ -143,7 +143,8 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
     );
     if (stats.top_channel) fields.push({ name: 'Top channel', value: stats.top_channel, inline: true });
     if (stats.busiest_day) fields.push({ name: 'Busiest day', value: `${dayNice(stats.busiest_day)}\n${formatMs(stats.busiest_day_ms)}`, inline: true });
-    if (stats.stream_ms > 0) fields.push({ name: 'Time streaming', value: `${formatMs(stats.stream_ms)}\n${stats.stream_count} ${stats.stream_count === 1 ? 'stream' : 'streams'}`, inline: true });
+    if (stats.stream_ms > 0) fields.push({ name: 'Time streaming', value: `${formatMs(stats.stream_ms)}${stats.total_ms > 0 ? ` · ${Math.min(100, Math.round(stats.stream_ms / stats.total_ms * 100))}%` : ''}\n${stats.stream_count} ${stats.stream_count === 1 ? 'stream' : 'streams'}`, inline: true });
+    if (stats.stream_shared_ms > 0) fields.push({ name: 'Screen share with others', value: `${formatMs(stats.stream_shared_ms)}\nsomeone else in the call`, inline: true });
   } else {
     embed.setDescription('No voice time recorded yet.');
   }

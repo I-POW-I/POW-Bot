@@ -47,7 +47,7 @@ async function viewMain(guild, user, note) {
     channelSelect('setup:birthdays:chn', 'Which channel for birthday posts?', s.channelId),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:who').setPlaceholder('Who can add a birthday for someone else?').addOptions(Object.entries(b.WHO).map(([value, label]) => ({ label: label.slice(0, 100), value, default: s.who === value })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:hour').setPlaceholder('What time should the post go out?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: hourText(h), value: String(h), default: s.hour === h })))),
-    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone…'), button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`)),
+    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone'), button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`)),
     bar({ toggle: { id: 'setup:birthdays:tg', on: s.enabled }, preview: 'setup:birthdays:pv', help: 'birthdays', extra: require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : [], back: ['home', 'Back to setup'] }),
   ] };
 }
@@ -79,6 +79,16 @@ const embedModal = (guild) => { const o = cards.options(guild.id, TYPE); return 
   input('title', 'Embed title', TextInputStyle.Short, o.embedTitle, cards.LIMITS.embedTitle, 'Happy birthday, {user}!'),
   input('text', 'Embed text', TextInputStyle.Paragraph, o.embedText, cards.LIMITS.embedText, '{mention} is celebrating today.'),
   input('footer', 'Footer (blank = none)', TextInputStyle.Short, o.embedFooter, cards.LIMITS.embedFooter, '{date}')); };
+/** The time zone for birthday posts: the same dropdown of plain names as Display, plus "follow the server". */
+function viewZone(guild, note) {
+  const s = b.settings(guild.id), tz = require('./timezone'), listed = tz.ZONES.some(z => z[0] === s.tz);
+  const embed = kit.screen({ section: 'Birthdays', title: 'Time zone', state: null, note, intro: 'The post goes out at the chosen hour in this time zone. A member can still set their own zone with /birthday.',
+    fields: [['Now', `${s.tz} ${s.ownTz ? '(set here)' : '(follows the server time zone from Display)'}`]] });
+  const options = [{ label: 'Follow the server time zone', value: '-', description: 'The one chosen in /setup > Display', default: !s.ownTz },
+    ...tz.ZONES.slice(0, 24).map(([v, label]) => ({ label: String(label).slice(0, 100), value: v, default: s.ownTz && v === s.tz }))];
+  return { embeds: [embed], components: [row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:tzp').setPlaceholder('Time zone for birthday posts').addOptions(options)),
+    kit.bar({ back: ['birthdays', 'Back'], extra: [button('setup:birthdays:tzo', listed || !s.ownTz ? 'Another zone…' : `Typed zone: ${s.tz}…`)] })] };
+}
 const zoneModal = (guild) => new ModalBuilder().setCustomId('setup:birthdays:tzm').setTitle('Server time zone').addComponents(
   input('zone', 'Time zone (blank = server time zone)', TextInputStyle.Short, b.settings(guild.id).ownTz ? b.settings(guild.id).tz : '', 60, 'Europe/London or America/New_York', false));
 
@@ -149,7 +159,14 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'ag') { await interaction.deferUpdate(); const now = b.settings(guild.id).showAge; patch({ birthdayShowAge: !now }); done(`ages ${!now ? 'shown' : 'hidden'}`); return main(noteGood(!now ? 'Ages show on a post when the member gave a year.' : 'Ages are never shown.')); }
   if (action === 'who') { await interaction.deferUpdate(); const v = interaction.values[0]; if (b.WHO[v]) { patch({ birthdayWho: v }); done('who can add', v); } return main(noteGood('Saved.')); }
   if (action === 'hour') { await interaction.deferUpdate(); const h = Number(interaction.values[0]); if (Number.isInteger(h) && h >= 0 && h <= 23) { patch({ birthdayHour: h }); done('post time', hourText(h)); } return main(noteGood(`Posts go out at ${hourText(h)}.`)); }
-  if (action === 'tz') return interaction.showModal(zoneModal(guild)), true;
+  if (action === 'tz') return respond(interaction, viewZone(guild));
+  if (action === 'tzo') return interaction.showModal(zoneModal(guild)), true;
+  if (action === 'tzp') {
+    await interaction.deferUpdate(); const zone = interaction.values[0];
+    if (zone === '-') { patch({ birthdayTz: null }); done('time zone', 'follows the server time zone'); return respond(interaction, viewZone(guild, noteGood('Birthdays now use the server time zone from Display.'))); }
+    if (!b.validZone(zone)) return respond(interaction, viewZone(guild, noteBad('I do not know that time zone.')));
+    patch({ birthdayTz: zone }); done('time zone', zone); return respond(interaction, viewZone(guild, noteGood(`Birthday posts use **${zone}**.`)));
+  }
   if (action === 'tzm') {
     const zone = text('zone');
     if (!zone) { patch({ birthdayTz: null }); done('time zone', 'follows the server time zone'); return main(noteGood('Birthdays now use the server time zone from Display.')); }

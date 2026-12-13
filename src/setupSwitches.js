@@ -12,6 +12,24 @@ const features = require('./features');
 const { getGuildConfig, setGuildConfig, getLogChannel } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
+const expiry = require('./expiry');
+const { selectOne } = require('./database');
+const FREE_IDS = require('./freeGames').SQL_IDS;
+
+/** Counts the entries below read without waiting: filled by preload() every time the screen is built. */
+const counts = expiry.track('setupSwitches.counts', new Map(), { stale: expiry.olderThan(10 * 60_000) });
+const n = (g, key) => counts.get(g.id)?.[key] || 0;
+async function preload(guild) {
+  const c = { at: Date.now() };
+  try {
+    c.streamers = (await selectOne('SELECT COUNT(*) AS n FROM streamer_subscriptions WHERE guild_id = ?', [guild.id]))?.n || 0;
+    c.updates = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id NOT IN ${FREE_IDS}`, [guild.id]))?.n || 0;
+    c.free = (await selectOne(`SELECT COUNT(*) AS n FROM game_subscriptions WHERE guild_id = ? AND app_id IN ${FREE_IDS}`, [guild.id]))?.n || 0;
+    c.feeds = await require('./feeds').countFor(guild.id);
+    c.autoposts = (await require('./autoposts').all(guild.id)).length;
+  } catch (err) { log('WARN', 'Switchboard: could not count the alert pages', { tag: 'SETUP', err }); }
+  counts.set(guild.id, c);
+}
 
 const { respond, screen, bar, noteBad, noteGood } = kit;
 const PAGES = ['switches'];
@@ -77,10 +95,20 @@ const ENTRIES = [
   { key: 'builder', group: 'Community & voice', label: 'Message builder', page: 'builder', area: 'messageBuilder',
     on: g => require('./messageBuilder').items(g.id).some(i => i.messageId), ready: () => true },
   // Tickets & alerts
-  { key: 'tickets', group: 'Tickets & alerts', label: 'Tickets', page: 'tickets', area: 'tickets',
+  { key: 'tickets', group: 'Tickets, applications & alerts', label: 'Tickets', page: 'tickets', area: 'tickets',
     on: g => require('./tickets').settings(g.id).on, ready: g => { const s = require('./tickets').settings(g.id); return !!(s.staffRoleIds.length && s.categories.length && s.panels.some(p => p.messageId)); }, set: nested('tickets'), soft: true },
-  { key: 'applications', group: 'Tickets & alerts', label: 'Applications', page: 'applications', area: 'applications',
+  { key: 'applications', group: 'Tickets, applications & alerts', label: 'Applications', page: 'applications', area: 'applications',
     on: g => require('./applications').settings(g.id).on, ready: g => require('./applications').isReady(g, require('./applications').settings(g.id)), set: nested('applications'), soft: true },
+  // Features with no single switch: the state is read from what is set up, and the page is opened from the Setup home
+  { key: 'roles', group: 'Members & roles', label: 'Role menus', page: 'roles', stateOnly: true, on: g => require('./roleMenus').menus(g.id).length > 0, ready: () => true },
+  { key: 'panel', group: 'Community & voice', label: 'Voice panel', page: 'panel', area: 'voiceControl', stateOnly: true, on: g => !!cfg(g).panelMessageId, ready: g => !!g.channels.cache.get(cfg(g).panelChannelId) },
+  { key: 'autopost', group: 'Community & voice', label: 'Scheduled posts', page: 'autopost', area: 'autoPosts', stateOnly: true, on: g => n(g, 'autoposts') > 0, ready: () => true },
+  { key: 'statchan', group: 'Community & voice', label: 'Stat channels', page: 'statchan', area: 'statChannels', stateOnly: true, on: g => require('./statChannels').list(g.id).length > 0, ready: () => true },
+  { key: 'events', group: 'Community & voice', label: 'Events', page: 'events', area: 'events', stateOnly: true, on: g => !!cfg(g).eventsChannelId, ready: g => !!g.channels.cache.get(cfg(g).eventsChannelId) },
+  { key: 'streamers', group: 'Tickets, applications & alerts', label: 'Streamer alerts', page: 'streamers', area: 'streamerAlerts', stateOnly: true, on: g => n(g, 'streamers') > 0, ready: () => true },
+  { key: 'updates', group: 'Tickets, applications & alerts', label: 'Game update alerts', page: 'updates', area: 'gameAlerts', stateOnly: true, on: g => n(g, 'updates') > 0, ready: () => true },
+  { key: 'free', group: 'Tickets, applications & alerts', label: 'Free game alerts', page: 'free', area: 'gameAlerts', stateOnly: true, on: g => n(g, 'free') > 0, ready: () => true },
+  { key: 'feeds', group: 'Tickets, applications & alerts', label: 'Feeds', page: 'feeds', area: 'feeds', stateOnly: true, hidden: g => !require('./globalConfig').featureEnabled('feeds', g.id), on: g => n(g, 'feeds') > 0, ready: () => true },
 ];
 const BY_KEY = new Map(ENTRIES.map(e => [e.key, e]));
 
@@ -94,24 +122,27 @@ function stateOf(guild, e) {
 }
 const WORD = { on: '🟢 On', off: '⚪ Off', setup: '🟠 Needs setup', locked: '🔒 Locked by the bot owner' };
 
-function view(guild, note) {
-  const groups = [...new Set(ENTRIES.map(e => e.group))];
-  const fields = groups.map(g => [g, ENTRIES.filter(e => e.group === g).map(e => `**${e.label}** · ${WORD[stateOf(guild, e)]}${e.set ? '' : ' (its own page)'}`).join('\n')]);
-  const switchable = ENTRIES.filter(e => e.set);
+async function view(guild, note) {
+  await preload(guild);
+  const shown = ENTRIES.filter(e => !e.hidden?.(guild));
+  const groups = [...new Set(shown.map(e => e.group))];
+  const lineOf = (e) => `**${e.label}** · ${WORD[stateOf(guild, e)]}${e.set ? '' : ' (no switch: open its page)'}`;
+  const fields = groups.flatMap(g => {
+    const lines = shown.filter(e => e.group === g).map(lineOf), out = []; let cur = [];
+    for (const l of lines) { if ([...cur, l].join('\n').length > 1000) { out.push(cur); cur = []; } cur.push(l); }
+    if (cur.length) out.push(cur);
+    return out.map((c, i) => [i === 0 ? g : `${g} (continued)`, c.join('\n')]);
+  });
+  const switchable = shown.filter(e => e.set);
   const switchMenu = new StringSelectMenuBuilder().setCustomId('setup:switches:set').setPlaceholder('Switch a feature on or off…')
     .addOptions(switchable.map(e => { const s = stateOf(guild, e); return { label: e.label, value: e.key, description: s === 'locked' ? 'Locked by the bot owner' : `${s === 'off' ? 'Off' : s === 'setup' ? 'On, needs setup' : 'On'}. Pick it to turn it ${s === 'off' ? 'on' : 'off'}`.slice(0, 100) }; }));
-  const half = Math.ceil(ENTRIES.length / 2);
-  const open = (id, list, text) => new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(text)
-    .addOptions(list.map(e => ({ label: e.label, value: e.page, description: WORD[stateOf(guild, e)].replace(/^\S+ /, '') })));
-  const dedupe = (list) => list.filter((e, i) => list.findIndex(x => x.page === e.page) === i);
-  const first = dedupe(ENTRIES.slice(0, half)), second = dedupe(ENTRIES.slice(half)).filter(e => !first.some(f => f.page === e.page));
   return {
     embeds: [screen({
-      section: SECTION, title: 'Every feature, on or off',
-      intro: 'A switch turns a feature on or off and nothing else: its settings, panels and channels are kept. Anything that needs a channel or a role first tells you what is missing. Open a feature to change how it works.',
+      section: SECTION, title: 'Switchboard',
+      intro: 'A switch turns a feature on or off and nothing else: its settings, panels and channels are kept. Anything that needs a channel or a role first tells you what is missing. Features marked "no switch" are on once they are set up. Open them from the Setup home.',
       note, fields,
     })],
-    components: [row(switchMenu), row(open('setup:home:go:sw1', first, 'Open a feature (members, safety)…')), row(open('setup:home:go:sw2', second, 'Open a feature (community, tickets)…')), bar({ back: ['home', 'Back'] })],
+    components: [row(switchMenu), bar({ back: ['home', 'Back'] })],
   };
 }
 
@@ -128,7 +159,7 @@ async function flip(guild, by, e) {
 
 /** The state of a /setup page's feature ('on', 'off', 'setup', 'locked'), or null when the page has no entry here. */
 function pageState(guild, page) {
-  const list = ENTRIES.filter(e => e.page === page);
+  const list = ENTRIES.filter(e => e.page === page && !e.stateOnly);
   if (!list.length) return null;
   const states = list.map(e => stateOf(guild, e));
   if (states.every(x => x === 'locked')) return 'locked';
@@ -154,12 +185,12 @@ async function togglePage(guild, by, page) {
 async function handle(interaction, { guild, by, action }) {
   if (action === 'set' && interaction.isStringSelectMenu?.()) {
     const e = BY_KEY.get(interaction.values[0]);
-    if (!e?.set) return respond(interaction, view(guild, noteBad('That one has no single switch. Open its page instead.')));
+    if (!e?.set) return respond(interaction, await view(guild, noteBad('That one has no single switch. Open its page instead.')));
     const r = await flip(guild, by, e);
-    if (!r.ok) return respond(interaction, view(guild, noteBad(r.text === (e.need || 'It needs setting up first.') ? `${r.text} Open it from the menu below.` : r.text)));
-    return respond(interaction, view(guild, noteGood(`${e.label} is **${r.turningOn ? 'on' : 'off'}**.${r.turningOn && r.after === 'setup' ? ' It still needs setting up before it does anything. Open it from the menu below.' : ''}${r.turningOn ? '' : ' Its settings are kept.'}`)));
+    if (!r.ok) return respond(interaction, await view(guild, noteBad(r.text === (e.need || 'It needs setting up first.') ? `${r.text} Open it from the Setup home.` : r.text)));
+    return respond(interaction, await view(guild, noteGood(`${e.label} is **${r.turningOn ? 'on' : 'off'}**.${r.turningOn && r.after === 'setup' ? ' It still needs setting up before it does anything. Open it from the Setup home.' : ''}${r.turningOn ? '' : ' Its settings are kept.'}`)));
   }
-  return respond(interaction, view(guild));
+  return respond(interaction, await view(guild));
 }
 
 module.exports = { PAGES, owns, handle, VIEWS: { switches: (guild, user, note) => view(guild, note) }, ENTRIES, stateOf, pageState, pageToggle, togglePage };

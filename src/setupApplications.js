@@ -1,7 +1,8 @@
 /**
  * /setup > Applications (engine: src/applications.js).
  *
- *   main       on/off, staff roles, review channel, the way into every other page
+ *   main       on/off, staff roles, the way into every other page
+ *   chans      where things go: the waiting, accepted and denied channels in one place
  *   pos        the positions: name, emoji, questions, role given on accept, form or direct messages, open or closed
  *   rules      one position's rules: minimum time in the server, cooldown, time limit, pings, discussion thread, withdraw
  *   panels     the messages members press to apply
@@ -14,7 +15,7 @@
  */
 
 const {
-  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder,
+  ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, UserSelectMenuBuilder,
   ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, MessageFlags,
 } = require('discord.js');
 const kit = require('./setupKit');
@@ -72,21 +73,37 @@ function viewMain(guild, user, note) {
   const lack = review ? missingIn(review, guild, [...POST_PERMS, 'CreatePublicThreads']).filter(p => p !== 'Create Public Threads' || st.positions.some(x => x.thread)) : [];
   const embed = screen({
     section: SECTION, title: 'Applications', state: stateOf(st, guild),
-    note: [note, lack.length ? noteBad(`I am missing **${lack.join(', ')}** in the review channel.`) : null].filter(Boolean).join('\n') || null,
-    intro: 'Members apply for the positions you set up. New applications wait in a review channel, your team accepts or denies each one, and the post then moves to the accepted or denied channel.',
+    note: [note, lack.length ? noteBad(`I am missing **${lack.join(', ')}** in the waiting channel.`) : null].filter(Boolean).join('\n') || null,
+    intro: 'Members apply for the positions you set up. New applications wait in a waiting channel, your team accepts or denies each one, and the post then moves to the accepted or denied channel.',
     fields: [
-      ['Staff roles', roles(st.staffRoleIds)], ['Review channel (waiting)', chan(st.reviewChannelId)],
+      ['Staff roles', roles(st.staffRoleIds)], ['Waiting channel', chan(st.reviewChannelId)],
       ...(st.decided === 'move' ? [['Accepted and denied', `${chan(st.acceptedChannelId)} · ${chan(st.deniedChannelId)}`]] : []),
       ['Positions', st.positions.length ? clip(st.positions.map(label).join(', '), 300) : '*none yet*'],
       ['Panels', st.panels.length ? `${st.panels.filter(p => p.messageId).length} posted of ${st.panels.length}` : '*none yet*'],
       ['After a decision', A.DECIDED[st.decided].label],
     ],
   });
-  const comps = [roleMulti('setup:applications:staff', 'Which roles review applications?', st.staffRoleIds), chanPick('setup:applications:rev', 'Which channel do applications go to?', st.reviewChannelId)];
-  comps.push(row(button('setup:applications:pos', 'Positions', ButtonStyle.Primary), button('setup:applications:panels', 'Panels', ButtonStyle.Primary), button('setup:applications:review', 'Review post'), button('setup:applications:dec', 'Decisions'), button('setup:applications:notices', 'Notices and more')));
+  const comps = [roleMulti('setup:applications:staff', 'Which roles review applications?', st.staffRoleIds)];
+  comps.push(row(button('setup:applications:chans', 'Where things go', missingChannels(guild, st).length ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:applications:pos', 'Positions', ButtonStyle.Primary), button('setup:applications:panels', 'Panels', ButtonStyle.Primary)));
+  comps.push(row(button('setup:applications:review', 'Review post'), button('setup:applications:dec', 'Decisions'), button('setup:applications:notices', 'Notices and more'), button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)));
   comps.push(bar({ toggle: { id: 'setup:applications:tg', on: st.on }, preview: 'setup:applications:pv', reset: 'setup:applications:rs', extra: [button('setup:applications:wiz:1', st.positions.length ? 'Guided setup' : 'Start here: guided setup', st.positions.length ? ButtonStyle.Secondary : ButtonStyle.Success)] }));
-  if (missingChannels(guild, st).length) comps.splice(2, 0, row(button('setup:applications:mkrev', 'Make the channels for me', ButtonStyle.Primary)));
   return { embeds: [embed], components: comps.slice(0, 5) };
+}
+
+/** One screen for the channels: where waiting, accepted and denied applications go. */
+function viewChannels(guild, note) {
+  const st = A.settings(guild.id), move = st.decided === 'move', lack = missingChannels(guild, st);
+  const own = st.positions.filter(p => p.reviewChannelId || p.acceptedChannelId || p.deniedChannelId);
+  const embed = screen({ section: SECTION, title: 'Where things go', state: null, note,
+    intro: move ? 'New applications land in the waiting channel. When staff decide, the post moves to the accepted or denied channel. Make sure only your staff can see these channels.' : `New applications land in the waiting channel. After a decision: ${A.DECIDED[st.decided].label.toLowerCase()}. Only the waiting channel is used.`,
+    fields: [['Waiting channel', chan(st.reviewChannelId)], ['Accepted channel', move ? chan(st.acceptedChannelId) : '*not used*'], ['Denied channel', move ? chan(st.deniedChannelId) : '*not used*'],
+      ['Positions with channels of their own', own.length ? own.map(label).join(', ') : 'None. Set them under Positions, then Channels.']] });
+  return { embeds: [embed], components: [
+    chanPick('setup:applications:wch:review.c', 'Waiting channel: where do new applications go?', st.reviewChannelId),
+    ...(move ? [chanPick('setup:applications:wch:accepted.c', 'Accepted channel (blank = the post stays)', st.acceptedChannelId), chanPick('setup:applications:wch:denied.c', 'Denied channel (blank = the post stays)', st.deniedChannelId)] : []),
+    row(button('setup:applications:mkrev:c', lack.length ? `Make the missing channels (${lack.length})` : 'Nothing to make', ButtonStyle.Success, !lack.length), button('setup:applications:wdec:c', move ? 'Keep posts in one channel instead' : 'Move decided posts to their own channels')),
+    bar({ back: ['applications', 'Back'] }),
+  ] };
 }
 
 const questionText = (pos) => A.questionsOf(pos).map(FQ.lineText).join('\n');
@@ -127,9 +144,10 @@ function viewPos(guild, id, note) {
 }
 
 function viewPresets(guild) {
-  const embed = screen({ section: SECTION, title: 'Add a position', state: null, intro: 'Start from a preset and change everything afterwards, or start empty.' });
+  const embed = screen({ section: SECTION, title: 'Add a position', state: null, intro: 'Make your own position, or start from a preset. Everything can be changed afterwards.' });
   return { embeds: [embed], components: [
-    menu('setup:applications:padd2', 'Choose a preset', [...Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji })), { label: 'Blank position', value: 'blank', description: 'Start empty' }]),
+    row(button('setup:applications:pnew', 'Make your own', ButtonStyle.Success)),
+    menu('setup:applications:padd2', 'Or start from a preset', Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji }))),
     bar({ back: ['applications:pos', 'Back'] }),
   ] };
 }
@@ -138,8 +156,11 @@ function viewRules(guild, id, note) {
   const st = A.settings(guild.id), pos = A.positionOf(st, id);
   if (!pos) return viewPos(guild, null, noteBad('That position no longer exists.'));
   const embed = screen({ section: SECTION, title: `Rules: ${pos.label}`, state: null, note, intro: 'Who can apply, how often, and what happens around it.',
-    fields: [['Time in the server', pos.minDays ? `${pos.minDays} days` : 'No minimum'], ['Wait between tries', pos.cooldownHours ? hours(pos.cooldownHours) : 'No wait'], ['Time limit (direct messages)', mins(pos.timeLimitMin || 180)],
-      ['Pings staff', pos.pingRoleIds?.length ? roles(pos.pingRoleIds) : '*nobody*'], ['One at a time', pos.oneOpen === false ? 'No' : 'Yes'], ['Withdraw button', pos.withdraw === false ? 'No' : 'Yes'], ['Discussion thread', pos.thread ? 'Yes' : 'No'], ['After a decision', pos.decided ? A.DECIDED[pos.decided].label : 'Follows the server setting']] });
+    fields: [
+      ['Who can apply', [`Time in the server: ${pos.minDays ? `${pos.minDays} days` : 'No minimum'}`, `Wait between tries: ${pos.cooldownHours ? hours(pos.cooldownHours) : 'No wait'}`, `One at a time: ${pos.oneOpen === false ? 'No' : 'Yes'}`, `Time limit (direct messages): ${mins(pos.timeLimitMin || 180)}`].join('\n')],
+      ['When one comes in', [`Pings staff: ${pos.pingRoleIds?.length ? roles(pos.pingRoleIds) : '*nobody*'}`, `Withdraw button: ${pos.withdraw === false ? 'No' : 'Yes'}`, `Discussion thread: ${pos.thread ? 'Yes' : 'No'}`].join('\n')],
+      ['After a decision', pos.decided ? A.DECIDED[pos.decided].label : 'Follows the server setting'],
+    ] });
   return { embeds: [embed], components: [
     menu(`setup:applications:rdays:${id}`, 'How long must they be in the server?', [0, 1, 3, 7, 14, 30, 90].map(v => ({ label: v ? `${v} day${v === 1 ? '' : 's'}` : 'No minimum', value: String(v), default: (pos.minDays || 0) === v }))),
     menu(`setup:applications:rcool:${id}`, 'How long before they can apply again?', [0, 24, 72, 168, 336, 720].map(v => ({ label: v ? hours(v) : 'No wait', value: String(v), default: (pos.cooldownHours || 0) === v }))),
@@ -221,14 +242,12 @@ function viewReview(guild, arg, note) {
 function viewDecisions(guild, note) {
   const st = A.settings(guild.id), name = (id) => (id && guild.channels.cache.get(id) ? `<#${id}>` : '*not set*');
   const embed = screen({ section: SECTION, title: 'Decisions', state: null, note, intro: 'Staff always decide by hand. This is what happens to the review post afterwards.',
-    fields: [['The post', A.DECIDED[st.decided].label], ['Accepted channel', st.decided === 'move' ? name(st.acceptedChannelId) : '*only when moving*'], ['Denied channel', st.decided === 'move' ? name(st.deniedChannelId) : '*only when moving*'], ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*'],
+    fields: [['The post', A.DECIDED[st.decided].label], ...(st.decided === 'move' ? [['Accepted channel', name(st.acceptedChannelId)], ['Denied channel', name(st.deniedChannelId)]] : []), ['Delete after', st.decided === 'delete' ? mins(st.deleteAfterMin) : '*only when deleting*'],
       ['Saved reasons', st.reasons.length ? `${st.reasons.length}` : 'None'], ['Reminders', st.remind.afterHours || st.remind.expireDays ? [st.remind.afterHours ? `after ${hours(st.remind.afterHours)}` : null, st.remind.expireDays ? `expire after ${st.remind.expireDays} days` : null].filter(Boolean).join(', ') : 'Off']] });
   return { embeds: [embed], components: [
     menu('setup:applications:dstyle', 'What happens to the post?', Object.entries(A.DECIDED).map(([value, d]) => ({ label: d.label, value, description: d.desc.slice(0, 100), default: st.decided === value }))),
-    chanPick('setup:applications:dacc', 'Channel for accepted applications (when posts move)', st.acceptedChannelId),
-    chanPick('setup:applications:dden', 'Channel for denied applications (when posts move)', st.deniedChannelId),
-    menu('setup:applications:ddel', 'How long before the post is deleted (when deleting)', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v }))),
-    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mkrev:d', 'Make the channels for me', ButtonStyle.Primary, !missingChannels(guild, st).length), button('setup:applications:rsn', 'Saved reasons'), button('setup:applications:rmd', 'Reminders')] }),
+    ...(st.decided === 'delete' ? [menu('setup:applications:ddel', 'How long before the post is deleted?', [10, 60, 360, 1440, 4320, 10080].map(v => ({ label: mins(v), value: String(v), default: st.deleteAfterMin === v })))] : []),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:chans', 'Where things go', st.decided === 'move' ? ButtonStyle.Primary : ButtonStyle.Secondary), button('setup:applications:rsn', 'Saved reasons'), button('setup:applications:rmd', 'Reminders')] }),
   ] };
 }
 
@@ -310,14 +329,25 @@ function viewNotices(guild, note) {
   const embed = screen({ section: SECTION, title: 'Notices and more', state: null, note, intro: 'Messages to the applicant, the log, and the Open ticket with user button.',
     fields: [['Log channel', chan(st.logChannelId)], ['Logged', list(Object.keys(A.EVENTS).filter(k => st.events[k] !== false).map(k => A.EVENTS[k]), 'Nothing')],
       ['Applicant is told when', list([st.dm.submitted ? 'it is received' : null, st.dm.accepted ? 'it is accepted' : null, st.dm.declined ? 'it is declined' : null].filter(Boolean), 'never')],
-      ['Open ticket with user button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Applicant ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Blocked from applying', st.blocked.length ? `${st.blocked.length} (manage with \`/application blacklist\`)` : 'Nobody']] });
+      ['Open ticket with user button', st.interview.on ? `On, opens ${cat ? `a **${cat.label}** ticket` : 'an Applicant ticket'}` : 'Off'], ['Stats on the post', st.stats ? 'Shown' : 'Hidden'], ['Blocked from applying', st.blocked.length ? `${st.blocked.length}. Press **Blocked people** to change the list.` : 'Nobody. Press **Blocked people** to block someone.']] });
   return { embeds: [embed], components: [
     chanPick('setup:applications:log', 'Where should events be logged?', st.logChannelId),
     menu('setup:applications:evs', 'Which events are logged?', Object.entries(A.EVENTS).map(([value, l]) => ({ label: l, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(A.EVENTS).length }),
     menu('setup:applications:icat', 'Which ticket category does Open ticket with user use?', [{ label: 'A built-in Applicant ticket', value: '-', description: 'Staff roles of this page, no questions', default: !cat }, ...tk.categories.slice(0, 24).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: cat?.key === c.key }))]),
     row(toggle('setup:applications:dms', 'Received', st.dm.submitted), toggle('setup:applications:dma', 'Accepted', st.dm.accepted), toggle('setup:applications:dmd', 'Declined', st.dm.declined), toggle('setup:applications:ion', 'Open ticket button', st.interview.on)),
-    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId), button('setup:applications:rm', 'Remove feature', ButtonStyle.Danger)] }),
+    bar({ back: ['applications', 'Back'], extra: [button('setup:applications:mklog', 'Make a log channel', ButtonStyle.Primary, !!st.logChannelId), button('setup:applications:blocked', 'Blocked people')] }),
   ] };
+}
+
+/** People who cannot apply: block one with a user picker, unblock from a list. */
+function viewBlocked(guild, note) {
+  const st = A.settings(guild.id);
+  const embed = screen({ section: SECTION, title: 'Blocked people', state: null, note, intro: 'People on this list cannot apply. Pick someone to block, or pick a blocked person to let them apply again.',
+    fields: [['Blocked', st.blocked.length ? st.blocked.slice(0, 20).map(b => `<@${b.id}>${b.reason ? `: ${clip(b.reason, 60)}` : ''}`).join('\n') : 'Nobody']] });
+  const comps = [row(new UserSelectMenuBuilder().setCustomId('setup:applications:blk').setPlaceholder('Block someone from applying…').setMinValues(1).setMaxValues(1))];
+  if (st.blocked.length) comps.push(menu('setup:applications:unb', 'Let someone apply again…', st.blocked.slice(0, 25).map(b => ({ label: clip(guild.members.cache.get(b.id)?.displayName || b.id, 100), value: b.id, description: clip(b.reason || '', 100) || undefined }))));
+  comps.push(bar({ back: ['applications:notices', 'Back'] }));
+  return { embeds: [embed], components: comps };
 }
 
 function viewConfirm(what, yes, no, text) {
@@ -337,7 +367,7 @@ function missingChannels(guild, st) {
 const WIZ_STEPS = 5;
 function viewWiz(guild, stepIn, note) {
   const st = A.settings(guild.id), step = Math.min(WIZ_STEPS, Math.max(1, Number(stepIn) || 1));
-  const nav = (next = 'Next') => row(button(step > 1 ? `setup:applications:wiz:${step - 1}` : 'setup:applications', step > 1 ? 'Previous' : 'Exit'), ...(step < WIZ_STEPS ? [button(`setup:applications:wiz:${step + 1}`, next, ButtonStyle.Primary)] : [button('setup:applications', 'Done', ButtonStyle.Success)]));
+  const nav = (next = 'Next', extra = []) => row(button(step > 1 ? `setup:applications:wiz:${step - 1}` : 'setup:applications', step > 1 ? 'Previous' : 'Exit'), ...extra, ...(step < WIZ_STEPS ? [button(`setup:applications:wiz:${step + 1}`, next, ButtonStyle.Primary)] : [button('setup:applications', 'Done', ButtonStyle.Success)]));
   const mk = (title, intro, fields, comps) => ({ embeds: [screen({ section: SECTION, title: `Guided setup · ${title}`, state: null, note, intro: `**Step ${step} of ${WIZ_STEPS}.** ${intro}`, fields })], components: comps.slice(0, 5) });
   if (step === 1) return mk('Staff', 'Pick the roles that review applications. They can accept and deny. Everything saves as you go.', [['Staff roles', roles(st.staffRoleIds)]], [roleMulti('setup:applications:staff:w1', 'Which roles review applications?', st.staffRoleIds), nav()]);
   if (step === 2) {
@@ -347,9 +377,9 @@ function viewWiz(guild, stepIn, note) {
       [chanPick('setup:applications:wch:review', 'Where do waiting applications go?', st.reviewChannelId), ...(st.decided === 'move' ? [chanPick('setup:applications:wch:accepted', 'Where do accepted ones go?', st.acceptedChannelId), chanPick('setup:applications:wch:denied', 'Where do denied ones go?', st.deniedChannelId)] : []),
         row(button('setup:applications:mkrev:w2', 'Make the missing channels', ButtonStyle.Primary, !missingChannels(guild, st).length), button('setup:applications:wdec', st.decided === 'move' ? 'Keep it in one channel instead' : 'Move decided posts to their own channels')), nav()].slice(0, 5));
   }
-  if (step === 3) return mk('Positions', 'Pick what people can apply for. Each starts with ready-made questions you can change later.',
+  if (step === 3) return mk('Positions', 'Make your own positions, or add presets to start from. Each preset comes with ready-made questions you can change later.',
     [['Now', st.positions.length ? clip(st.positions.map(label).join(', '), 300) : '*none yet*']],
-    [menu('setup:applications:wpos', 'Add positions…', Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.positions.some(x => x.label === p.label) })), { min: 0, max: Object.keys(A.PRESETS).length }), nav()]);
+    [menu('setup:applications:wpos', 'Add positions…', Object.entries(A.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.positions.some(x => x.label === p.label) })), { min: 0, max: Object.keys(A.PRESETS).length }), nav('Next', [button('setup:applications:pnew:w', 'Make your own', ButtonStyle.Success, st.positions.length >= A.MAX_POSITIONS)])]);
   if (step === 4) {
     const panel = st.panels[0] || null;
     return mk('Panel', 'The panel is the message with the buttons people press to apply. Pick its channel. I add a button for each position.',
@@ -397,19 +427,19 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'staff') { await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id); patch({ staffRoleIds: ids }); done('staff roles'); if (arg === 'w1') return respond(interaction, viewWiz(guild, 1, noteGood(ids.length ? 'Saved.' : 'No staff roles yet. Only people with Manage Server can review.'))); return main(noteGood(ids.length ? 'Staff roles saved.' : 'No staff roles. Only people with Manage Server can review.')); }
   if (action === 'rev') {
     await upd(); const channel = interaction.channels.first();
-    if (!channel) { patch({ reviewChannelId: null }); return main(noteGood('Review channel cleared. Nobody can apply until you pick one.')); }
+    if (!channel) { patch({ reviewChannelId: null }); return main(noteGood('Waiting channel cleared. Nobody can apply until you pick one.')); }
     const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return main(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
     patch({ reviewChannelId: channel.id }); done('review channel', `#${channel.name}`); return main(noteGood(`Applications go to ${channel}. Make sure only your staff can see it.`));
   }
   if (action === 'mkrev') {
     const items = missingChannels(guild, st());
-    const back = (note) => (arg === 'd' ? respond(interaction, viewDecisions(guild, note)) : arg === 'w2' ? respond(interaction, viewWiz(guild, 2, note)) : main(note));
+    const back = (note) => (arg === 'c' ? respond(interaction, viewChannels(guild, note)) : arg === 'd' ? respond(interaction, viewDecisions(guild, note)) : arg === 'w2' ? respond(interaction, viewWiz(guild, 2, note)) : main(note));
     if (!items.length) return back(noteGood('Nothing is missing.'));
     const staffOnly = (g) => [{ id: g.id, deny: ['ViewChannel'] }, { id: g.members.me.id, allow: ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'CreatePublicThreads', 'SendMessagesInThreads'] },
       ...A.settings(g.id).staffRoleIds.filter(id => g.roles.cache.has(id)).map(id => ({ id, allow: ['ViewChannel', 'ReadMessageHistory', 'SendMessages'] }))];
     return require('./channelStep').open(interaction, {
       feature: 'applications', title: 'Application channels', intro: 'Only staff can see these channels. New applications are posted in the waiting channel for your team to accept or deny. Decided ones move to the accepted or denied channel.',
-      items, overwrites: staffOnly, cancelled: async () => (arg === 'd' ? viewDecisions(guild) : arg === 'w2' ? viewWiz(guild, 2) : viewMain(guild, by)),
+      items, overwrites: staffOnly, cancelled: async () => (arg === 'c' ? viewChannels(guild) : arg === 'd' ? viewDecisions(guild) : arg === 'w2' ? viewWiz(guild, 2) : viewMain(guild, by)),
       onDone: async (i, created) => {
         const by2 = Object.fromEntries(created.map(c => [c.key, c.id])), next = {};
         if (by2.review) next.reviewChannelId = by2.review;
@@ -417,20 +447,22 @@ async function handle(interaction, { guild, by, action, arg }) {
         if (by2.denied) next.deniedChannelId = by2.denied;
         patch(next); done('channels made', created.map(c => `#${c.name}`).join(', '));
         const note = noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')}. Only staff can see them.`);
-        return arg === 'd' ? viewDecisions(guild, note) : arg === 'w2' ? viewWiz(guild, 2, note) : viewMain(guild, by, note);
+        return arg === 'c' ? viewChannels(guild, note) : arg === 'd' ? viewDecisions(guild, note) : arg === 'w2' ? viewWiz(guild, 2, note) : viewMain(guild, by, note);
       },
     });
   }
   // guided setup
   if (action === 'wiz') return respond(interaction, viewWiz(guild, arg));
   if (action === 'wch') {
-    await upd(); const channel = interaction.channels.first(), key = { review: 'reviewChannelId', accepted: 'acceptedChannelId', denied: 'deniedChannelId' }[arg];
-    if (!key) return respond(interaction, viewWiz(guild, 2));
-    if (!channel) { patch({ [key]: null }); return respond(interaction, viewWiz(guild, 2, noteGood('Channel cleared.'))); }
-    const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return respond(interaction, viewWiz(guild, 2, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
-    patch({ [key]: channel.id }); done(`${arg} channel`, `#${channel.name}`); return respond(interaction, viewWiz(guild, 2, noteGood(`Saved ${channel}. Make sure only your staff can see it.`)));
+    await upd(); const [which, from] = String(arg).split('.'), channel = interaction.channels.first(), key = { review: 'reviewChannelId', accepted: 'acceptedChannelId', denied: 'deniedChannelId' }[which];
+    const back = (note) => respond(interaction, from === 'c' ? viewChannels(guild, note) : viewWiz(guild, 2, note));
+    if (!key) return back();
+    if (!channel) { patch({ [key]: null }); return back(noteGood('Channel cleared.')); }
+    const missing = missingIn(channel, guild, POST_PERMS); if (missing.length) return back(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
+    patch({ [key]: channel.id }); done(`${which} channel`, `#${channel.name}`); return back(noteGood(`Saved ${channel}. Make sure only your staff can see it.`));
   }
-  if (action === 'wdec') { await upd(); patch({ decided: st().decided === 'move' ? 'edit' : 'move' }); done('after a decision', st().decided); return respond(interaction, viewWiz(guild, 2, noteGood(st().decided === 'move' ? 'Decided posts move to their own channels.' : 'Everything stays in the waiting channel and the post is edited.'))); }
+  if (action === 'chans') return respond(interaction, viewChannels(guild));
+  if (action === 'wdec') { await upd(); patch({ decided: st().decided === 'move' ? 'edit' : 'move' }); done('after a decision', st().decided); return respond(interaction, (arg === 'c' ? (n) => viewChannels(guild, n) : (n) => viewWiz(guild, 2, n))(noteGood(st().decided === 'move' ? 'Decided posts move to their own channels.' : 'Everything stays in the waiting channel and the post is edited.'))); }
   if (action === 'wpos') {
     await upd(); let list = st().positions; const added = [];
     for (const v of interaction.values) {
@@ -469,6 +501,19 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'review') return respond(interaction, viewReview(guild, null));
   if (action === 'dec') return respond(interaction, viewDecisions(guild));
   if (action === 'notices') return respond(interaction, viewNotices(guild));
+  if (action === 'blocked') return respond(interaction, viewBlocked(guild));
+  if (action === 'blk') {
+    await upd(); const user = interaction.users?.first?.() || null;
+    if (!user) return respond(interaction, viewBlocked(guild));
+    if (user.bot) return respond(interaction, viewBlocked(guild, noteBad('A bot cannot apply anyway.')));
+    const r = A.block(guild, user, '', by); done('blocked from applying', user.id);
+    return respond(interaction, viewBlocked(guild, r.ok ? noteGood(r.text) : noteBad(r.text)));
+  }
+  if (action === 'unb') {
+    await upd(); const id = interaction.values?.[0];
+    const r = A.unblock(guild, { id, toString: () => `<@${id}>` }); done('unblocked', id);
+    return respond(interaction, viewBlocked(guild, r.ok ? noteGood(r.text) : noteBad(r.text)));
+  }
   if (action === 'rs') { await upd(); patch({ decided: 'move', deleteAfterMin: 60, format: 'container', stats: true, dm: { ...A.DEFAULTS.dm }, interview: { on: false, category: null }, buttons: {}, events: {} }); done('settings reset'); return main(noteGood('Back to the defaults. Your staff roles, channels, positions and panels were kept.')); }
   if (action === 'rm') return respond(interaction, viewConfirm('Remove Applications?', 'setup:applications:rmy', 'setup:applications', 'This clears every application setting, position and panel. Panels already posted stay in their channels until you delete them. Applications that were already sent stay in your review channel. To just pause applications, use the On/Off button instead.'));
   if (action === 'rmy') { await upd(); setGuildConfig(guild.id, { applications: null }); done('feature removed'); return main(noteGood('Applications were removed from this server\'s setup.')); }
@@ -482,6 +527,24 @@ async function handle(interaction, { guild, by, action, arg }) {
   // positions
   if (action === 'ppick') { await upd(); return pos(interaction.values[0]); }
   if (action === 'padd') return respond(interaction, viewPresets(guild));
+  if (action === 'pnew') {
+    return interaction.showModal(new ModalBuilder().setCustomId(`setup:applications:pnewm:${arg || ''}`).setTitle('Make your own position').addComponents(
+      input('label', 'Name', TextInputStyle.Short, '', 80, 'Moderator', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, '', 50, '🛡️'), input('desc', 'Description (blank = none)', TextInputStyle.Short, '', 100, 'Help keep the server safe'),
+      row(new TextInputBuilder().setCustomId('qs').setLabel('Questions, one per line (blank = none)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1000).setPlaceholder('Why do you want to join the team?'))));
+  }
+  if (action === 'pnewm') {
+    const s = st(), lab = text('label'), emoji = text('emoji'), wiz = arg === 'w';
+    const back = (note, id) => (wiz ? respond(interaction, viewWiz(guild, 3, note)) : pos(id || null, note));
+    if (!lab) return back(noteBad('A position needs a name.'));
+    if (emoji && !okEmoji(emoji)) return back(noteBad('That is not an emoji I can use. Use a normal emoji or a custom one from this server.'));
+    if (s.positions.length >= A.MAX_POSITIONS) return back(noteBad(`A server can have ${A.MAX_POSITIONS} positions.`));
+    if (s.positions.some(x => x.label.toLowerCase() === lab.toLowerCase())) return back(noteBad(`There is already a position called **${lab}**.`));
+    const r = text('qs') ? parseQuestions(text('qs'), 'form') : { questions: [] };
+    if (r.error) return back(noteBad(r.error));
+    const id = A.newKey(s.positions.map(x => ({ key: x.id, id: x.id })), lab);
+    patch({ positions: [...s.positions, { id, label: lab, emoji, desc: text('desc'), open: true, mode: 'form', questions: r.questions, roleId: null, oneOpen: true, withdraw: true }] });
+    done('position added', lab); return back(noteGood(wiz ? `Added **${lab}**. Add another, or press Next.` : `Added **${lab}**. Change the questions, pick the role it gives, then put it on a panel.`), id);
+  }
   if (action === 'padd2') {
     await upd(); const s = st(), p = A.PRESETS[interaction.values[0]];
     if (s.positions.length >= A.MAX_POSITIONS) return pos(null, noteBad(`A server can have ${A.MAX_POSITIONS} positions.`));

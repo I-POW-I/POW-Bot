@@ -294,14 +294,14 @@ async function getUserStats(userId, guildId) {
     [userId, guildId]
   );
   const stream = await selectOne(
-    'SELECT COALESCE(SUM(duration_ms), 0) AS total_ms, COALESCE(MAX(duration_ms), 0) AS longest_ms, COUNT(*) AS n FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL',
+    'SELECT COALESCE(SUM(duration_ms), 0) AS total_ms, COALESCE(MAX(duration_ms), 0) AS longest_ms, COALESCE(SUM(shared_ms), 0) AS shared_ms, COUNT(*) AS n FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL',
     [userId, guildId]
-  ) || { total_ms: 0, longest_ms: 0, n: 0 };
+  ) || { total_ms: 0, longest_ms: 0, shared_ms: 0, n: 0 };
   return {
     ...base, top_channel: top?.channel_name || null, top_channel_ms: top?.total_ms || 0,
     streak: info.current, longest_streak: info.longest, longest_streak_from: info.from, longest_streak_to: info.to, days_active: info.daysActive,
     busiest_day: busiest?.day || null, busiest_day_ms: Number(busiest?.ms || 0),
-    stream_ms: Number(stream.total_ms), stream_longest_ms: Number(stream.longest_ms), stream_count: Number(stream.n),
+    stream_ms: Number(stream.total_ms), stream_longest_ms: Number(stream.longest_ms), stream_shared_ms: Number(stream.shared_ms), stream_count: Number(stream.n),
   };
 }
 
@@ -322,7 +322,8 @@ async function startStreamSession(userId, guildId) {
   });
 }
 
-async function endStreamSession(userId, guildId) {
+/** `sharedMs` is how long of the stream someone else was in the call (src/streamShare.js). */
+async function endStreamSession(userId, guildId, sharedMs = 0) {
   // one at a time per member, so a leave can never be read before the join it belongs to has been saved
   return withLock(`st:${guildId}:${userId}`, async () => {
     const now  = Date.now();
@@ -331,7 +332,7 @@ async function endStreamSession(userId, guildId) {
       [userId, guildId]
     );
     if (!open) return;
-    await run('UPDATE stream_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+    await run('UPDATE stream_sessions SET left_at = ?, duration_ms = ? - joined_at, shared_ms = ? WHERE id = ?', [now, now, Math.max(0, Math.round(sharedMs)), open.id]);
   });
 }
 

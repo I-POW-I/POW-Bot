@@ -102,8 +102,8 @@ module.exports = [
   ]),
 
   post('antinuke.alert', P, 'Anti-nuke alert', 'Posted to staff and sent to the server owner when someone passes a limit. {restored} is empty when nothing was put back.', ['user', 'count', 'what', 'limit', 'did', 'restored'], [
-    ['standard', 'Standard', 'Anti-nuke: limit passed', '{user} did **{count}** of "{what}" in a minute (limit {limit}).\nI {did}.\n{restored}\nIf this is a mistake, add them to the trusted list in /setup > Anti-nuke. In a real attack, use `/lockdown on`.'],
-    ['short', 'Short', 'Anti-nuke', '{user}: {count} x "{what}" in a minute (limit {limit}). I {did}.\n{restored}'],
+    ['standard', 'Standard', 'Anti-nuke: limit passed', '{user} passed a limit: **{count}** {what} in a minute (limit {limit}).\nI {did}.\n{restored}\nIf this is a mistake, add them to the trusted list in /setup > Anti-nuke. In a real attack, use `/lockdown on`.'],
+    ['short', 'Short', 'Anti-nuke', '{user}: {count} {what} in a minute (limit {limit}). I {did}.\n{restored}'],
   ], { colour: RED }),
   say('lockdown.on', P, '/lockdown on: done', 'Shown to staff when lockdown starts. {failed} is empty when every channel worked.', ['count', 'failed'], '🔒 Lockdown is on: {count} changed{failed}. Run `/lockdown off` when it is safe.', '🔒 Lockdown on: {count} changed{failed}.', { colour: RED }),
   say('lockdown.off', P, '/lockdown off: done', 'Shown to staff when lockdown ends.', ['count', 'failed'], '🔓 Lockdown is off: {count} changed{failed}.', '🔓 Lockdown off: {count} changed{failed}.', { colour: RED }),

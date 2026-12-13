@@ -45,7 +45,7 @@ function connect(guild, channel, member, client) {
     const connection = joinVoiceChannel({ channelId: channel.id, guildId: guild.id, adapterCreator: guild.voiceAdapterCreator, selfDeaf: true, selfMute: false });
     attachDisconnectHandler(connection, guild.name, channel.name);
     attachSilencePlayer(connection, guild.id);
-    store.setConnection(guild.id, { channelId: channel.id, channelName: channel.name, guildName: guild.name });
+    store.setConnection(guild.id, { channelId: channel.id, channelName: require('./channelName').labelOf(channel), guildName: guild.name });
     setLastChannel(guild.id, channel.id);
     setStats(guild.id, { joinedAt: store.getEntry(guild.id).joinedAt, reconnectCount: 0 });
     require('./presence').refresh(client);

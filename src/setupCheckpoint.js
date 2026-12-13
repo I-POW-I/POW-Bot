@@ -69,7 +69,7 @@ function viewCheckpoint(guild, user, note) {
 function viewMore(guild, user, note) {
   const s = cp.settings(guild.id);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('Security Check Point · more options').setDescription([note,
-    `**Never actioned:** server owner, anyone with a staff permission (Manage Server, Manage Messages, Kick, Ban, Timeout) and ${s.exemptRoleIds.length ? s.exemptRoleIds.map(role).join(', ') : 'no extra roles'}.`,
+    `**Never actioned:** server owner, anyone with a staff permission (Manage Server, Manage Messages, Kick, Ban, Timeout) and any roles you pick below${s.exemptRoleIds.length ? `: ${s.exemptRoleIds.map(role).join(', ')}` : ' (none yet)'}.`,
     `**Message to the member:** ${s.dm ? 'on, they get a short DM explaining why and how to rejoin' : 'off'}`,
     '',
     `**Timeout length** applies when the action is Timeout. **Delete messages from the last** applies to Softban and Ban.`,

@@ -477,12 +477,12 @@ async function build({ guild, member, st, cat, panelId, answers, host = null, in
     if (st.mode === 'threads') {
       const panel = panelOf(st, panelId), place = guild.channels.cache.get(panel?.channelId) || host;
       if (!place?.threads) throw new Error('no thread host');
-      channel = await place.threads.create({ name: channelName(st.namePattern, vars), type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080, reason: `Ticket ${number}` });
+      channel = await place.threads.create({ name: channelName(cat.namePattern || st.namePattern, vars), type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080, reason: `Ticket ${number}` });
       await channel.members.add(member.id).catch(() => {});
       thread = 1;
     } else {
       const parentId = [cat.openCategoryId, st.openCategoryId].find(id => id && guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
-      channel = await guild.channels.create({ name: channelName(st.namePattern, vars), type: ChannelType.GuildText, parent: parentId || undefined, topic: clip(`${cat.label} ticket for ${member.user.tag} (${member.id})`, 1000), permissionOverwrites: overwritesFor(guild, st, cat, member), reason: `Ticket ${number} opened for ${member.user.tag}` });
+      channel = await guild.channels.create({ name: channelName(cat.namePattern || st.namePattern, vars), type: ChannelType.GuildText, parent: parentId || undefined, topic: clip(`${cat.label} ticket for ${member.user.tag} (${member.id})`, 1000), permissionOverwrites: overwritesFor(guild, st, cat, member), reason: `Ticket ${number} opened for ${member.user.tag}` });
     }
   } catch (err) {
     log('WARN', 'Could not make a ticket', { guild: guild.name, err });
@@ -748,7 +748,7 @@ async function reopen(interaction) {
   else {
     for (const id of [g.t.user_id, ...safeJson(g.t.added)]) await ch.permissionOverwrites.edit(id, { SendMessages: true, ViewChannel: true, ReadMessageHistory: true, AttachFiles: true }).catch(() => {});
     const parentId = [g.cat?.openCategoryId, g.st.openCategoryId].find(id => id && interaction.guild.channels.cache.get(id)?.type === ChannelType.GuildCategory);
-    await ch.setName(channelName(g.st.namePattern, { user: '', category: g.cat?.label || g.t.category || 'ticket', number: String(g.t.number).padStart(4, '0'), server: interaction.guild.name, id: String(g.t.number) })).catch(() => {});
+    await ch.setName(channelName(g.cat?.namePattern || g.st.namePattern, { user: '', category: g.cat?.label || g.t.category || 'ticket', number: String(g.t.number).padStart(4, '0'), server: interaction.guild.name, id: String(g.t.number) })).catch(() => {});
     if (parentId) await ch.setParent(parentId, { lockPermissions: false }).catch(() => {});
   }
   await database.run("UPDATE tickets SET status = 'open', closed_at = NULL, closed_by = NULL, close_reason = NULL, pinged = 0 WHERE id = ?", [g.t.id]);
@@ -1122,7 +1122,7 @@ async function moveCategory(interaction, catKey, up = null) {
   }
   if (up && g.st.escalate.rename) {
     const opener = await guild.members.fetch(g.t.user_id).catch(() => null);
-    const base = channelName(g.st.namePattern, varsOf(guild, fresh, to, opener)), mark = PRIORITIES[priorityOf(fresh)].mark;
+    const base = channelName(to.namePattern || g.st.namePattern, varsOf(guild, fresh, to, opener)), mark = PRIORITIES[priorityOf(fresh)].mark;
     await setNameSoon(ch, mark ? `${mark}-${base}`.slice(0, 100) : base);
   }
   await logEvent(guild, g.st, 'reassigned', { ticket: fresh, text: `${interaction.member} ${up ? 'escalated' : 'moved'} <#${fresh.channel_id}> to ${to.label}${reason ? `\n**Reason:** ${clip(reason, 300)}` : '.'}`, colour: up ? 0xFAA61A : 0x5865F2 });

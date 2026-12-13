@@ -69,12 +69,17 @@ function viewLeaderboard(guild, user, note) {
   return { embeds: [embed], components };
 }
 
-function viewTierRole(guild, index) {
+/** All the tiers on one screen: pick a tier, then its role. After a role is saved the screen moves on to the next tier that has none. */
+function viewTierRole(guild, index, note) {
   const s = lb.settings(guild.id), t = s.tiers[index];
   if (!t) return viewLeaderboard(guild, null, noteBad('That tier no longer exists.'));
+  const tiers = new StringSelectMenuBuilder().setCustomId('setup:leaderboard:tierpick').setPlaceholder('Choose a tier')
+    .addOptions(s.tiers.map((x, i) => ({ label: `${x.hours} hours`, value: String(i), description: x.roleId && guild.roles.cache.get(x.roleId) ? `Currently ${guild.roles.cache.get(x.roleId).name}` : 'No role chosen', default: i === index })));
   return {
-    embeds: [new EmbedBuilder().setColor(BLUE).setTitle(`Role for ${t.hours} hours`).setDescription(`Choose the role members get at **${t.hours} hours** of voice time. My highest role must be above it.`)],
-    components: [roleSelect(`setup:leaderboard:tierrole:${index}`, 'Choose a role', t.roleId), new ActionRowBuilder().addComponents(backButton('leaderboard'))],
+    embeds: [screen({ section: 'Voice leaderboard', title: 'Role for each tier', state: null, note,
+      intro: `Pick a tier, then the role members get at that many hours. Now choosing the role for **${t.hours} hours**. My highest role must be above it.`,
+      fields: [['Ladder', s.tiers.map(x => tierLine(x, s)).join('\n')]] })],
+    components: [new ActionRowBuilder().addComponents(tiers), roleSelect(`setup:leaderboard:tierrole:${index}`, `Role for ${t.hours} hours`, t.roleId), new ActionRowBuilder().addComponents(backButton('leaderboard', 'Done'))],
   };
 }
 
@@ -180,12 +185,14 @@ async function handle(interaction, { guild, by, action, arg }) {
     const index = Number(arg), chosen = interaction.roles.first();
     if (!s.tiers[index]) return show(noteBad('That tier no longer exists.'));
     const refused = chosen && require('./roleGuard').powerful(chosen).length ? require('./roleGuard').refusal(guild, chosen) : null;
-    if (refused) return show(noteBad(refused));
-    if (chosen && !chosen.editable) return respond(interaction, { ...viewTierRole(guild, index), content: `I can't give out ${chosen.name}: my highest role must be above it. Server Settings, Roles, drag my role higher.` });
+    if (refused) return respond(interaction, viewTierRole(guild, index, noteBad(refused)));
+    if (chosen && !chosen.editable) return respond(interaction, viewTierRole(guild, index, noteBad(`I can't give out ${chosen.name}: my highest role must be above it. Server Settings, Roles, drag my role higher.`)));
     s.tiers[index].roleId = chosen?.id || null;
     lb.save(guild.id, s);
     audit({ action: 'Setup: voice reward role', actor: by, guild, details: `${s.tiers[index].hours}h: ${chosen ? '@' + chosen.name : 'cleared'}` });
-    return show(noteGood(chosen ? `${s.tiers[index].hours}h now gives ${chosen}.` : 'Role cleared.'));
+    const next = s.tiers.findIndex((t, i) => i > index && !t.roleId);   // carry on with the next tier that has no role
+    const note = noteGood(chosen ? `${s.tiers[index].hours}h now gives ${chosen}.` : 'Role cleared.');
+    return next >= 0 ? respond(interaction, viewTierRole(guild, next, note)) : show(note);
   }
   if (action === 'rewards') {
     await interaction.deferUpdate();

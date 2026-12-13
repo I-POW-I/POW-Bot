@@ -32,24 +32,30 @@ const toJSON = (x) => (typeof x?.toJSON === 'function' ? x.toJSON() : x?.data &&
 /** A field with a short, one-line value reads as "Name: value"; anything longer keeps the name above it. */
 const isShort = (f) => !/\n/.test(String(f.value)) && String(f.name).length + String(f.value).length <= 64;
 
+/**
+ * Small text (a line that starts with "-# ") is only for a few words, like a label. Sentences written that way were too small to
+ * read comfortably, so a line of 36 characters or more is shown at the normal size.
+ */
+const readable = (t) => String(t ?? '').replace(/^-# (.{36,})$/gm, '$1');
+
 /** One embed as the pieces of text it becomes: the top (title and description), the fields and the footer. */
 function pieces(e, first) {
   const top = [];
   if (e.author?.name) top.push(`-# ${e.author.name}`);
   if (e.title) top.push(`${first ? '##' : '###'} ${e.url ? `[${e.title}](${e.url})` : e.title}`);
-  if (e.description) top.push(e.description);
+  if (e.description) top.push(readable(e.description));
 
   let fields = '', last = null;
   for (const f of e.fields || []) {
     if (!f?.name || f.value == null || f.value === '') continue;
-    const short = isShort(f);
-    const line = short ? `**${f.name}:** ${f.value}` : `**${f.name}**\n${f.value}`;
+    const value = readable(f.value), short = isShort({ name: f.name, value });
+    const line = short ? `**${f.name}:** ${value}` : `**${f.name}**\n${value}`;
     fields += fields ? (short && last === true ? '\n' : '\n\n') + line : line;
     last = short;
   }
 
   const foot = [e.footer?.text, e.timestamp ? `<t:${Math.floor(Date.parse(e.timestamp) / 1000)}:R>` : null].filter(Boolean).join(' · ');
-  return { top: top.join('\n'), fields, foot: foot ? `-# ${foot}` : '' };
+  return { top: top.join('\n'), fields, foot: foot ? (foot.length > 60 ? foot : `-# ${foot}`) : '' };
 }
 
 /** Trim the text of the whole message until it fits Discord's limit: the longest piece first, footers last. */

@@ -5,7 +5,7 @@
  *   panelstyle   which buttons the live voice panel has, and how it looks
  *   callcard     the control card the bot can post in a call's text chat
  *
- * customIds: setup:stats[:mode|chan] · setup:panelstyle[:buttons|look|reset] · setup:callcard[:on|keep|buttons|look|who|wording|wordingm|preview]
+ * customIds: setup:stats[:mode|chan] · setup:panelstyle[:buttons|look|reset] · setup:callcard[:on|keep|buttons|look|who|wording|wordmodal|wordingm|mcol|lcol|preview]
  */
 
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
@@ -35,7 +35,7 @@ function viewStats(guild, user, note) {
       ...(mode === 'channel' && !s.channelId ? { footer: 'One channel only is chosen, but no channel is. Until you pick one, /stats works anywhere.' } : {}) })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:stats:mode').setPlaceholder('Where /stats works').addOptions(Object.entries(MODES).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === mode })))),
-      channelSelect('setup:stats:chan', 'The channel for /stats (used by One channel only)', c.channelId),
+      ...(mode === 'channel' ? [channelSelect('setup:stats:chan', 'The channel for /stats', c.channelId)] : []),
       bar({ help: 'stats', back: ['home', 'Back'] }),
     ],
   };
@@ -73,6 +73,12 @@ const LOOKS = {
   container: { label: 'Container',       desc: 'Discord\'s container layout, with the buttons inside the box' },
 };
 
+/** What the Display page currently gives a picture card, in words, for a panel that follows Display. */
+function displayLook(guild) {
+  const style = require('./ui/style').styleFor(guild.id, 'posts', true);
+  return style === 'card' ? 'a drawn card' : style === 'embed' ? 'a classic embed' : 'a drawn card, or a classic embed when it is long';
+}
+
 function viewPanelStyle(guild, user, note) {
   const c = getGuildConfig(guild.id);
   const { OPTIONAL_BUTTONS, panelLayout } = require('./statusUpdater');
@@ -87,12 +93,12 @@ function viewPanelStyle(guild, user, note) {
   if (restOfButtons.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:menu').setPlaceholder('In the More menu under the buttons').setMinValues(0).setMaxValues(restOfButtons.length)
     .addOptions(restOfButtons.map(o => ({ label: o.menuLabel || o.label, value: o.key, description: o.desc.slice(0, 100), default: layout.menu.includes(o.key) })))));
   rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:look').setPlaceholder('How the panel looks').addOptions(Object.entries(LOOKS).map(([value, l]) => ({ label: l.label, value, description: l.desc.slice(0, 100), default: value === look })))));
-  rows.push(bar({ reset: 'setup:panelstyle:reset', extra: [btn('setup:callcard', 'Call card…', ButtonStyle.Primary)], help: 'panelstyle', back: ['panel', 'Back to Voice panel'] }));
+  rows.push(bar({ preview: 'setup:panelstyle:preview', reset: 'setup:panelstyle:reset', extra: [btn('setup:callcard', 'Call card…', ButtonStyle.Primary)], help: 'panelstyle', back: ['panel', 'Back to Voice panel'] }));
   const left = OPTIONAL_BUTTONS.filter(o => !layout.buttons.includes(o.key) && !layout.menu.includes(o.key)).map(o => o.menuLabel || o.label);
   return {
     embeds: [screen({ section: 'Voice panel', title: 'Panel buttons and look', state: null, note,
       intro: 'Join, Move and Leave are always buttons on the panel. Pick the extras you want as **buttons**, which everyone sees, and the extras for the **More menu**, a dropdown under them that names what is inside. Anything you leave out is not on the panel. Changing the look posts the panel again, because Discord does not let a message change between a classic message and a container.',
-      fields: [['Panel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet. Post it from Voice panel'], ['Look', LOOKS[look].label],
+      fields: [['Panel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet. Post it from Voice panel'], ['Look', look === 'auto' ? `${LOOKS.auto.label}. Display says ${displayLook(guild)}` : LOOKS[look].label],
         ['Buttons', `Join, Move and Leave${layout.buttons.length ? `, ${layout.buttons.map(name).join(', ')}` : ''}`],
         ['More menu', layout.menu.length ? layout.menu.map(name).join(', ') : (layout.custom ? 'None' : '*(none)*')],
         ...(left.length ? [['Not on the panel', left.join(', ')]] : []), ...(layout.custom ? [] : [['Layout', 'The standard one. Change anything above and it becomes yours.']])] })],
@@ -124,6 +130,13 @@ async function handlePanelStyle(interaction, { guild, by, client, action }) {
     await refresh();
     return await show(noteGood(`The panel look is now **${LOOKS[look].label}**.`));
   }
+  if (action === 'preview') {
+    // the panel as it would be posted now, with every button switched off, shown only to the person who asked
+    const payload = await require('./statusUpdater').buildPanelMessage(guild);
+    const off = (c) => { const j = c?.toJSON ? c.toJSON() : { ...c }; if (j.custom_id) j.disabled = true; for (const k of ['components', 'accessory']) { if (Array.isArray(j[k])) j[k] = j[k].map(off); else if (j[k]) j[k] = off(j[k]); } return j; };
+    await interaction.reply({ ...payload, components: (payload.components || []).map(off), flags: MessageFlags.Ephemeral | (payload.flags || 0) });
+    return true;
+  }
   if (action === 'reset') {
     setGuildConfig(guild.id, { panelButtons: undefined, panelMenu: undefined, panelLook: undefined });   // undefined is dropped when the settings are saved, so both go back to their defaults
     done('Voice panel back to the standard layout');
@@ -135,7 +148,6 @@ async function handlePanelStyle(interaction, { guild, by, client, action }) {
 
 
 const callCard = () => require('./callCard');
-const SWATCH = { blurple: 'blurple', grey: 'grey', green: 'green', red: 'red' };
 const accentText = (n) => (Number.isInteger(n) ? `#${n.toString(16).padStart(6, '0').toUpperCase()}` : 'default blue');
 
 function viewCallCard(guild, user, note) {
@@ -145,7 +157,7 @@ function viewCallCard(guild, user, note) {
       intro: 'When the bot joins a voice channel it can post a small control card in that channel\'s own text chat, so the people in the call can move it or send it away without leaving the call. The bot needs View Channel and Send Messages in the voice channel, and a voice channel\'s chat is only visible to people who can see that channel.',
       fields: [['Look', `${s.look === 'container' ? 'Container' : 'Classic embed'} · accent ${accentText(s.accent)}`],
         ['Who can press Move and Leave', cc.WHO[s.who]], ['When the bot leaves', s.keep ? 'The card stays and says the bot has left' : 'The card is removed'],
-        ['Buttons', s.buttons.map(k => (k === 'move' || k === 'leave' ? `${s[k].label} (${SWATCH[s[k].style]})` : cc.BUTTONS[k].label)).join(', ')],
+        ['Buttons', s.buttons.map(k => (k === 'move' || k === 'leave' ? `${s[k].label} (${s[k].style})` : cc.BUTTONS[k].label)).join(', ')],
         ['Title', s.title || cc.DEFAULT_TITLE]] })],
     components: [
       row(btn('setup:callcard:keep', s.keep ? 'When I leave: keep card' : 'When I leave: remove card'), btn('setup:callcard:wording', 'Wording and colours…', ButtonStyle.Primary)),
@@ -160,6 +172,25 @@ function viewCallCard(guild, user, note) {
   };
 }
 
+const COLOUR_NAMES = { blurple: 'Blurple', grey: 'Grey', green: 'Green', red: 'Red' };
+
+/** Wording and colours: a colour dropdown for each button, and the text is changed in a pop-up. */
+function viewCallCardWords(guild, user, note) {
+  const cc = callCard(), s = cc.settings(guild.id);
+  const colours = (id, ph, current) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(Object.entries(COLOUR_NAMES).map(([value, label]) => ({ label, value, default: value === current }))));
+  return {
+    embeds: [screen({ section: 'Voice panel', title: 'Call card wording and colours', state: null, note,
+      intro: 'The words on the card, and the colour of its Move and Leave buttons. Pick a colour here; press the button to change the words.',
+      fields: [['Title', s.title || cc.DEFAULT_TITLE], ['Text', (s.text || cc.DEFAULT_TEXT).slice(0, 300)], ['Accent colour', accentText(s.accent)],
+        ['Move button', `${s.move.label} (${COLOUR_NAMES[s.move.style]})`], ['Leave button', `${s.leave.label} (${COLOUR_NAMES[s.leave.style]})`]] })],
+    components: [
+      colours('setup:callcard:mcol', 'Colour of the Move button', s.move.style),
+      colours('setup:callcard:lcol', 'Colour of the Leave button', s.leave.style),
+      row(btn('setup:callcard:wordmodal', 'Change the words…', ButtonStyle.Primary), btn('setup:callcard', 'Back')),
+    ],
+  };
+}
+
 function wordingModal(guild) {
   const cc = callCard(), s = cc.settings(guild.id);
   const input = (id, label, value, ph, o = {}) => new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(o.long ? TextInputStyle.Paragraph : TextInputStyle.Short)
@@ -168,15 +199,8 @@ function wordingModal(guild) {
     input('title', 'Title (empty = default)', s.title, cc.DEFAULT_TITLE),
     input('text', 'Text. {channel} is the voice channel', s.text, cc.DEFAULT_TEXT, { long: true, max: 600 }),
     input('accent', 'Accent colour, like #5865F2 (empty = default)', s.accent == null ? '' : accentText(s.accent), '#5865F2', { max: 7 }),
-    input('move', 'Move button: wording | colour', `${s.move.label} | ${s.move.style}`, 'Move | blurple', { max: 60 }),
-    input('leave', 'Leave button: wording | colour', `${s.leave.label} | ${s.leave.style}`, 'Leave | red', { max: 60 }));
-}
-
-/** "Move | green" → { label, style } (an empty box means the default). Returns an error text when the colour is not one Discord has. */
-function parseButton(text, fallback) {
-  const [label, colour] = String(text || '').split('|').map(t => t.trim());
-  if (colour && !callCard().STYLES[colour.toLowerCase()]) return { error: `Button colours are ${callCard().STYLE_NAMES.join(', ')}. "${colour.slice(0, 20)}" is not one of them.` };
-  return { label: label || null, style: colour ? colour.toLowerCase() : fallback };
+    input('move', 'Move button wording', s.move.label, 'Move', { max: 40 }),
+    input('leave', 'Leave button wording', s.leave.label, 'Leave', { max: 40 }));
 }
 
 async function handleCallCard(interaction, { guild, by, action }) {
@@ -195,16 +219,22 @@ async function handleCallCard(interaction, { guild, by, action }) {
   }
   if (action === 'look') { const look = cc.LOOKS.includes(interaction.values[0]) ? interaction.values[0] : 'embed'; cc.save(guild.id, { look }); done('Call card look', look); return await show(noteGood(`The card is now a ${look === 'container' ? 'container' : 'classic embed'}.`)); }
   if (action === 'who') { const who = interaction.values[0] === 'incall' ? 'incall' : 'staff'; cc.save(guild.id, { who }); done('Call card who can press', who); return await show(noteGood(who === 'incall' ? 'People in the call can press Move and Leave, and so can staff.' : 'Only staff can press Move and Leave.')); }
-  if (action === 'wording') return await interaction.showModal(wordingModal(guild));
+  if (action === 'wording') return respond(interaction, viewCallCardWords(guild, by));
+  if (action === 'wordmodal') return await interaction.showModal(wordingModal(guild));
+  if (action === 'mcol' || action === 'lcol') {
+    const colour = COLOUR_NAMES[interaction.values[0]] ? interaction.values[0] : null, which = action === 'mcol' ? 'move' : 'leave';
+    if (!colour) return respond(interaction, viewCallCardWords(guild, by, noteBad('That is not a colour I have.')));
+    cc.save(guild.id, { [which]: { label: s[which].label === cc.BUTTONS[which].label ? null : s[which].label, style: colour } }); done(`Call card ${which} button colour`, colour);
+    return respond(interaction, viewCallCardWords(guild, by, noteGood(`The ${which === 'move' ? 'Move' : 'Leave'} button is now ${COLOUR_NAMES[colour].toLowerCase()}.`)));
+  }
   if (action === 'wordingm') {
     const get = (id) => { try { return interaction.fields.getTextInputValue(id).trim(); } catch { return ''; } };
     const accentText2 = get('accent'), accent = accentText2 ? cc.hex(accentText2) : null;
     if (accentText2 && accent == null) return await show(noteBad('The accent colour needs six hex digits, like #5865F2.'));
-    const move = parseButton(get('move'), 'blurple'), leave = parseButton(get('leave'), 'red');
-    if (move.error || leave.error) return await show(noteBad(move.error || leave.error));
-    cc.save(guild.id, { title: get('title') || null, text: get('text') || null, accent, move: { label: move.label, style: move.style }, leave: { label: leave.label, style: leave.style } });
+    const label = (text, which) => (text && text !== cc.BUTTONS[which].label ? text : null);
+    cc.save(guild.id, { title: get('title') || null, text: get('text') || null, accent, move: { label: label(get('move'), 'move'), style: s.move.style }, leave: { label: label(get('leave'), 'leave'), style: s.leave.style } });
     done('Call card wording changed');
-    return await show(noteGood('The wording and colours are saved.'));
+    return respond(interaction, viewCallCardWords(guild, by, noteGood('The wording is saved.')));
   }
   if (action === 'preview') {
     // the same card with its buttons switched off, shown only to the person who asked

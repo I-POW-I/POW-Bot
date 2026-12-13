@@ -90,8 +90,9 @@ async function viewMain(guild, user, note) {
     menu('setup:tickets:mode', 'Private channels or private threads?', [
       { label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category you choose', default: st.mode !== 'threads' },
       { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel, so no extra channels are made', default: st.mode === 'threads' }]),
-    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:chans', 'Where things go', ButtonStyle.Primary), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'More')),
-    bar({ toggle: { id: 'setup:tickets:tg', on: st.on }, preview: 'setup:tickets:pv', reset: 'setup:tickets:rs', extra: [button('setup:tickets:wiz:1', st.categories.length ? 'Guided setup' : 'Start here: guided setup', st.categories.length ? ButtonStyle.Secondary : ButtonStyle.Success)] }),
+    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:chans', 'Where things go', ButtonStyle.Primary), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'Limits and more')),
+    row(button('setup:tickets:wiz:1', st.categories.length ? 'Guided setup' : 'Start here: guided setup', st.categories.length ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)),
+    bar({ toggle: { id: 'setup:tickets:tg', on: st.on }, preview: 'setup:tickets:pv', reset: 'setup:tickets:rs' }),
   ] };
 }
 
@@ -103,7 +104,7 @@ function viewMore(guild, note) {
     ['Logged events', `${Object.keys(T.EVENTS).filter(k => st.events[k] !== false).length} of ${Object.keys(T.EVENTS).length}`], ['Saved replies', String(st.replies.length)]] });
   return { embeds: [embed], components: [
     row(button('setup:tickets:limits', 'Limits and pings', ButtonStyle.Primary), button('setup:tickets:tr', 'Transcripts and ratings', ButtonStyle.Primary), button('setup:tickets:events', 'Log events', ButtonStyle.Primary), button('setup:tickets:btns', 'Ticket buttons'), button('setup:tickets:sr', 'Saved replies')),
-    row(button('setup:tickets:esc', 'Escalate', ButtonStyle.Primary), button('setup:tickets:rm', 'Remove feature', ButtonStyle.Danger)),
+    row(button('setup:tickets:esc', 'Escalate', ButtonStyle.Primary), button('setup:tickets:fmsg', 'First message look', ButtonStyle.Primary)),
     bar({ back: ['tickets', 'Back'] }),
   ] };
 }
@@ -121,9 +122,10 @@ function viewCats(guild, key, note) {
   const parts = cat ? T.formsOf(cat) : [];
   const embed = screen({
     section: SECTION, title: 'Categories', state: st.categories.length ? (st.on ? 'on' : 'off') : 'setup', note,
-    intro: cat ? 'The kinds of ticket members can open. Pick one to change it.' : 'Add the first kind of ticket from a preset. You can change everything afterwards.',
+    intro: cat ? 'The kinds of ticket members can open. Pick one to change it.' : 'Add the first kind of ticket: make your own, or start from a preset. You can change everything afterwards.',
     fields: cat ? [
-      ['Name', catLine(cat)], ['Description', cat.desc || '*none*'], ['Hours', cat.hours || '*not shown*'],
+      ['Checklist', [`${cat.desc ? '✅' : '⬜'} Description`, `${parts.length ? '✅' : '⬜'} Questions`, `${cat.welcome?.title || cat.welcome?.text ? '✅' : '⬜'} Welcome text`, `${(cat.staffRoleIds || []).length || st.staffRoleIds.length ? '✅' : '⬜'} Staff`, `${cat.openCategoryId ? '✅' : '⬜'} Its own category`].join(' · ')],
+      ['Name', catLine(cat)], ['Description', cat.desc || '*none*'], ['Hours', cat.hours || '*not shown*'], ['Ticket names', cat.namePattern ? `\`${cat.namePattern}\`` : `The server's: \`${st.namePattern}\``],
       ['Questions', parts.length ? questionList(parts) : 'None, opens straight away'], ['Question options', FQ.syntaxHelp()],
       ['Staff', cat.staffRoleIds?.length ? roles(cat.staffRoleIds) : 'The server staff roles'], ['Status', cat.open === false ? 'Closed to new tickets' : 'Open'],
       ['Auto replies', (cat.autoReplies || []).length ? `${cat.autoReplies.length} set` : 'None'],
@@ -147,8 +149,19 @@ function viewCats(guild, key, note) {
 function detailsModal(cat) {
   return new ModalBuilder().setCustomId(`setup:tickets:cdetm:${cat.key}`).setTitle('Category details').addComponents(
     input('label', 'Name', TextInputStyle.Short, cat.label, 80, 'Support', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, cat.emoji, 50, '🎫'),
-    input('desc', 'Description (blank = none)', TextInputStyle.Short, cat.desc, 100, 'Get help from the team'), input('hours', 'Support hours (blank = not shown)', TextInputStyle.Short, cat.hours, 60, 'Weekdays 9 AM to 6 PM'));
+    input('desc', 'Description (blank = none)', TextInputStyle.Short, cat.desc, 100, 'Get help from the team'), input('hours', 'Support hours (blank = not shown)', TextInputStyle.Short, cat.hours, 60, 'Weekdays 9 AM to 6 PM'),
+    input('pattern', 'Ticket names (blank = the server pattern)', TextInputStyle.Short, cat.namePattern, 60, '{category}-{number}'));
 }
+/** A new kind of ticket, made from scratch in the guided setup. */
+function newKindModal() {
+  return new ModalBuilder().setCustomId('setup:tickets:wnewm').setTitle('Make your own kind of ticket').addComponents(
+    input('label', 'Name', TextInputStyle.Short, '', 80, 'Partnerships', true), input('emoji', 'Emoji (blank = none)', TextInputStyle.Short, '', 50, '🤝'),
+    input('desc', 'Description (blank = none)', TextInputStyle.Short, '', 100, 'Work with us'),
+    row(new TextInputBuilder().setCustomId('q').setLabel('Questions, one per line (blank = none)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(600).setPlaceholder('What is your project?')));
+}
+const nameModal = (id, title, value) => new ModalBuilder().setCustomId(id).setTitle(clip(title, 45)).addComponents(input('p', 'Ticket names (blank = the server pattern)', TextInputStyle.Short, value, 60, '{category}-{number}'));
+/** What is wrong with a ticket name pattern, or '' when it is fine (or blank). */
+const badPattern = (p) => (p && /\{(?!user\}|category\}|number\}|server\}|id\})[^}]*\}/i.test(p) ? 'Use only `{category}`, `{number}`, `{user}` and `{server}`.' : '');
 function questionsModal(cat) {
   return new ModalBuilder().setCustomId(`setup:tickets:cqm:${cat.key}`).setTitle('Questions').addComponents(
     input('q', 'One question per line', TextInputStyle.Paragraph, formText(cat), 4000, 'Platform? (choice: PC / Xbox)\nDetails (min 50) (optional)\nConsole? (choice: A / B) (if 1 = Xbox)'));
@@ -251,8 +264,8 @@ function viewEscalate(guild, note) {
     fields: [['Escalate button', on ? 'Shown in tickets' : 'Hidden, so only `/ticket escalate` works'], ['Hand the ticket back', e.unclaim ? 'Yes, it is free to claim again' : 'No, whoever claimed it keeps it'],
       ['Rename the ticket', e.rename ? `Yes, using the name pattern \`${st.namePattern}\`` : 'No'], ['Post the new kind\'s welcome', e.welcome ? 'Yes, its welcome title and text are posted after the escalation message' : 'No'], ['Message in the ticket', e.message ? short(e.message, 300) : 'The default: who escalated it, where to, and the reason'], ['Words you can use', `\`${ESCALATE_WORDS}\``]] });
   return { embeds: [embed], components: [
-    row(button('setup:tickets:esb', on ? 'Button: shown' : 'Button: hidden', on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esu', `Hand back: ${e.unclaim ? 'on' : 'off'}`, e.unclaim ? ButtonStyle.Success : ButtonStyle.Secondary),
-      button('setup:tickets:esr', `Rename: ${e.rename ? 'on' : 'off'}`, e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esw', `New welcome: ${e.welcome ? 'on' : 'off'}`, e.welcome ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
+    row(button('setup:tickets:esb', on ? 'Escalate button: shown' : 'Escalate button: hidden', on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esu', e.unclaim ? 'Free it for others to claim: yes' : 'Free it for others to claim: no', e.unclaim ? ButtonStyle.Success : ButtonStyle.Secondary),
+      button('setup:tickets:esr', e.rename ? 'Rename the ticket: yes' : 'Rename the ticket: no', e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esw', e.welcome ? 'Post the new welcome: yes' : 'Post the new welcome: no', e.welcome ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
     bar({ preview: 'setup:tickets:espv', back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -263,14 +276,25 @@ function viewBtns(guild, arg, note) {
   const sel = all.includes(arg) ? arg : all[0], closed = sel.startsWith('c-'), key = sel.slice(2), look = T.buttonLook(st, key, closed), def = (closed ? T.CLOSED_BUTTONS : T.BUTTONS)[key];
   const fmt = st.welcomeFormat || 'container';
   const embed = screen({ section: SECTION, title: 'Ticket buttons', state: null, note,
-    intro: 'The buttons inside a ticket, and the bar under a closed one. Switch each on or off, rename it, or change its colour.',
+    intro: 'The buttons inside a ticket, and the bar under a closed one. Pick a button, then switch it on or off, rename it, or change its colour. How the first message looks is on its own screen.',
     fields: [['Button', `${closed ? 'After closing' : 'In a ticket'}: ${def.label}`], ['What it does', def.help], ['Shown', look.on ? 'Yes' : 'No'], ['Name', look.label], ['Emoji', look.emoji || '*none*'], ['Colour', T.COLOURS[look.style]]] });
   return { embeds: [embed], components: [
-    menu('setup:tickets:bfmt', 'How the first message in a ticket looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(fmt) || 'container') === value }))),
     menu('setup:tickets:bsel', 'Which button?', [...Object.entries(T.BUTTONS).map(([k, b]) => ({ label: `${b.label}${T.buttonLook(st, k).on ? '' : ' (off)'}`, value: `o-${k}`, description: 'In a ticket', default: sel === `o-${k}` })), ...Object.entries(T.CLOSED_BUTTONS).map(([k, b]) => ({ label: `${b.label}${T.buttonLook(st, k, true).on ? '' : ' (off)'}`, value: `c-${k}`, description: 'After closing', default: sel === `c-${k}` }))]),
     menu(`setup:tickets:bcol:${sel}`, 'Colour', COLOUR_OPTS.map(o => ({ ...o, default: look.style === o.value }))),
     row(button(`setup:tickets:bon:${sel}`, look.on ? 'Shown' : 'Hidden', look.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:tickets:bnm:${sel}`, 'Name and emoji'), button(`setup:tickets:brs:${sel}`, 'Reset this button')),
-    bar({ preview: 'setup:tickets:wpv', back: ['tickets', 'Back'] }),
+    bar({ preview: 'setup:tickets:wpv', back: ['tickets:more', 'Back'] }),
+  ] };
+}
+
+/** How the first message in a ticket looks (the buttons inside it are on their own screen). */
+function viewFirstMessage(guild, note) {
+  const st = T.settings(guild.id), fmt = looks.norm(st.welcomeFormat || 'container') || 'container';
+  const embed = screen({ section: SECTION, title: 'First message in a ticket', state: null, note,
+    intro: 'The look of the message the bot posts when a ticket opens. It applies to tickets opened from now on. Preview shows it with an example ticket.',
+    fields: [['Look', looks.STYLES[fmt]], ['What it is', looks.STYLE_HELP[fmt]]] });
+  return { embeds: [embed], components: [
+    menu('setup:tickets:bfmt', 'How the first message in a ticket looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: fmt === value }))),
+    bar({ preview: 'setup:tickets:wpv', back: ['tickets:more', 'Back'] }),
   ] };
 }
 
@@ -452,9 +476,10 @@ function catChannelItems(guild, st, cat) {
 }
 
 // ---------- the guided setup ----------
-const WIZ_STEPS = 6;
+const WIZ_STEPS = 7;
 function viewWiz(guild, stepIn, note) {
-  const st = T.settings(guild.id), step = Math.min(WIZ_STEPS, Math.max(1, Number(stepIn) || 1));
+  const [stepRaw, kindRaw] = String(stepIn ?? 1).split('.');
+  const st = T.settings(guild.id), step = Math.min(WIZ_STEPS, Math.max(1, Number(stepRaw) || 1));
   const nav = (next = 'Next', extra = []) => row(button(step > 1 ? `setup:tickets:wiz:${step - 1}` : 'setup:tickets', step > 1 ? 'Previous' : 'Exit'), ...extra, ...(step < WIZ_STEPS ? [button(`setup:tickets:wiz:${step + 1}`, next, ButtonStyle.Primary)] : [button('setup:tickets', 'Done', ButtonStyle.Success)]));
   const mk = (title, intro, fields, comps) => ({ embeds: [screen({ section: SECTION, title: `Guided setup · ${title}`, state: null, note, intro: `**Step ${step} of ${WIZ_STEPS}.** ${intro}`, fields })], components: comps.slice(0, 5) });
   if (step === 1) return mk('Staff', 'Pick the roles that run tickets. They can see every ticket, claim it, close it and add people. Everything saves as you go.',
@@ -464,21 +489,38 @@ function viewWiz(guild, stepIn, note) {
     return { embeds: [screen({ section: SECTION, title: 'Guided setup · Where things go', state: null, note, intro: `**Step 2 of ${WIZ_STEPS}.** ${st.mode === 'threads' ? 'Tickets are private threads.' : 'Pick the channels, or let me make what is missing.'}`, fields: v.embeds[0].data.fields.map(f => [f.name, f.value]).slice(0, 4) })],
       components: [menu('setup:tickets:mode:w2', 'Private channels or private threads?', [{ label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category', default: st.mode !== 'threads' }, { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel', default: st.mode === 'threads' }]), ...v.components.slice(0, -1)].slice(0, 4).concat(v.components.slice(-1)) };
   }
-  if (step === 3) return mk('Categories', 'Pick the kinds of ticket people can open. You can change the wording, questions and staff for each one later, and add automatic replies.',
-    [['Now', st.categories.length ? st.categories.map(catLine).join(', ') : '*none yet*']],
-    [menu('setup:tickets:wcats', 'Add kinds of ticket…', Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.categories.some(c => c.label === p.label) })), { min: 0, max: Object.keys(T.PRESETS).length }), nav()]);
+  if (step === 3) return mk('Kinds of ticket', 'Make your own kinds of ticket (Support, Bug reports, Partnerships, anything), or add presets to start from. Every name, emoji and question can be changed afterwards.',
+    [['Now', st.categories.length ? st.categories.map(catLine).join('\n') : '*none yet*'], ['Presets', Object.values(T.PRESETS).map(p => `${p.emoji} ${p.label}`).join(' · ')]],
+    [menu('setup:tickets:wcats', 'Or add presets…', Object.entries(T.PRESETS).map(([value, p]) => ({ label: p.label, value, description: p.desc, emoji: p.emoji, default: st.categories.some(c => c.label === p.label) })), { min: 0, max: Object.keys(T.PRESETS).length }),
+      nav('Next', [button('setup:tickets:wnew', 'Make your own', ButtonStyle.Success, st.categories.length >= T.MAX_CATEGORIES), ...(st.categories.length ? [button('setup:tickets:cats', 'Rename or edit')] : [])])]);
   if (step === 4) {
+    const kind = T.categoryOf(st, kindRaw) || st.categories[0] || null, threads = st.mode === 'threads', renames = st.closeStyle === 'rename';
+    const own = (id, fallback) => (id && guild.channels.cache.get(id) ? `<#${id}>` : fallback), shared = (id) => (id && guild.channels.cache.get(id) ? `the server's: <#${id}>` : 'the server\'s (not set)');
+    const where = (c) => (threads ? '' : `${own(c.openCategoryId, shared(st.openCategoryId))}${renames ? ` → ${own(c.closedCategoryId, shared(st.closedCategoryId))}` : ''}`);
+    if (!kind) return mk('Categories and names', 'Add a kind of ticket in the previous step first.', [], [nav()]);
+    const fields = [
+      ['All kinds', st.categories.map(c => `${catLine(c)}: ${threads ? '*private thread*' : where(c)}${c.namePattern ? ` · named \`${c.namePattern}\`` : ''}`).join('\n').slice(0, 1000)],
+      [`Now editing: ${clip(kind.label, 60)}`, threads ? 'Tickets are private threads, so there are no categories. You can still give this kind its own ticket names.' : `New tickets: ${own(kind.openCategoryId, shared(st.openCategoryId))}\n${renames ? `Closed tickets: ${own(kind.closedCategoryId, shared(st.closedCategoryId))}` : 'Closed tickets are not moved (see the closing step).'}`],
+      ['Ticket names', kind.namePattern ? `\`${kind.namePattern}\` → ${T.channelName(kind.namePattern, { user: 'alex', category: kind.label, number: '0001', server: guild.name })}` : `The server's pattern: \`${st.namePattern}\``],
+    ];
+    const comps = [menu('setup:tickets:wkind', 'Which kind of ticket?', st.categories.slice(0, 25).map(c => ({ label: clip(c.label, 100), value: c.key, emoji: c.emoji || undefined, default: c.key === kind.key })))];
+    if (!threads) comps.push(chanPick(`setup:tickets:cocat:${kind.key}.w4`, 'Category for new tickets of this kind (blank = the server\'s)', kind.openCategoryId, [ChannelType.GuildCategory]));
+    if (!threads && renames) comps.push(chanPick(`setup:tickets:cccat:${kind.key}.w4`, 'Category closed tickets move to (blank = the server\'s)', kind.closedCategoryId, [ChannelType.GuildCategory]));
+    comps.push(nav('Next', [...(!threads ? [button(`setup:tickets:wmk:${kind.key}`, 'Make for this kind'), ...(st.categories.length > 1 ? [button('setup:tickets:wmkall', 'Make for every kind')] : [])] : []), button(`setup:tickets:wnm:${kind.key}`, 'Ticket names')].slice(0, 3)));
+    return mk('Categories and names', 'Give each kind of ticket its own category, so Support, Bug reports and the rest each have a home. Blank means the server\'s. Closed tickets can have their own category too.', fields, comps);
+  }
+  if (step === 5) {
     const panel = st.panels[0] || null;
     return mk('Panel', 'The panel is the message people press to open a ticket. Pick the channel for it. I add a button for each category.',
       [['Channel', panel ? chan(panel.channelId) : '*not set*'], ['Buttons', panel ? (panel.buttons || []).map(b => T.categoryOf(st, b.category)).filter(Boolean).map(catLine).join(', ') || '*none*' : '*none yet*'], ['Look', panel ? looks.STYLES[looks.norm(panel.format) || 'container'] : 'Container']],
       [chanPick('setup:tickets:wpchn', 'Which channel does the panel go in?', panel?.channelId),
         menu('setup:tickets:wpfmt', 'How the panel looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, label]) => ({ label, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(panel?.format) || 'container') === value }))), nav()]);
   }
-  if (step === 5) return mk('Closing and transcripts', 'What happens when a ticket is closed, how long closed tickets are kept, and whether a copy of the chat is saved.',
+  if (step === 6) return mk('Closing and transcripts', 'What happens when a ticket is closed, how long closed tickets are kept, and whether a copy of the chat is saved.',
     [['On close', T.CLOSE_STYLES[st.closeStyle].label], ['Closed tickets are deleted', deleteText(st)], ['Transcripts', st.transcript.format === 'off' ? 'Off' : `${T.FORMATS[st.transcript.format].label} for ${st.transcript.days} days`], ['Rating', st.rating ? 'Asked after closing' : 'Off']],
-    [menu('setup:tickets:cstyle:w5', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
-      deleteMenu('setup:tickets:cdel:w5', st),
-      menu('setup:tickets:tfmt:w5', 'Transcript format', [...Object.entries(T.FORMATS).map(([value, f]) => ({ label: f.label, value, default: st.transcript.format === value })), { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
+    [menu('setup:tickets:cstyle:w6', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
+      deleteMenu('setup:tickets:cdel:w6', st),
+      menu('setup:tickets:tfmt:w6', 'Transcript format', [...Object.entries(T.FORMATS).map(([value, f]) => ({ label: f.label, value, default: st.transcript.format === value })), { label: 'Off', value: 'off', default: st.transcript.format === 'off' }]),
       nav()]);
   const panel = st.panels.find(p => p.channelId && (p.buttons || []).length) || null;
   const ready = [st.staffRoleIds.length ? '✅ Staff roles' : '⬜ Staff roles', st.categories.length ? '✅ Categories' : '⬜ Categories', panel ? '✅ A panel with a channel' : '⬜ A panel with a channel', st.on ? '✅ Tickets are on' : '⬜ Tickets are off'];
@@ -544,7 +586,7 @@ function viewHelp(guild, catKey, entryKey, note) {
   });
   const comps = [];
   if (h.entries.length) comps.push(menu(`setup:tickets:hppick:${catKey}`, 'Pick an answer to change…', h.entries.map(e => ({ label: clip(e.name || 'Answer', 100), value: e.key, description: clip((e.words || []).join(', '), 100) || undefined, default: entry?.key === e.key }))));
-  comps.push(row(button(`setup:tickets:hpon:${catKey}`, h.on ? 'On' : 'Off', h.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:tickets:hpmsg:${catKey}`, 'Message', ButtonStyle.Primary),
+  comps.push(row(button(`setup:tickets:hpon:${catKey}`, h.on ? 'Turn off' : 'Turn on', h.on ? ButtonStyle.Secondary : ButtonStyle.Success), button(`setup:tickets:hpmsg:${catKey}`, 'Message', ButtonStyle.Primary),
     button(`setup:tickets:hpadd:${catKey}`, 'Add answer', ButtonStyle.Primary, h.entries.length >= T.MAX_HELP_ENTRIES), button(`setup:tickets:hped:${catKey}.${entry?.key || ''}`, 'Edit', ButtonStyle.Secondary, !entry),
     button(`setup:tickets:hpdel:${catKey}.${entry?.key || ''}`, 'Delete', ButtonStyle.Danger, !entry)));
   comps.push(bar({ preview: usable ? `setup:tickets:hppv:${catKey}` : null, back: [`tickets:cats:${catKey}`, 'Back'], extra: [button(`setup:tickets:hptest:${catKey}`, 'Try a message', ButtonStyle.Secondary, !h.entries.length), button(`setup:tickets:hpclr:${catKey}`, 'Reset counts', ButtonStyle.Secondary, !(h.stats.shown || h.stats.solved || h.stats.opened))] }));
@@ -682,7 +724,8 @@ async function handle(interaction, { guild, by, action, arg }) {
       const label = text('label'); if (!label) return cats(arg, noteBad('A category needs a name.'));
       const emoji = text('emoji');
       if (emoji && !okEmoji(emoji)) return cats(arg, noteBad('That is not an emoji I can use. Use a normal emoji or a custom one from this server.'));
-      setCat(arg, { label, emoji, desc: text('desc'), hours: text('hours') }); done('category details', label); return cats(arg, noteGood('Saved.'));
+      const pattern = text('pattern'), bad = badPattern(pattern); if (bad) return cats(arg, noteBad(bad));
+      setCat(arg, { label, emoji, desc: text('desc'), hours: text('hours'), namePattern: pattern }); done('category details', label); return cats(arg, noteGood('Saved.'));
     }
     if (action === 'cqm') { const r = parseQuestions(text('q')); if (r.error) return cats(arg, noteBad(r.error)); setCat(arg, { forms: r.forms }); done('category questions', cat.label); return cats(arg, noteGood(r.forms.length ? 'Questions saved.' : 'No questions: the ticket opens straight away.')); }
     if (action === 'cwm') { setCat(arg, { welcome: { ...(cat.welcome || {}), title: text('title'), text: text('text') } }); done('category welcome', cat.label); return cats(arg, noteGood('Saved. Press Preview to see it.')); }
@@ -758,7 +801,8 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
 
   // ticket buttons
-  if (action === 'bfmt') { await upd(); const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') patch({ welcomeFormat: v }); done('ticket first message format', v); return respond(interaction, viewBtns(guild, null, noteGood('Saved. It applies to tickets opened from now on.'))); }
+  if (action === 'bfmt') { await upd(); const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') patch({ welcomeFormat: v }); done('ticket first message format', v); return respond(interaction, viewFirstMessage(guild, noteGood('Saved. It applies to tickets opened from now on.'))); }
+  if (action === 'fmsg') return respond(interaction, viewFirstMessage(guild));
   if (action === 'bsel') { await upd(); return respond(interaction, viewBtns(guild, interaction.values[0])); }
   if (['bcol', 'bon', 'bnm', 'brs', 'bnmm'].includes(action)) {
     const sel = arg || 'o-claim', show = (note) => respond(interaction, viewBtns(guild, sel, note));
@@ -816,16 +860,22 @@ async function handle(interaction, { guild, by, action, arg }) {
   // the channels of one category
   if (action === 'cch') return respond(interaction, viewCatChannels(guild, arg));
   if (CAT_CHANNEL_FIELDS[action] || action === 'cclr' || action === 'cmk') {
-    const cat = T.categoryOf(st(), arg);
+    const [catKey, cameFrom] = String(arg).split('.');   // "<kind>.w4" = the picker sits in the guided setup
+    const cat = T.categoryOf(st(), catKey);
     if (!cat) return respond(interaction, viewCats(guild, null, noteBad('That category no longer exists.')));
     if (CAT_CHANNEL_FIELDS[action]) {
       await upd(); const channel = interaction.channels.first(), field = CAT_CHANNEL_FIELDS[action];
+      const goBack = (note) => respond(interaction, cameFrom === 'w4' ? viewWiz(guild, `4.${catKey}`, note) : viewCatChannels(guild, catKey, note));
       if (channel && action !== 'cocat' && action !== 'cccat') {
         const missing = missingIn(channel, guild, [...POST_PERMS, 'AttachFiles']);
-        if (missing.length) return respond(interaction, viewCatChannels(guild, arg, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
+        if (missing.length) return goBack(noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`));
       }
-      setCat(arg, { [field]: channel?.id || null }); done(`category ${field}`, `${cat.label}: ${channel?.name || 'cleared'}`);
-      return respond(interaction, viewCatChannels(guild, arg, noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared. It uses the server\'s again.')));
+      if (channel && (action === 'cocat' || action === 'cccat')) {
+        const lacks = missingIn(channel, guild, ['ViewChannel', 'ManageChannels']);
+        if (lacks.length) return goBack(noteBad(`I can't use ${channel}: missing **${lacks.join(', ')}** there.`));
+      }
+      setCat(catKey, { [field]: channel?.id || null }); done(`category ${field}`, `${cat.label}: ${channel ? require('./channelName').labelOf(channel) : 'cleared'}`);
+      return goBack(noteGood(channel ? `Saved: **${channel.name}**.` : 'Cleared. It uses the server\'s again.'));
     }
     if (action === 'cclr') { await upd(); setCat(arg, Object.fromEntries(Object.values(CAT_CHANNEL_FIELDS).map(f => [f, null]))); done('category channels cleared', cat.label); return respond(interaction, viewCatChannels(guild, arg, noteGood('This category uses the server\'s channels again.'))); }
     const items = catChannelItems(guild, st(), cat);
@@ -852,7 +902,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'npm') return interaction.showModal(new ModalBuilder().setCustomId('setup:tickets:npmm').setTitle('Ticket name pattern').addComponents(input('p', 'Pattern', TextInputStyle.Short, st().namePattern, 60, '{category}-{number}', true)));
   if (action === 'npmm') {
     const p = text('p'); if (!p) return respond(interaction, viewClosing(guild, noteBad('The pattern can\'t be empty.')));
-    if (/\{(?!user\}|category\}|number\}|server\}|id\})[^}]*\}/i.test(p)) return respond(interaction, viewClosing(guild, noteBad('Use only `{category}`, `{number}`, `{user}` and `{server}`.')));
+    if (badPattern(p)) return respond(interaction, viewClosing(guild, noteBad(badPattern(p))));
     patch({ namePattern: p }); done('name pattern', p); return respond(interaction, viewClosing(guild, noteGood(`Tickets are named like \`${T.channelName(p, { user: 'alex', category: 'support', number: '0001', server: guild.name })}\`.`)));
   }
 
@@ -933,6 +983,47 @@ async function handle(interaction, { guild, by, action, arg }) {
 
   // guided setup
   if (action === 'wiz') return respond(interaction, viewWiz(guild, arg));
+  if (action === 'wkind') return respond(interaction, viewWiz(guild, `4.${interaction.values[0]}`));
+  if (action === 'wnew') return interaction.showModal(newKindModal());
+  if (action === 'wnewm') {
+    const s = st(), label = text('label'); if (!label) return respond(interaction, viewWiz(guild, 3, noteBad('A kind of ticket needs a name.')));
+    const emoji = text('emoji');
+    if (emoji && !okEmoji(emoji)) return respond(interaction, viewWiz(guild, 3, noteBad('That is not an emoji I can use. Use a normal emoji or a custom one from this server.')));
+    if (s.categories.length >= T.MAX_CATEGORIES) return respond(interaction, viewWiz(guild, 3, noteBad(`A server can have ${T.MAX_CATEGORIES} kinds of ticket.`)));
+    if (s.categories.some(c => c.label.toLowerCase() === label.toLowerCase())) return respond(interaction, viewWiz(guild, 3, noteBad(`There is already a kind called **${label}**.`)));
+    const q = text('q'), parsed = q ? parseQuestions(q) : { forms: [] };
+    if (parsed.error) return respond(interaction, viewWiz(guild, 3, noteBad(parsed.error)));
+    patch({ categories: [...s.categories, { key: T.newKey(s.categories, label), label, emoji, desc: text('desc'), hours: '', forms: parsed.forms, open: true, staffRoleIds: [] }] });
+    done('category added', label); return respond(interaction, viewWiz(guild, 3, noteGood(`Added **${label}**. Add another, or press Next to give each kind its own category.`)));
+  }
+  if (action === 'wnm') { const kind = T.categoryOf(st(), arg); if (!kind) return respond(interaction, viewWiz(guild, 4, noteBad('That kind no longer exists.'))); return interaction.showModal(nameModal(`setup:tickets:wnmm:${arg}`, `Ticket names · ${clip(kind.label, 30)}`, kind.namePattern)); }
+  if (action === 'wnmm') {
+    const kind = T.categoryOf(st(), arg); if (!kind) return respond(interaction, viewWiz(guild, 4, noteBad('That kind no longer exists.')));
+    const p = text('p'), bad = badPattern(p); if (bad) return respond(interaction, viewWiz(guild, `4.${arg}`, noteBad(bad)));
+    setCat(arg, { namePattern: p }); done('category ticket names', `${kind.label}: ${p || 'the server pattern'}`);
+    return respond(interaction, viewWiz(guild, `4.${arg}`, noteGood(p ? `**${kind.label}** tickets are named like \`${T.channelName(p, { user: 'alex', category: kind.label, number: '0001', server: guild.name })}\`.` : `**${kind.label}** tickets use the server's pattern again.`)));
+  }
+  if (action === 'wmk' || action === 'wmkall') {
+    const s = st(), pool = action === 'wmk' ? s.categories.filter(c => c.key === arg) : s.categories;
+    const have = (id) => !!(id && guild.channels.cache.get(id)), items = [];
+    for (const c of pool) {
+      if (!have(c.openCategoryId)) items.push({ key: `open:${c.key}`, name: `${c.label} tickets`, kind: 'category', topic: `Where ${c.label} tickets are made` });
+      if (s.closeStyle === 'rename' && !have(c.closedCategoryId)) items.push({ key: `closed:${c.key}`, name: `Closed ${c.label}`, kind: 'category', topic: `Where closed ${c.label} tickets are kept` });
+    }
+    const back = action === 'wmk' ? `4.${arg}` : 4;
+    if (!items.length) return respond(interaction, viewWiz(guild, back, noteGood('Everything here already has a category.')));
+    return require('./channelStep').open(interaction, {
+      feature: 'tickets', title: 'Categories for tickets', intro: 'Untick what you do not want and rename the rest. Each kind of ticket gets its own category, so tickets are sorted by kind.',
+      items, cancelled: async () => viewWiz(guild, back),
+      onDone: async (i, created) => {
+        const next = {};
+        for (const c of created) { const [which, key] = String(c.key).split(':'); (next[key] ||= {})[which === 'open' ? 'openCategoryId' : 'closedCategoryId'] = c.id; }
+        patch({ categories: st().categories.map(c => (next[c.key] ? { ...c, ...next[c.key] } : c)) });
+        done('ticket categories made', created.map(c => `#${c.name}`).join(', '));
+        return viewWiz(guild, back, noteGood(`Made ${created.map(c => `<#${c.id}>`).join(', ')}.`));
+      },
+    });
+  }
   if (action === 'wstaff') {
     await upd(); const ids = [...interaction.roles.values()].filter(r => r.id !== guild.id && !r.managed).map(r => r.id);
     patch({ staffRoleIds: ids }); done('staff roles', ids.join(',')); return respond(interaction, viewWiz(guild, 1, noteGood(ids.length ? 'Saved.' : 'No staff roles yet. Only people with Manage Server can run tickets.')));
@@ -949,7 +1040,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
   if (action === 'wpchn' || action === 'wpfmt') {
     await upd(); const s = st();
-    if (!s.categories.length) return respond(interaction, viewWiz(guild, 4, noteBad('Add a category in the previous step first.')));
+    if (!s.categories.length) return respond(interaction, viewWiz(guild, 5, noteBad('Add a kind of ticket in step 3 first.')));
     let panel = s.panels[0];
     if (!panel) {
       panel = { id: T.newKey(s.panels, 'panel'), channelId: null, messageId: null, format: 'container', layout: 'clean', title: 'Need help?', text: 'Press a button below to open a private ticket with the team.', buttons: s.categories.slice(0, T.MAX_PANEL_BUTTONS).map(c => ({ category: c.key })) };
@@ -957,23 +1048,23 @@ async function handle(interaction, { guild, by, action, arg }) {
     }
     if (action === 'wpchn') {
       const channel = interaction.channels.first();
-      if (!channel) { setPanel(panel.id, { channelId: null, messageId: null }); return respond(interaction, viewWiz(guild, 4, noteGood('Channel cleared.'))); }
+      if (!channel) { setPanel(panel.id, { channelId: null, messageId: null }); return respond(interaction, viewWiz(guild, 5, noteGood('Channel cleared.'))); }
       const missing = missingIn(channel, guild, [...POST_PERMS, ...(s.mode === 'threads' ? ['CreatePrivateThreads'] : [])]);
-      if (missing.length) return respond(interaction, viewWiz(guild, 4, noteBad(`I can't use ${channel}: missing **${missing.join(', ')}**.`)));
+      if (missing.length) return respond(interaction, viewWiz(guild, 5, noteBad(`I can't use ${channel}: missing **${missing.join(', ')}**.`)));
       setPanel(panel.id, { channelId: channel.id, ...(panel.channelId !== channel.id ? { messageId: null } : {}) }); done('panel channel', `#${channel.name}`);
-      return respond(interaction, viewWiz(guild, 4, noteGood(`The panel goes in ${channel}.`)));
+      return respond(interaction, viewWiz(guild, 5, noteGood(`The panel goes in ${channel}.`)));
     }
     const v = looks.norm(interaction.values[0]); if (v && v !== 'fields') setPanel(panel.id, { format: v });
-    return respond(interaction, viewWiz(guild, 4, noteGood('Saved.')));
+    return respond(interaction, viewWiz(guild, 5, noteGood('Saved.')));
   }
   if (action === 'wpost') {
     await upd(); const panel = st().panels.find(p => p.channelId && (p.buttons || []).length);
-    if (!panel) return respond(interaction, viewWiz(guild, 6, noteBad('Set a panel channel first (step 4).')));
+    if (!panel) return respond(interaction, viewWiz(guild, 7, noteBad('Set a panel channel first (step 5).')));
     const r = await T.postPanel(guild, panel.id);
-    if (!r.ok) return respond(interaction, viewWiz(guild, 6, noteBad(r.text)));
-    done('panel posted', panel.id); return respond(interaction, viewWiz(guild, 6, noteGood(`Posted in <#${panel.channelId}>.`)));
+    if (!r.ok) return respond(interaction, viewWiz(guild, 7, noteBad(r.text)));
+    done('panel posted', panel.id); return respond(interaction, viewWiz(guild, 7, noteGood(`Posted in <#${panel.channelId}>.`)));
   }
-  if (action === 'wtg') { await upd(); patch({ on: true }); done('tickets on'); return respond(interaction, viewWiz(guild, 6, noteGood('Tickets are on.'))); }
+  if (action === 'wtg') { await upd(); patch({ on: true }); done('tickets on'); return respond(interaction, viewWiz(guild, 7, noteGood('Tickets are on.'))); }
 
   // help before a ticket opens
   if (action === 'hp') return respond(interaction, viewHelp(guild, arg));

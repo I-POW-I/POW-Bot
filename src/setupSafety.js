@@ -18,6 +18,16 @@ const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => n
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const when = (ms) => `<t:${Math.floor(ms / 1000)}:R>`;
 
+/** Every limit in one place, with a button for each group of them. */
+function viewLimits(guild, s, note) {
+  const line = (k) => `${nuke.BUCKETS[k].label}: **${s.limits[k]}** a minute`;
+  const basic = Object.keys(nuke.BUCKETS).filter(k => nuke.BUCKETS[k].level === 'basic'), full = Object.keys(nuke.BUCKETS).filter(k => nuke.BUCKETS[k].level === 'full');
+  const embed = screen({ section: 'Anti-nuke', title: 'Limits', state: null, note,
+    intro: 'How many of each thing one person can do in a minute before the response starts. The server owner and trusted people are never counted.',
+    fields: [['Deleting and banning', basic.map(line).join('\n')], ['Creating and changing', `${full.map(line).join('\n')}${s.level === 'full' ? '' : '\n*Only counted at the Full level.*'}`]] });
+  return { embeds: [embed], components: [row(button('setup:antinuke:lim:a', 'Edit deleting and banning', ButtonStyle.Primary), button('setup:antinuke:lim:b', 'Edit creating and changing', ButtonStyle.Primary, s.level !== 'full'), button('setup:antinuke', 'Back'))] };
+}
+
 async function viewNuke(guild, user, note) {
   const s = nuke.settings(guild.id), snaps = await snapshots.list(guild.id), locked = nuke.isLocked(guild.id);
   const limits = Object.entries(nuke.BUCKETS).filter(([, b]) => b.level === 'basic' || s.level === 'full').map(([k, b]) => `${b.label}: **${s.limits[k]}** a minute`).join('\n');
@@ -64,20 +74,25 @@ function viewDigest(guild, user, note) {
 
 const VIEWS = { antinuke: viewNuke, digest: (g, u, n) => viewDigest(g, u, n) };
 
-async function handle(interaction, { guild, by, page, action }) {
+async function handle(interaction, { guild, by, page, action, arg }) {
   const done = (what) => audit({ action: `Setup: ${page}, ${what}`, actor: by, guild });
   if (page === 'antinuke') {
     const s = nuke.settings(guild.id), view = async (note) => respond(interaction, await viewNuke(guild, by, note));
     if (!action) return view();
     if (['resp', 'trust'].includes(action)) { await interaction.deferUpdate(); if (action === 'resp') nuke.save(guild.id, { nukeResponse: interaction.values[0] }); else nuke.save(guild.id, { nukeTrusted: [...interaction.values] }); done(action); return view(noteGood('Saved.')); }
+    // limits: the basic ones (deleting and banning) and, at the full level, the creating and changing ones, in two pop-ups of up to five
+    const GROUPS = { a: Object.keys(nuke.BUCKETS).filter(k => nuke.BUCKETS[k].level === 'basic'), b: Object.keys(nuke.BUCKETS).filter(k => nuke.BUCKETS[k].level === 'full') };
+    if (action === 'lim' && !arg) return respond(interaction, viewLimits(guild, s));
     if (action === 'lim') {
-      const fields = Object.entries(nuke.BUCKETS).slice(0, 5).map(([k, b]) => new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(k).setLabel(`${b.label} per minute`).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(3).setValue(String(s.limits[k]))));
-      return interaction.showModal(new ModalBuilder().setCustomId('setup:antinuke:limm').setTitle('Anti-nuke limits').addComponents(...fields)), true;
+      if (!GROUPS[arg] || (arg === 'b' && s.level !== 'full')) return respond(interaction, viewLimits(guild, s, noteBad('Switch to the Full level first.')));
+      const fields = GROUPS[arg].map(k => new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId(k).setLabel(`${nuke.BUCKETS[k].label} per minute`.slice(0, 45)).setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(3).setValue(String(s.limits[k]))));
+      return interaction.showModal(new ModalBuilder().setCustomId(`setup:antinuke:limm:${arg}`).setTitle(arg === 'a' ? 'Limits: deleting and banning' : 'Limits: creating and changing').addComponents(...fields)), true;
     }
     if (action === 'limm') {
+      if (!GROUPS[arg]) return respond(interaction, viewLimits(guild, s));
       const out = { ...s.limits };
-      for (const k of Object.keys(nuke.BUCKETS).slice(0, 5)) { const n = Number(interaction.fields.getTextInputValue(k)); if (!Number.isInteger(n) || n < 1 || n > 50) return view(noteBad(`${nuke.BUCKETS[k].label}: use a whole number from 1 to 50.`)); out[k] = n; }
-      nuke.save(guild.id, { nukeLimits: out }); done('limits'); return view(noteGood('Limits saved. The full level also has limits for creations, webhooks, bots and role changes (defaults 6, 6, 3, 2, 12).'));
+      for (const k of GROUPS[arg]) { const n = Number(interaction.fields.getTextInputValue(k)); if (!Number.isInteger(n) || n < 1 || n > 50) return respond(interaction, viewLimits(guild, s, noteBad(`${nuke.BUCKETS[k].label}: use a whole number from 1 to 50.`))); out[k] = n; }
+      nuke.save(guild.id, { nukeLimits: out }); done('limits'); return respond(interaction, viewLimits(guild, nuke.settings(guild.id), noteGood('Limits saved.')));
     }
     if (action === 'lock') { await interaction.deferUpdate(); const r = nuke.isLocked(guild.id) ? await nuke.unlock(guild, by) : await nuke.lockdown(guild, by); done('lockdown'); return view(r.ok ? noteGood(`${r.done} channels changed${r.failed ? `, ${r.failed} could not be changed` : ''}.`) : noteBad(r.text)); }
     if (action === 'now') { await interaction.deferUpdate(); const t = await snapshots.take(guild, `By ${by.username}`); return view(noteGood(`Saved: ${t.roles} roles and ${t.channels} channels.`)); }

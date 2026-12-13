@@ -158,7 +158,8 @@ const levelsOn = (guildId) => require('./levels').settings(guildId).on && requir
 const LEVEL_PAGE = 10, MEDAL = ['🥇', '🥈', '🥉'];
 
 /** The same board by level: xp from chatting and from time in voice (src/levels.js). Ten to a page. */
-async function levelsView(guild, viewerId = null, page = 0) {
+/** `shared` = the post in the channel everyone sees: its buttons answer the person who pressed (privately) and never change the post for others. */
+async function levelsView(guild, viewerId = null, page = 0, shared = false) {
   const levels = require('./levels'), total = await levels.count(guild.id), pages = Math.max(1, Math.ceil(total / LEVEL_PAGE));
   page = Math.min(Math.max(0, Math.floor(Number(page)) || 0), pages - 1);
   const rows = await levels.top(guild.id, LEVEL_PAGE, page * LEVEL_PAGE);
@@ -170,7 +171,8 @@ async function levelsView(guild, viewerId = null, page = 0) {
     embed.addFields({ name: 'Your level', value: rank ? `#${rank} · level ${levels.levelOf(me.xp).level} · ${me.xp.toLocaleString('en-GB')} xp` : 'No xp yet in this server.' });
   }
   const b = (id, label, disabled = false, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(b('lb:kind:voice', 'Show voice time instead', false, ButtonStyle.Primary), b(`lb:lvl:${page - 1}`, '◀ Previous', page === 0), b(`lb:lvl:${page + 1}`, 'Next ▶', page >= pages - 1))] };
+  const p = shared ? 'p' : '';
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(b(`lb:kind${p}:voice`, 'Show voice time instead', false, ButtonStyle.Primary), b(`lb:lvl${p}:${page - 1}`, '◀ Previous', page === 0), b(`lb:lvl${p}:${page + 1}`, 'Next ▶', page >= pages - 1))] };
 }
 
 const POST_HOUR_UTC = 9;

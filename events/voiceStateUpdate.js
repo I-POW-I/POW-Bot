@@ -9,6 +9,7 @@ const { getEventLogChannel }            = require('../src/guildConfig');
 const { joinTimes, streamTimes }   = require('../src/memberTracker');
 const { startSession, endSession, startStreamSession, endStreamSession } = require('../src/database');
 const { duration } = require('../src/duration');
+const streamShare = require('../src/streamShare');
 
 const C = {
   join:           0x57F287,
@@ -142,7 +143,8 @@ module.exports = {
 
     if (!oldChannel && newChannel) {
       joinTimes.set(key, Date.now());
-      await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
+      await startSession(member.user.id, guild.id, newChannel.id, require('../src/channelName').labelOf(newChannel));
+      streamShare.syncChannel(newChannel);   // someone is now in the call with anyone who is sharing their screen
 
       await sendLog(guild, base(member, C.join, '🔊 Member joined voice', 'vcJoin')
         .addFields(
@@ -160,6 +162,9 @@ module.exports = {
 
       joinTimes.delete(key);
       streamTimes.delete(key);
+      // leaving while sharing the screen ends the stream too (Discord sends no separate update for it)
+      if (oldState.streaming) await endStreamSession(member.user.id, guild.id, streamShare.finish(guild.id, member.user.id));
+      streamShare.syncChannel(oldChannel);
       await endSession(member.user.id, guild.id);
       require('../src/leaderboard').onVoiceLeave(guild, member);
 
@@ -185,8 +190,15 @@ module.exports = {
     }
 
     if (oldChannel && newChannel && oldChannel.id !== newChannel.id) {
+      if (oldState.streaming) {
+        // a stream does not follow a member to another channel: close it, and start a new one if Discord says they are still sharing
+        streamTimes.delete(key);
+        await endStreamSession(member.user.id, guild.id, streamShare.finish(guild.id, member.user.id));
+        if (newState.streaming) { streamTimes.set(key, Date.now()); await startStreamSession(member.user.id, guild.id); }
+      }
+      streamShare.syncChannel(oldChannel); streamShare.syncChannel(newChannel);
       await endSession(member.user.id, guild.id);
-      await startSession(member.user.id, guild.id, newChannel.id, newChannel.name);
+      await startSession(member.user.id, guild.id, newChannel.id, require('../src/channelName').labelOf(newChannel));
 
       const movedBy = await getMoveMod(guild, newChannel.id);
       const embed   = base(member,
@@ -233,6 +245,7 @@ module.exports = {
       if (newState.streaming) {
         streamTimes.set(key, Date.now());
         await startStreamSession(member.id, guild.id);
+        streamShare.sync(member, newChannel);
         await sendLog(guild, base(member, C.streamStart, '📡 Member started streaming', 'vcStreamStart')
           .addFields(
             { name: 'Channel', value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },
@@ -244,7 +257,7 @@ module.exports = {
           ? formatDuration(Date.now() - streamTimes.get(key))
           : null;
         streamTimes.delete(key);
-        await endStreamSession(member.id, guild.id);
+        await endStreamSession(member.id, guild.id, streamShare.finish(guild.id, member.id));
         await sendLog(guild, base(member, C.streamStop, '⏹️ Member stopped streaming', 'vcStreamStop')
           .addFields(
             { name: 'Channel',      value: newChannel ? `<#${newChannel.id}>` : '—', inline: true },

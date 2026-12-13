@@ -118,8 +118,9 @@ async function handle(interaction, client) {
     if (!interaction.isButton()) return;
 
     if (interaction.customId.startsWith('lb:') && interaction.guild) {
-      const [, kind, arg] = interaction.customId.split(':'), lb = require('../src/leaderboard');
-      await interaction.deferUpdate();
+      const [, kind0, arg] = interaction.customId.split(':'), lb = require('../src/leaderboard');
+      const kind = kind0.replace(/p$/, ''), priv = kind !== kind0;   // "lvlp" and "kindp" come from the post in the channel: answer in private
+      if (priv) { await interaction.deferReply({ flags: MessageFlags.Ephemeral }); } else await interaction.deferUpdate();
       if (kind === 'kind' && arg === 'voice') return interaction.editReply(await lb.view(interaction.guild, 'all', interaction.user.id));
       if (!lb.levelsOn(interaction.guild.id)) return interaction.editReply({ content: 'Levels are not switched on in this server.', embeds: [], components: [] });
       return interaction.editReply(await lb.levelsView(interaction.guild, interaction.user.id, kind === 'lvl' ? Number(arg) : 0));

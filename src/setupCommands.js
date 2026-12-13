@@ -14,7 +14,7 @@ const { audit } = require('./diagnostics');
 
 const { noteGood, noteBad, respond, screen, bar } = kit;
 
-kit.helpFor('commands', 'Staff commands (ban, kick, purge and so on) need the permission shown, or a bot manager role that allows them in Who can do what. This page lists them so you can see who gets what.\n\nCooldowns make a member wait before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.\n\nReset to default turns every cooldown off.');
+kit.helpFor('commands', 'Staff commands (ban, kick, purge and so on) need their Discord permission, or a role group that allows them in Who can do what. This page counts them and shows the ones a role group changes.\n\nCooldowns make a member wait before using the same command again. They are off unless you set one. Staff, the server owner and the bot owner are never limited.\n\nReset to default turns every cooldown off.');
 const PAGES = ['commands'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
@@ -24,17 +24,35 @@ const label = (s) => (s ? (s % 60 === 0 ? `${s / 60} min` : `${s} s`) : 'Off');
 const presetMenu = (id, placeholder, current) => new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder)
   .addOptions(cooldowns.PRESETS.map(s => ({ label: s ? `Wait ${label(s)}` : 'No cooldown', value: String(s), default: current === s })));
 
+/** The staff commands a role group changes: a count, and one line for each command that is allowed or blocked for someone. */
+function staffSummary(guild) {
+  const access = require('./featureAccess'), groups = access.groupsOf(guild.id), staff = cooldowns.staffCommands();
+  const lines = [];
+  for (const c of staff) {
+    const key = access.COMMAND_ABILITY[c.name];
+    if (!key || key.startsWith('*')) continue;
+    const allowed = groups.filter(g => g.level === 'pick' && g.allow.includes(key)).map(g => g.name), blocked = groups.filter(g => g.level !== 'admin' && g.deny.includes(key)).map(g => g.name);
+    if (!allowed.length && !blocked.length) continue;
+    lines.push(`/${c.name} · ${c.need.map(botPermissions.label).join(', ')}${allowed.length ? ` · allowed for ${allowed.join(', ')}` : ''}${blocked.length ? ` · not allowed for ${blocked.join(', ')}` : ''}`);
+  }
+  const everyone = groups.filter(g => g.level === 'admin').map(g => g.name);
+  const head = `${staff.length} staff commands, ${lines.length ? `${lines.length} changed by a role group` : 'none changed by a role group'}.`;
+  const rest = lines.length ? '' : '\nEach one follows its Discord permission. Who can do what shows the permission for each command.';
+  return `${head}${rest}${lines.length ? `\n${lines.join('\n')}` : ''}${everyone.length ? `\n${everyone.join(', ')} ${everyone.length === 1 ? 'is' : 'are'} the same as an admin, so can use all of them.` : ''}`.slice(0, 1000);
+}
+
 function view(guild, user, picked, note) {
-  const mine = cooldowns.all(guild.id), list = cooldowns.eligible(), staff = cooldowns.staffCommands();
+  const mine = cooldowns.all(guild.id), list = cooldowns.eligible();
   const pick = list.find(c => c.name === picked) || null;
+  const set = list.filter(c => mine[c.name]);
   const embed = screen({
     section: 'Command rules', title: 'Command rules', state: null, note,
-    intro: 'Staff commands need the permission shown or a bot manager role, and you can make members wait between uses of a command.',
+    intro: 'Staff commands need the permission shown or a role group, and you can make members wait between uses of a command.',
     fields: [
-      ['Staff commands (the permission shown, or a bot manager role)', staff.map(c => `/${c.name} · ${c.need.map(botPermissions.label).join(', ')}`).join('\n').slice(0, 1000) || 'None'],
-      ['Cooldowns (off unless set)', list.map(c => `/${c.name} · ${label(mine[c.name])}`).join('\n').slice(0, 1000) || 'None'],
+      ['Staff commands', staffSummary(guild)],
+      ['Cooldowns', set.length ? `${set.map(c => `/${c.name} · ${label(mine[c.name])}`).join('\n').slice(0, 900)}\n${list.length - set.length} more member commands have no cooldown.` : `None set. All ${list.length} member commands have no cooldown.`],
     ],
-    footer: 'Staff commands show in the / menu for everyone, and I check who may run each one: the Discord permission shown, or a bot manager role that allows it in Who can do what.',
+    footer: 'Staff commands show in the / menu for everyone, and I check who may run each one: the Discord permission, or a role group that allows it in Who can do what.',
   });
   const components = [
     row(new StringSelectMenuBuilder().setCustomId('setup:commands:pick').setPlaceholder('Pick a command to limit…')

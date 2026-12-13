@@ -15,7 +15,6 @@
 
 const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle,
   PermissionFlagsBits,
 } = require('discord.js');
 
@@ -106,10 +105,11 @@ const PAGES = [
   { value: 'tickets',   label: 'Tickets',                    emoji: '🎫', desc: 'Ticket panels, private channels, transcripts, ratings', group: 'support' },
   { value: 'applications', label: 'Applications',            emoji: '📝', desc: 'Staff and role applications, reviewed by your team', group: 'support' },
   { value: 'switches',  label: 'Switchboard',                emoji: '🎚️', desc: 'Every feature on one page: switch it on or off', group: 'bot' },
-  { value: 'check',     label: 'Permission check',           emoji: '🔍', desc: 'What the bot is missing, and how to fix it', group: 'safety' },
+  { value: 'check',     label: 'Permission check',           emoji: '🔍', desc: 'What the bot is missing, and how to fix it', group: 'bot' },
   { value: 'protection', label: 'Protection levels',         emoji: '🧱', desc: 'Pick how strict the safety settings are in one go', group: 'safety' },
   { value: 'fixes',     label: 'Fix guides',                 emoji: '🧰', desc: 'Step by step help for common problems', group: 'bot' },
   { value: 'templates', label: 'Templates',                  emoji: '📋', desc: 'Save, share, search and add layouts of roles and channels', group: 'bot' },
+  { value: 'discord',   label: 'Discord settings check',     emoji: '🔗', desc: 'What Discord already does that overlaps with the bot', group: 'bot' },
   { value: 'commands',  label: 'Command rules',              emoji: '⌨️', desc: 'Which commands people can use, and cooldowns', group: 'bot' },
 ];
 
@@ -118,8 +118,8 @@ const GROUPS = [
   { id: 'members',   label: 'Members & roles',        emoji: '👋' },
   { id: 'safety',    label: 'Safety & moderation',    emoji: '🛡️' },
   { id: 'community', label: 'Community & voice',      emoji: '💬' },
-  { id: 'support',   label: 'Tickets & alerts',       emoji: '🎫' },
-  { id: 'bot',       label: 'Bot settings',           emoji: '⚙️' },
+  { id: 'support',   label: 'Tickets, applications & alerts', emoji: '🎫' },
+  { id: 'bot',       label: 'Bot settings'            , emoji: '⚙️' },
 ];
 
 
@@ -147,12 +147,12 @@ async function summary(guild) {
 
   return [
     { key: 'panel',   core: false, done: exists(c.panelChannelId),                 text: c.panelChannelId ? chan(c.panelChannelId) : 'Off. A live panel for voice stats and the bot\'s join, move and leave buttons' },
-    { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet. Start here' },
-    { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
+    { key: 'logs',    core: true,  done: logsSet > 0,                              text: logsSet ? `${logsSet} of ${LOG_TYPES.length} log channels set` : 'Nothing is logged yet' },
+    { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? (c.welcomeEnabled !== false ? `Posting to ${chan(c.welcomeChannelId)}` : `${chan(c.welcomeChannelId)} · welcome posts are off`) : 'Choose a welcome channel' },
     { key: 'autorole', core: false, done: ((c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id))).length > 0, text: (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).length ? `${(c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).map(role).join(' ')} · ${require('./welcome').WHEN[require('./welcome').whenOf(c)].label.toLowerCase()}${vs.roleId ? ' · not given while verification is on' : ''}` : 'None. Give every new member a role, like Member' },
     { key: 'verify',  core: false, done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Off. Optional: Discord\'s own rules screening and onboarding can do this job' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
     { key: 'onboarding', core: false, done: !!require('./discordOnboarding').lastSeen(guild)?.enabled, text: (() => { const o = require('./discordOnboarding').lastSeen(guild); return o ? `Discord's onboarding ${o.enabled ? 'on' : 'off'} · ${o.questions} question${o.questions === 1 ? '' : 's'}` : 'Open it to see Discord\'s onboarding and edit its questions'; })() },
-    { key: 'control', core: false, done: require('./featureAccess').groupsOf(guild.id).length > 0, text: require('./featureAccess').groupsOf(guild.id).length ? `${require('./featureAccess').groupsOf(guild.id).length} bot manager role setup${require('./featureAccess').groupsOf(guild.id).length === 1 ? '' : 's'}` : 'None. People with Manage Server can use everything. Add roles with their own Allowed and Not allowed options' },
+    { key: 'control', core: false, done: require('./featureAccess').groupsOf(guild.id).length > 0, text: require('./featureAccess').groupsOf(guild.id).length ? `${require('./featureAccess').groupsOf(guild.id).length} role group${require('./featureAccess').groupsOf(guild.id).length === 1 ? '' : 's'}` : 'None. People with Manage Server can use everything. Add roles with their own Allowed and Not allowed options' },
     { key: 'streamers', core: false, done: streamers > 0,                          text: streamers ? `${streamers} streamer(s) watched` : 'None yet' },
     { key: 'updates', core: false, done: games > 0,                                text: games ? `${games} game(s) watched` : 'None yet' },
     { key: 'free',    core: false, done: free > 0,                                 text: free ? `${free} on` : 'Off' },
@@ -212,6 +212,7 @@ async function checkPermissions(guild) {
     if (!r) { problems.push(`**${label}** — the role was deleted. Pick it again.`); return; }
     if (!me.permissions.has(F.ManageRoles)) problems.push(`**${label}** (${r}) — I need the **Manage Roles** permission.`);
     else if (!r.editable) problems.push(`**${label}** (${r}) — my role must be **above** it. Server Settings → Roles → drag my role higher.`);
+    else if (id === vs.roleId && require('./roleGuard').powerful(r).length && !verification.confirmedRisky(guild.id, r)) problems.push(`**${label}** (${r}) — it has permissions I never hand out (${require('./roleGuard').powerful(r).join(', ')}), so verification cannot give it. Switch them off on the role, or pick it again in Verification.`);
     else good.push(`${label} (${r})`);
   };
   roleCheck(vs.roleId, 'Verified role');
@@ -253,29 +254,31 @@ function chunk(lines, max = 1000) {
 }
 
 async function viewHome(guild, note, allowed = null) {
-  const items = await summary(guild);
+  const hidden = (key) => key === 'feeds' && !require('./globalConfig').featureEnabled('feeds', guild.id);   // a page the bot owner has not switched on for this server is not offered
+  const items = (await summary(guild)).filter(i => !hidden(i.key));
   const core = items.filter(i => i.core), optional = items.filter(i => !i.core);
-  const line = (i) => `${i.done ? '✅ Done' : i.core ? '⚠️ Needs setup' : '▫️ Optional'} · **${PAGES.find(p => p.value === i.key).label}** — ${i.text}`;
+  const label = (i) => PAGES.find(p => p.value === i.key).label;
+  const coreLine = (i, n) => `${n}. ${i.done ? '✅' : '⚠️'} **${label(i)}** — ${i.text}`;
   const coreDone = core.filter(i => i.done).length;
+  const optDone = optional.filter(i => i.done), optTodo = optional.length - optDone.length;
   const features = require('./features'), switchedOff = features.offFor(guild.id).map(features.label);
 
   const embed = new EmbedBuilder()
     .setColor(coreDone === core.length ? GREEN : AMBER)
     .setTitle(`Setup — ${guild.name}`)
-    .setDescription([note, `**Core setup: ${coreDone} of ${core.length}**${coreDone === core.length ? ' — all done' : ''}`,
+    .setDescription([note,
       switchedOff.length ? `🔒 **Switched off by the bot owner for this server:** ${switchedOff.join(', ')}. Settings stay saved, but these do nothing until they are switched back on.` : null,
-      coreDone === 0 ? ['**Start here** — two quick steps, pick each from the menu below:',
-        '1. **Logs** — choose where logs are posted',
-        '2. **Welcome & leave** — choose a welcome channel',
-        '_Everything saves the moment you pick it. Open **Permission check** under Safety & moderation at any time to see what is missing. Keep my role near the top of the role list so I can manage roles and members._'].join('\n') : null,
+      `**Start here** — ${coreDone} of ${core.length} steps done${coreDone === core.length ? '. Then look at the Permission check.' : ''}`,
+      [...core.map((i, n) => coreLine(i, n + 1)), `${core.length + 1}. 🔍 **Permission check** — see what I am missing and how to fix it (Bot settings menu)`].join('\n'),
+      coreDone === 0 ? '_Everything saves the moment you pick it. Keep my role near the top of the role list so I can manage roles and members._' : null,
     ].filter(Boolean).join('\n\n'))
     .addFields(
-      { name: 'Core', value: core.map(line).join('\n') },
-      ...chunk(optional.map(line)).map((value, i) => ({ name: i === 0 ? 'Optional' : 'Optional (continued)', value })),
+      ...(optDone.length ? chunk(optDone.map(i => `✅ **${label(i)}** — ${i.text}`)).map((value, n) => ({ name: n === 0 ? `Set up so far (${optDone.length})` : 'Set up so far (continued)', value })) : []),
+      { name: 'Optional tools', value: optTodo ? `${optTodo} more optional tool${optTodo === 1 ? '' : 's'} you have not set up. Open a menu below to browse them. Nothing there is required.` : 'Every optional tool is set up.' },
     )
     .setFooter({ text: 'Pick a section below · changes save instantly' });
 
-  const menus = GROUPS.map(g => ({ g, pages: PAGES.filter(p => p.group === g.id && (!allowed || allowed.includes(p.value))) })).filter(m => m.pages.length)   // a role that is only given some pages sees only those
+  const menus = GROUPS.map(g => ({ g, pages: PAGES.filter(p => p.group === g.id && !hidden(p.value) && (!allowed || allowed.includes(p.value))) })).filter(m => m.pages.length)   // a role that is only given some pages sees only those
     .map(({ g, pages }) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(`setup:home:go:${g.id}`).setPlaceholder(`${g.emoji} ${g.label}…`)
       .addOptions(pages.map(p => ({ label: p.label, value: p.value, description: p.desc.slice(0, 100), emoji: p.emoji })))));
   return {
@@ -311,7 +314,7 @@ async function viewCheck(guild) {
   const buttons = [
     new ButtonBuilder().setCustomId('setup:check').setLabel('Check again').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(found.length ? `setup:fixes:go:${found[0].id}` : 'setup:fixes').setLabel(found.length ? `Fix: ${found[0].title}`.slice(0, 80) : 'Fix guides').setStyle(found.length ? ButtonStyle.Success : ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('setup:check:notify').setLabel(`Owner message ${notify ? 'ON' : 'OFF'}`).setStyle(notify ? ButtonStyle.Success : ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('setup:check:notify').setLabel(`Owner message: turn ${notify ? 'off' : 'on'}`).setStyle(notify ? ButtonStyle.Secondary : ButtonStyle.Success),
   ];
   const rows = [bar({ extra: buttons, help: 'check', back: ['home', 'Back'] })];
   const link = require('./invites').buttons(guild.id, ['standard']);
@@ -335,6 +338,16 @@ function viewPanel(guild, note) {
   };
 }
 
+/** Asked before the Verified role is saved when it has mild but powerful permissions. */
+function viewRiskConfirm(guild, picked, names) {
+  const embed = screen({ section: 'Verification', title: 'This role has extra permissions', state: null,
+    intro: `${picked} has: **${names.join(', ')}**.\n\nEveryone who gets verified would have ${names.length === 1 ? 'it' : 'them'}, including a raider who passes the check. For example, "Mention @everyone, @here and All Roles" lets them ping the whole server.\n\nThe safer way is to switch ${names.length === 1 ? 'it' : 'them'} off on the role in Server Settings > Roles > Permissions, then pick it again.\n\nOnly an Administrator can accept this. If you change the role's permissions later, I ask again.`,
+    fields: [['Role', `${picked}`], ['Permissions', names.join(', ')]] });
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`setup:verify:riskok:${picked.id}`).setLabel('Use it anyway').setStyle(ButtonStyle.Danger),
+    new ButtonBuilder().setCustomId('setup:verify').setLabel('Pick another role').setStyle(ButtonStyle.Secondary))] };
+}
+
 function viewVerify(guild, note) {
   const s = verification.settings(guild.id);
   const membersLog = getLogChannel(guild.id, 'verify');
@@ -356,11 +369,11 @@ function viewVerify(guild, note) {
       roleSelect('setup:verify:unv', 'Unverified role (optional)', s.unverifiedRoleId, true),
       channelSelect('setup:verify:postch', 'Post the verification message in…', s.channelId),
       new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId('setup:verify:modebtn').setLabel(`Method: ${s.mode === 'captcha' ? 'Human check' : 'One-click button'}`).setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId('setup:verify:dm').setLabel(`DM prompt ${s.dmOnJoin ? 'ON' : 'OFF'}`).setStyle(s.dmOnJoin ? ButtonStyle.Success : ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('setup:verify:staffbtn').setLabel(`Staff buttons ${s.staffButtons ? 'ON' : 'OFF'}`).setStyle(s.staffButtons ? ButtonStyle.Success : ButtonStyle.Secondary),
-        new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Rules…').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:verify:rules').setLabel('Method and rules').setStyle(ButtonStyle.Primary),
+        new ButtonBuilder().setCustomId('setup:verify:dm').setLabel(`DM prompt: turn ${s.dmOnJoin ? 'off' : 'on'}`).setStyle(s.dmOnJoin ? ButtonStyle.Secondary : ButtonStyle.Success),
+        new ButtonBuilder().setCustomId('setup:verify:staffbtn').setLabel(`Staff buttons: turn ${s.staffButtons ? 'off' : 'on'}`).setStyle(s.staffButtons ? ButtonStyle.Secondary : ButtonStyle.Success),
         new ButtonBuilder().setCustomId('setup:verifylook').setLabel('Look and wording…').setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId('setup:verify:mkroles').setLabel('Make the roles for me').setStyle(ButtonStyle.Success).setDisabled(!!(s.roleId && s.unverifiedRoleId)),
       ),
       bar({ extra: [new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId)], help: 'verify', back: ['home', 'Back'] }),
     ],
@@ -382,7 +395,18 @@ helpFor('panel', 'The live voice panel members use to make the bot join or leave
 helpFor('verify', 'Pick the role members get when verified and, if you like, an unverified role they get on join. Choose the method (one-click button or a human check), then post the verification message.\n\nRules sets a minimum account age and auto-removal of members who never verify. Staff buttons add Approve and Kick to the staff log. Reset verification puts everything back to nothing set, off.');
 helpFor('announce', 'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare. If no channel is set, the bot falls back to the panel or system channel.\n\nReset to default clears the channel.');
 helpFor('check', 'Checks that I have what I need to do everything you have set up, and lists what to fix. Check again runs it again after you change something.\n\nOwner message decides whether the server owner is messaged (once a day per problem) when I am refused somewhere.');
-const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, announce: viewAnnounce, check: viewCheck };
+/** One screen listing what Discord's own settings already do on the pages where the bot overlaps with them. Read-only. */
+async function viewDiscord(guild, note) {
+  const ds = require('./discordStatus'), lines = await ds.all(guild);
+  const onb = await require('./discordOnboarding').summaryLine(guild).catch(() => null);
+  const fields = [...lines.map(l => [l.title, l.text]), ...(onb?.line ? [['Discord Onboarding', onb.line]] : [])];
+  const embed = screen({ section: 'Discord settings check', title: 'Discord settings check', state: null, note,
+    intro: 'The bot and Discord have some features in common. This shows what Discord already does, so you do not do the same job twice. It only reads. Nothing here changes Discord.',
+    fields });
+  return { embeds: [embed], components: [bar({ back: ['home', 'Back'] })] };
+}
+
+const VIEWS = { home: viewHome, panel: viewPanel, verify: viewVerify, announce: viewAnnounce, check: viewCheck, discord: viewDiscord };
 
 async function postPanel(guild, channel, client, by) {
   const { buildPanelMessage } = require('./statusUpdater');
@@ -396,16 +420,24 @@ async function postPanel(guild, channel, client, by) {
   log('INFO', 'Control panel deployed', { guild: guild.name, channel: channel.name, by: by.tag });
 }
 
-const parseIntIn = (text, min, max) => { const n = parseInt(String(text).trim(), 10); return Number.isFinite(n) && n >= min && n <= max ? n : null; };
 
-function rulesModal(guild) {
+/** The method and the two rules, as dropdowns with plain choices. */
+function viewVerifyRules(guild, note) {
   const s = verification.settings(guild.id);
-  const input = (id, label, value, ph) => new ActionRowBuilder().addComponents(
-    new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(TextInputStyle.Short).setRequired(false).setValue(String(value)).setPlaceholder(ph).setMaxLength(5));
-  return new ModalBuilder().setCustomId('setup:verify:rulesmodal').setTitle('Verification rules').addComponents(
-    input('age',  'Minimum account age in days (0 = off)', s.minAgeDays, '0 – 365'),
-    input('kick', 'Remove unverified after N minutes (0 = off)', s.kickMinutes, '0, or 10 – 10080'),
-  );
+  const ageOpts = [0, 1, 3, 7, 14, 30, 90], kickOpts = [0, 10, 30, 60, 360, 1440, 4320, 10080];
+  const ageLabel = (d) => (d ? `${d} day${d === 1 ? '' : 's'}` : 'Off, any age'), kickLabel = (m) => (!m ? 'Off, never remove' : m < 60 ? `${m} minutes` : m < 1440 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m / 1440} day${m === 1440 ? '' : 's'}`);
+  const withNow = (list, now) => [...new Set([...list, now])].sort((a, b) => a - b).slice(0, 25);
+  const menu = (id, ph, items) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(items));
+  return {
+    embeds: [screen({ section: 'Verification', title: 'Method and rules', state: null, note, intro: 'How members prove they are real, the youngest account that may verify, and how long an unverified member can stay.',
+      fields: [['Method', s.mode === 'captcha' ? 'Human check: type the code in a picture' : 'One-click button'], ['Youngest account that may verify', ageLabel(s.minAgeDays)], ['Remove members who never verify after', kickLabel(s.kickMinutes)]] })],
+    components: [
+      menu('setup:verify:vmode', 'How do members verify?', [{ label: 'One-click button', value: 'button', description: 'Press a button to get the role', default: s.mode !== 'captcha' }, { label: 'Human check', value: 'captcha', description: 'Type the code shown in a picture', default: s.mode === 'captcha' }]),
+      menu('setup:verify:vage', 'Youngest account that may verify', withNow(ageOpts, s.minAgeDays).map(d => ({ label: ageLabel(d), value: String(d), default: d === s.minAgeDays }))),
+      menu('setup:verify:vkick', 'Remove members who never verify after…', withNow(kickOpts, s.kickMinutes).map(m => ({ label: kickLabel(m), value: String(m), default: m === s.kickMinutes }))),
+      new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:verify').setLabel('Back').setStyle(ButtonStyle.Secondary)),
+    ],
+  };
 }
 
 /** Returns true if the interaction belonged to /setup. */
@@ -440,6 +472,7 @@ async function handleInteraction(interaction, client) {
     return await show('check'), true;
   }
   if (page === 'check') return await show('check'), true;
+  if (page === 'discord') return await show('discord'), true;
   if (action === 'sw') return await show(page, await require('./setupSwitches').togglePage(guild, by, page)), true;   // the On/Off button on a page that has a single switch
   if (kitFor(page)) return await kitFor(page).handle(interaction, { guild, by, client, page, action, arg }), true;
   if (['panel', 'verify', 'announce'].includes(page) && !action) return await show(page), true;
@@ -482,6 +515,8 @@ async function handleInteraction(interaction, client) {
         return await show('verify', noteGood(action === 'role' ? 'Verified role cleared, so verification is **off**. A verification message that is already posted stays in its channel until you delete it.' : 'Unverified role cleared.')), true;
       }
       const refused = require('./roleGuard').refusal(guild, picked) ;
+      const mild = action === 'role' && picked.id !== guild.id && !picked.managed ? require('./roleGuard').confirmable(picked) : null;   // only mild permissions: the administrator may accept them after a confirm
+      if (mild && refused && !/above my own role/.test(refused)) return await respond(interaction, viewRiskConfirm(guild, picked, mild)), true;
       if (picked.id === guild.id || picked.managed || (refused && !/above my own role/.test(refused))) return await show('verify', noteBad(refused || 'Pick a normal role (not @everyone or a bot role).')), true;
       const editable = picked.editable && guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles);
       if (action === 'role') setGuildConfig(guild.id, { verifyRoleId: picked.id, ...(s.enabledAt ? {} : { verifyEnabledAt: Date.now() }) });
@@ -489,11 +524,14 @@ async function handleInteraction(interaction, client) {
       done(action === 'role' ? 'verified role set' : 'unverified role set', `→ @${picked.name}`);
       return await show('verify', editable ? noteGood(`${picked} saved.`) : noteBad(`${picked} saved, but I can't manage it yet — move my role above it (see Permission check).`)), true;
     }
-    if (action === 'modebtn') {
-      const next = s.mode === 'captcha' ? 'button' : 'captcha';
-      setGuildConfig(guild.id, { verifyMode: next });
-      done('verification method changed', next === 'captcha' ? 'human check' : 'button');
-      return await show('verify', noteGood(`Method: ${next === 'captcha' ? 'human check (type the code in a picture)' : 'one-click button'}.`)), true;
+    if (action === 'riskok') {
+      const guard = require('./roleGuard'), picked = guild.roles.cache.get(arg);
+      const mayAccept = interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) || guild.ownerId === by.id;
+      if (!mayAccept) return await show('verify', noteBad('Only a server Administrator can accept this.')), true;
+      if (!picked || !guard.confirmable(picked)) return await show('verify', noteBad('That role changed or no longer exists. Pick it again.')), true;
+      setGuildConfig(guild.id, { verifyRoleId: picked.id, verifyRiskOk: `${picked.id}:${guard.fingerprint(picked)}`, ...(s.enabledAt ? {} : { verifyEnabledAt: Date.now() }) });
+      done('verified role set with a risky permission accepted', `→ @${picked.name} (${guard.confirmable(picked).join(', ')})`);
+      return await show('verify', noteGood(`${picked} saved. Everyone who verifies gets ${guard.confirmable(picked).join(', ')}. If you change the role's permissions later, I ask again.`)), true;
     }
     if (action === 'staffbtn') {
       setGuildConfig(guild.id, { verifyStaffButtons: !s.staffButtons });
@@ -520,16 +558,24 @@ async function handleInteraction(interaction, client) {
       done('verification message posted', `#${channel.name}`);
       return await show('verify', noteGood(`Verification message posted in ${channel}.`)), true;
     }
-    if (action === 'rules') { await interaction.showModal(rulesModal(guild)); return true; }
-    if (action === 'rulesmodal') {
-      const age = parseIntIn(interaction.fields.getTextInputValue('age') || '0', 0, 365);
-      const kick = parseIntIn(interaction.fields.getTextInputValue('kick') || '0', 0, 10080);
-      if (age === null || kick === null || (kick > 0 && kick < 10)) {
-        return await show('verify', noteBad('Invalid value. Age 0–365 · auto-remove 0 or 10–10080 minutes.')), true;
-      }
-      setGuildConfig(guild.id, { verifyMinAccountDays: age, verifyKickMinutes: kick, ...(kick > 0 && !s.kickMinutes ? { verifyEnabledAt: Date.now() } : {}) });
-      done('verification rules changed', `min age ${age}d · auto-remove ${kick ? kick + ' min' : 'off'}`);
-      return await show('verify', noteGood(`Rules saved.${kick ? ' Auto-remove only applies to members who join from now on.' : ''}`)), true;
+    if (action === 'rules') return await respond(interaction, viewVerifyRules(guild)), true;
+    if (action === 'vmode' || action === 'vage' || action === 'vkick') {
+      await interaction.deferUpdate(); const v = interaction.values[0];
+      if (action === 'vmode' && ['button', 'captcha'].includes(v)) { setGuildConfig(guild.id, { verifyMode: v }); done('verification method changed', v === 'captcha' ? 'human check' : 'button'); }
+      if (action === 'vage' && /^\d+$/.test(v) && +v <= 365) { setGuildConfig(guild.id, { verifyMinAccountDays: +v }); done('verification rules changed', `min age ${v}d`); }
+      if (action === 'vkick' && /^\d+$/.test(v) && (+v === 0 || (+v >= 10 && +v <= 10080))) { setGuildConfig(guild.id, { verifyKickMinutes: +v, ...(+v > 0 && !s.kickMinutes ? { verifyEnabledAt: Date.now() } : {}) }); done('verification rules changed', `auto-remove ${v ? v + ' min' : 'off'}`); }
+      return await respond(interaction, viewVerifyRules(guild, noteGood(action === 'vkick' && +v > 0 ? 'Saved. Auto-remove only applies to members who join from now on.' : 'Saved.'))), true;
+    }
+    if (action === 'mkroles') {
+      await interaction.deferUpdate();
+      if (!guild.members.me.permissions.has(PermissionFlagsBits.ManageRoles)) return await show('verify', noteBad('I need the **Manage Roles** permission to make roles.')), true;
+      const made = [], patchCfg = {};
+      try {
+        if (!s.roleId) { const r = await guild.roles.create({ name: 'Verified', permissions: [], mentionable: false, hoist: false, reason: 'Verification: made from /setup' }); patchCfg.verifyRoleId = r.id; if (!s.enabledAt) patchCfg.verifyEnabledAt = Date.now(); made.push(r); }
+        if (!s.unverifiedRoleId) { const r = await guild.roles.create({ name: 'Unverified', permissions: [], mentionable: false, hoist: false, reason: 'Verification: made from /setup' }); patchCfg.unverifiedRoleId = r.id; made.push(r); }
+      } catch (err) { return await show('verify', noteBad(`I could not make the role: ${String(err.message || err).slice(0, 150)}`)), true; }
+      setGuildConfig(guild.id, patchCfg); done('verification roles made', made.map(r => `@${r.name}`).join(', '));
+      return await show('verify', noteGood(`Made ${made.join(' and ')} with no permissions. Next, let **Verified** see the channels you want members to reach, and keep them hidden from **Unverified**.`)), true;
     }
   }
 

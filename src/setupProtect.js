@@ -44,7 +44,8 @@ function viewRaid(guild, user, note) {
     fields: [
       ['Raid mode', active ? `On${s.until ? `, ends <t:${Math.floor(s.until / 1000)}:R>` : ', until staff end it'}` : 'Off'],
       ['Detection', s.enabled ? `On: ${s.joins} joins in ${s.seconds}s` : 'Off'],
-      ['Account age gate', s.gateEnabled ? `On: under ${plural(s.gateDays, 'day')}: ${raid.ACTIONS[s.gateAction].label.toLowerCase()}` : 'Off'],
+      ['Account age gate', s.gateEnabled ? `On. Always, even outside a raid: accounts under ${plural(s.gateDays, 'day')} are dealt with (${raid.ACTIONS[s.gateAction].label.toLowerCase()})` : 'Off'],
+      ['Raid mode catches', `${raid.TARGETS[s.modeTarget].label}${['young', 'either'].includes(s.modeTarget) ? `, under ${plural(s.modeYoungDays, 'day')} old` : ''}`],
       ['When a raid is detected', s.response === 'mode' ? `Start raid mode: ${raid.describeMode(s)}` : 'Alert staff only'],
       ['Alerts go to', `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation actions log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`],
       ['So far', `${plural(s.raids, 'raid')} handled · ${plural(s.caught, 'member')} actioned`],
@@ -56,7 +57,7 @@ function viewRaid(guild, user, note) {
     components: [
       select('setup:raid:response', 'What should happen when a raid is detected?', Object.entries(raid.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value }))),
       select('setup:raid:target', 'Who does raid mode catch?', Object.entries(raid.TARGETS).map(([value, t]) => ({ label: t.label, value, description: t.desc, default: s.modeTarget === value }))),
-      select('setup:raid:action', 'What happens to them?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.modeAction === value }))),
+      select('setup:raid:action', 'What does raid mode do to them?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.modeAction === value }))),
       row(button('setup:raid:mode', active ? 'End raid mode now' : 'Start raid mode now', active ? ButtonStyle.Success : ButtonStyle.Danger),
         button('setup:raid:nums', 'Edit numbers', ButtonStyle.Primary), toggle('setup:raid:gate', 'Age gate', s.gateEnabled), button('setup:raid:more', 'More options')),
       bar({ toggle: { id: 'setup:raid:detect', on: s.enabled }, help: 'raid', back: ['home', 'Back to setup'] }),
@@ -81,7 +82,7 @@ function viewRaidMore(guild, user, note) {
       channelSelect('setup:raid:alerts', 'Where should raid alerts go? (default: Bot protection log)', s.alertChannelId),
       row(pingRole),
       select('setup:raid:length', 'How long does raid mode last?', Object.entries(raid.MODE_LENGTHS).map(([value, label]) => ({ label, value, default: String(s.modeMinutes) === value }))),
-      select('setup:raid:gateaction', 'What happens to accounts that are too new?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.gateAction === value }))),
+      select('setup:raid:gateaction', 'What does the age gate do to accounts that are too new?', Object.entries(raid.ACTIONS).map(([value, a]) => ({ label: a.label, value, description: a.desc, default: s.gateAction === value }))),
       row(toggle('setup:raid:pause', 'Pause invites', s.pauseInvites), toggle('setup:raid:sweep', 'Recent joiners', s.sweep), toggle('setup:raid:dm', 'Message to member', s.dm), backButton('raid', 'Back')),
     ],
   };
@@ -93,8 +94,8 @@ function numbersModal(guild) {
   return new ModalBuilder().setCustomId('setup:raid:numsm').setTitle('Raid protection numbers').addComponents(
     input('joins', 'A raid is this many joins (2 to 100)', s.joins, '8'),
     input('seconds', '…within this many seconds (5 to 600)', s.seconds, '30'),
-    input('young', 'A new account is under (days, 1 to 365)', s.modeYoungDays, '7'),
-    input('gate', 'Age gate: refuse under (days, 1 to 365)', s.gateDays, '3'),
+    input('young', 'Raid mode catches accounts under (days)', s.modeYoungDays, '7'),
+    input('gate', 'Age gate always refuses under (days)', s.gateDays, '3'),
   );
 }
 
@@ -196,7 +197,7 @@ function viewFilter(guild, key, note) {
     embeds: [embed],
     components: [
       select(`setup:automod:resp:${key}`, 'What happens to the message and the member?', Object.entries(automod.RESPONSES).map(([value, r]) => ({ label: value === 'timeout' ? `${r.label} (${automod.TIMEOUTS[s.timeout]})` : r.label, value, description: r.desc, default: f.response === value }))),
-      row(toggle(`setup:automod:on:${key}`, meta.label, f.on, false), button(`setup:automod:edit:${key}`, meta.fields.length ? 'Edit limits & lists' : 'Nothing to edit', ButtonStyle.Primary, !meta.fields.length), backButton('automod', 'Back')),
+      row(toggle(`setup:automod:on:${key}`, meta.label, f.on, false), ...(meta.fields.length ? [button(`setup:automod:edit:${key}`, 'Edit limits & lists', ButtonStyle.Primary)] : []), backButton('automod', 'Back')),
     ],
   };
 }
@@ -235,10 +236,10 @@ function viewStrikes(guild, note) {
   const s = automod.settings(guild.id);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('AutoMod · strikes & timeouts').setDescription([note,
     `**Strikes:** ${s.strikes ? `${s.strikes} strikes within ${plural(s.strikeMinutes, 'minute')} and the member is timed out for **${automod.TIMEOUTS[s.strikeTimeout]}**` : 'off'}. Every message AutoMod removes is one strike. Strikes are forgotten after the time window.`,
-    `**Timeout for filters set to "time out":** ${automod.TIMEOUTS[s.timeout]}`,
+    `**Filter timeout:** ${automod.TIMEOUTS[s.timeout]}. Used when a single filter is set to "time out".`,
   ].join('\n'));
-  const opts = (cur) => Object.entries(automod.TIMEOUTS).map(([value, label]) => ({ label, value, default: String(cur) === value }));
-  return { embeds: [embed], components: [select('setup:automod:tmo', 'Timeout for filters set to "time out"', opts(s.timeout)), select('setup:automod:stmo', 'Timeout when strikes add up', opts(s.strikeTimeout)),
+  const opts = (cur, prefix) => Object.entries(automod.TIMEOUTS).map(([value, label]) => ({ label: `${prefix}: ${label}`, value, default: String(cur) === value }));
+  return { embeds: [embed], components: [select('setup:automod:tmo', 'Filter timeout', opts(s.timeout, 'Filter timeout')), select('setup:automod:stmo', 'Strike timeout', opts(s.strikeTimeout, 'Strike timeout')),
     row(button('setup:automod:strkedit', 'Edit strike rules', ButtonStyle.Primary), backButton('automod', 'Back'))] };
 }
 

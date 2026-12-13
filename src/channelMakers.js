@@ -22,6 +22,8 @@ const SPOTS = [
   { picker: 'setup:leaderboard:postchan', name: 'voice-leaderboard', access: 'readonly', topic: 'Who spends the most time in voice.' },
   { picker: 'setup:roles:dc',           name: 'get-roles',         access: 'readonly', topic: 'Choose your roles here.' },
   { picker: 'setup:raid:alerts',        name: 'raid-alerts',       access: 'staff',    topic: 'Alerts when a raid is spotted.' },
+  { picker: 'setup:onboarding:chs',    name: 'start-here',        access: 'readonly', topic: 'Where new members start.', multi: true },
+  { picker: 'setup:sticky:add',         name: 'chat',              access: 'public',   topic: 'Chat.', modalNext: true },
   { picker: 'setup:automod:log',        name: 'automod-log',       access: 'staff',    topic: 'What AutoMod caught.' },
   { picker: 'setup:digest:chn',         name: 'staff-digest',      access: 'staff',    topic: 'The weekly summary for staff.' },
   { picker: 'setup:autorole:log',       name: 'auto-role-log',     access: 'staff',    topic: 'Who got which role when they joined.' },
@@ -48,6 +50,9 @@ const PATTERNS = [
   { re: /^setup:suggest:rvch$/,                       name: () => 'suggestion-review',   access: 'staff',    topic: 'Staff review of suggestions.' },
   { re: /^setup:suggest:dch$/,                        name: () => 'suggestion-decisions', access: 'readonly', topic: 'What was decided about suggestions.' },
   { re: /^setup:checkpoint:log$/,                     name: () => 'checkpoint-log',      access: 'staff',    topic: 'Who the Security Check Point caught.' },
+  { re: /^setup:logs:rtc:(?!none$)([A-Za-z0-9]+)$/,            name: (m) => { const logs = require('./logs'), ev = Object.values(logs.EVENTS).flat().find(e => e.key === m[1]); const slug = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); return ev ? `${slug(logs.KIND_TYPE[m[1]])}-${slug(ev.label)}`.slice(0, 90) : 'log'; }, access: 'staff', topic: 'One kind of event from the logs.' },
+  { re: /^setup:onboarding:achans:[\w.-]+$/,         name: () => 'community',           access: 'public',   topic: 'A channel this Onboarding answer unlocks.', multi: true },
+  { re: /^setup:replies:ch:[\w-]+$/,                  name: () => 'bot-chat',            access: 'public',   topic: 'Where the bot answers keywords.', multi: true },
   { re: /^setup:builder:pch:[\w-]+$/,                 name: () => 'info',                access: 'readonly', topic: 'Information for the server.' },
 ];
 for (const s of SPOTS) { s.key = s.picker.slice('setup:'.length).replace(/:/g, '.'); s.page = s.picker.split(':')[1]; }
@@ -58,7 +63,7 @@ function spotFor(picker) {
   if (BY_PICKER.has(picker)) return BY_PICKER.get(picker);
   for (const p of PATTERNS) {
     const m = String(picker).match(p.re);
-    if (m) return { picker, key: picker.slice('setup:'.length).replace(/:/g, '.'), page: picker.split(':')[1], name: p.name(m), access: p.access, topic: p.topic };
+    if (m) return { picker, key: picker.slice('setup:'.length).replace(/:/g, '.'), page: picker.split(':')[1], name: p.name(m), access: p.access, topic: p.topic, multi: !!p.multi, modalNext: !!p.modalNext };
   }
   return null;
 }
@@ -122,14 +127,15 @@ function augment(view, guild) {
 // ---------- running the picker's own handler ----------
 
 /** An interaction that looks like the person chose `channel` in the picker `customId`, and keeps whatever screen the page answers with. */
-function simulate(real, customId, channel) {
+function simulate(real, customId, channelOrList) {
+  const list = (Array.isArray(channelOrList) ? channelOrList : channelOrList ? [channelOrList] : []).filter(Boolean), channel = list[list.length - 1] || null;
   const out = { view: null };
   const take = async (v) => { out.view = v; return {}; };
   const fake = Object.create(real);
   Object.defineProperties(fake, {
     customId: { value: customId },
-    channels: { value: channel ? new Collection([[channel.id, channel]]) : new Collection() },
-    values: { value: channel ? [channel.id] : [] },
+    channels: { value: new Collection(list.map(c => [c.id, c])) },
+    values: { value: list.map(c => c.id) },
     deferred: { value: true, writable: true }, replied: { value: false, writable: true },
     deferUpdate: { value: async () => {} }, deferReply: { value: async () => {} },
     update: { value: take }, editReply: { value: take }, reply: { value: take }, followUp: { value: take },
@@ -140,13 +146,27 @@ function simulate(real, customId, channel) {
   return { fake, out };
 }
 
-async function runPage(real, customId, channel) {
-  const { fake, out } = simulate(real, customId, channel);
+async function runPage(real, customId, channels) {
+  const { fake, out } = simulate(real, customId, channels);
   try { await require('./setup').handleInteraction(fake, real.client); } catch (err) { require('./logger').log('WARN', 'Make it for me: the page could not be shown', { tag: 'CHANNELS', err }); }
   return out.view;
 }
 
 const fallback = (text) => ({ content: text, embeds: [], components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:home').setLabel('Back to setup').setStyle(ButtonStyle.Secondary))] });
+
+/** The channels chosen in a picker on the message the button sits on (so a list picker keeps what is already chosen). */
+function chosenIn(components, customId) {
+  const seen = (list) => {
+    for (const c of list || []) {
+      const d = c.data || c;
+      if (d.customId === customId || d.custom_id === customId) return (c.defaultValues || d.defaultValues || d.default_values || []).map(v => v.id);
+      const inner = seen(c.components || d.components);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  return seen(components) || [];
+}
 
 async function handle(interaction) {
   const spot = spotForKey(String(interaction.customId).split(':')[3]);
@@ -154,6 +174,7 @@ async function handle(interaction) {
   if (!spot || !guild) { await interaction.reply({ content: 'That button is out of date. Open /setup again.', flags: require('discord.js').MessageFlags.Ephemeral }); return true; }
   if (!require('./featureAccess').setupAllowed(interaction, spot.page)) { await interaction.reply({ content: 'You need the **Manage Server** permission, or a bot manager role that allows this part of setup.', flags: require('discord.js').MessageFlags.Ephemeral }); return true; }
   const taken = guild.channels.cache.find(c => c.type === 0 && c.name === spot.name);
+  const already = spot.multi ? chosenIn(interaction.message?.components, spot.picker).map(id => guild.channels.cache.get(id)).filter(Boolean) : [];
   await require('./channelStep').open(interaction, {
     feature: `spot:${spot.key}`, title: `The #${spot.name} channel`,
     intro: `${WHO[spot.access]}${taken ? `\n\n⚠️ A channel called #${spot.name} already exists (${taken}). You can rename the new one below, or go back and pick the one you have.` : ''}`,
@@ -163,11 +184,17 @@ async function handle(interaction) {
     onDone: async (i, created) => {
       const channel = guild.channels.cache.get(created[0]?.id);
       if (!channel) return fallback('The channel was made, but I can no longer see it.');
-      const shown = await runPage(i, spot.picker, channel);
+      if (spot.modalNext) {   // the page asks for the message in a pop-up, which cannot open from here: show the page and say what is next
+        const page = await runPage(i, `setup:${spot.page}`, null);
+        const first = page?.embeds?.[0];
+        if (first?.setDescription) first.setDescription(`Made ${channel}. Pick it in the first list to write its message.${first.data?.description ? `\n\n${first.data.description}` : ''}`);
+        return page || fallback(`Made ${channel}. Open the page again and pick it to write its message.`);
+      }
+      const shown = await runPage(i, spot.picker, [...already, channel]);
       return shown || fallback(`Made ${channel}. Open the page again to see it.`);
     },
   });
   return true;
 }
 
-module.exports = { SPOTS, PATTERNS, spotFor, spotForKey, overwrites, augment, handle, simulate, runPage };
+module.exports = { SPOTS, PATTERNS, chosenIn, spotFor, spotForKey, overwrites, augment, handle, simulate, runPage };

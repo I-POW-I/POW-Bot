@@ -69,6 +69,7 @@ const ADMIN_PAGES = new Set(['control']);   // this one needs Administrator itse
 const PARENT = { verifylook: 'verify', panelstyle: 'panel', callcard: 'panel' };   // a page that belongs to another page
 
 let setupCache = null;
+const JOINED_AREA = { tickets: 'tickets', applications: 'apps' };
 /** One option per /setup page, taken from the setup page list. */
 function setupAbilities() {
   if (setupCache) return setupCache;
@@ -77,7 +78,8 @@ function setupAbilities() {
   for (const p of PAGES) {
     if (!p.group) continue;
     const admin = ADMIN_PAGES.has(p.value);
-    out[`setup:${p.value}`] = { label: p.label, detail: p.desc, area: `setup-${p.group}`, need: admin ? P.Administrator : P.ManageGuild, needText: admin ? 'Administrator' : 'Manage Server', risky: RISKY_PAGES.includes(p.value) };
+    const own = JOINED_AREA[p.value];   // the Tickets and Applications pages sit with the rest of their own tools, not in a second area
+    out[`setup:${p.value}`] = { label: own ? `${p.label} setup page` : p.label, detail: p.desc, area: own || `setup-${p.group}`, need: admin ? P.Administrator : P.ManageGuild, needText: admin ? 'Administrator' : 'Manage Server', risky: RISKY_PAGES.includes(p.value) };
   }
   // Templates is five entries, so a trusted moderator can have "look and save" without "apply"
   const t = out['setup:templates'];
@@ -105,7 +107,7 @@ function areas() {
     { id: 'apps',     label: 'Applications',         emoji: '📝' },
     { id: 'tools',    label: 'Server tools',         emoji: '🧰' },
     { id: 'people',   label: 'Members and community', emoji: '👥' },
-    ...GROUPS.map(g => ({ id: `setup-${g.id}`, label: `Setup: ${g.label}`, emoji: g.emoji })),
+    ...GROUPS.map(g => ({ id: `setup-${g.id}`, label: `Setup: ${g.id === 'support' ? 'Alerts and feeds' : g.label}`, emoji: g.emoji })),
   ];
 }
 const keysIn = (areaId) => Object.entries(ABILITIES()).filter(([, a]) => a.area === areaId).map(([k]) => k);
@@ -252,7 +254,7 @@ const PRESETS = [
 
 function create(guildId, name, presetId = 'blank') {
   const groups = ensure(guildId);
-  if (groups.length >= MAX_GROUPS) return { ok: false, error: `A server can have up to ${MAX_GROUPS} bot manager roles.` };
+  if (groups.length >= MAX_GROUPS) return { ok: false, error: `A server can have up to ${MAX_GROUPS} role groups.` };
   const preset = PRESETS.find(p => p.id === presetId) || PRESETS[PRESETS.length - 1];
   const level = preset.id === 'full' ? 'admin' : preset.id === 'head' ? 'except' : 'pick';
   const g = clean({ id: newId(groups), name: name || preset.name, roles: [], allow: presetKeys[preset.id]?.() || [], deny: preset.id === 'head' ? Object.keys(ABILITIES()).filter(isRisky) : [], level });
@@ -282,7 +284,7 @@ function setArea(guildId, id, areaId, allowed, denied, { keepRisky = false } = {
 function copy(guildId, id) {
   const groups = ensure(guildId), g = groups.find(x => x.id === id);
   if (!g) return { ok: false, error: 'That one no longer exists.' };
-  if (groups.length >= MAX_GROUPS) return { ok: false, error: `A server can have up to ${MAX_GROUPS} bot manager roles.` };
+  if (groups.length >= MAX_GROUPS) return { ok: false, error: `A server can have up to ${MAX_GROUPS} role groups.` };
   const c = clean({ ...g, id: newId(groups), name: `${g.name} copy`, roles: [] });
   save(guildId, [...groups, c]);
   return { ok: true, group: c };

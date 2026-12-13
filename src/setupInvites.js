@@ -20,7 +20,7 @@ const { log } = require('./logger');
 const { chan, noteBad, noteGood, respond, screen, bar, missingIn, POST_PERMS } = kit;
 const PAGES = ['invites'];
 const owns = (page) => PAGES.includes(page);
-const SECTION = 'Invites';
+const SECTION = 'Invite tracking';
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);

@@ -33,7 +33,7 @@ async function initGuild(guild) {
         } else {
           // No DB record — member joined while bot was offline
           joinTimes.set(key, Date.now());
-          await startSession(member.user.id, guild.id, channel.id, channel.name);
+          await startSession(member.user.id, guild.id, channel.id, require('./channelName').labelOf(channel));
         }
       }
 
@@ -42,6 +42,7 @@ async function initGuild(guild) {
       if (member.voice?.streaming && !streamTimes.has(key)) {
         streamTimes.set(key, Date.now());
       }
+      if (member.voice?.streaming) require('./streamShare').sync(member, channel);   // a stream that was on when the bot started
     }
   }
   await require('./voiceStates').seed(guild).catch(() => {});   // muted and deafened time: keep what is still going, end the rest

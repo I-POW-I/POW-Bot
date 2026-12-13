@@ -59,10 +59,14 @@ function viewMain(guild, user, note) {
     const fallback = !own && t.key === 'protect' && getLogChannel(guild.id, 'modlog');   // Bot protection entries go to the Moderation actions log until it has a channel of its own
     return { name: t.label, value: `${own ? chan(own) : fallback ? `*no channel of its own: goes to the Moderation actions log* ${chan(fallback)}` : '*no channel yet*'}${count}\n-# ${t.desc}`, inline: false };
   });
+  const cfgNow = getGuildConfig(guild.id);
+  const others = [['Security Check Point', require('./checkpoint').settings(guild.id).logChannelId, 'Security Check Point'], ['Invite tracking', require('./inviteTracker').settings(guild.id).logChannelId, 'Invite tracking'],
+    ['Tickets', require('./tickets').settings(guild.id).logChannelId, 'Tickets'], ['Applications', require('./applications').settings(guild.id).logChannelId, 'Applications'], ['Auto roles', cfgNow.autoLogChannelId, 'Auto roles']]
+    .map(([name, id, page]) => `**${name}**: ${id && exists(guild, id) ? chan(id) : '*not set*'} (change it on the ${page} page)`);
   return {
     embeds: [screen({ section: 'Logs', title: 'Logs', state: kit.pageState(guild, 'logs'), note: [lockNote(guild, user), note].filter(Boolean).join('\n\n') || null,
-      intro: 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under More options.',
-      fields: [[guide.name, guide.value], ...fields.map(f => [f.name, f.value])] })],
+      intro: 'Pick a log below. On its page you choose the channel and tick exactly which kinds of event it records. Who it records, ignore lists, ready-made sets and creating the channels for you are under More options. Moderation actions and Verification always record everything.',
+      fields: [[guide.name, guide.value], ...fields.map(f => [f.name, f.value]), ['Where do other logs go?', `These pages keep a log channel of their own:\n${others.join('\n')}`.slice(0, 1000)]] })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('setup:logs:type').setPlaceholder('Choose a log to set up…')
         .addOptions(logs.LOG_TYPES.map(t => ({ label: t.label, value: t.key, description: t.desc.slice(0, 90) })))),
@@ -105,7 +109,7 @@ function viewMore(guild, user, note) {
     embeds: [frame('Logs: more options', [lockNote(guild, user), note].filter(Boolean).join('\n\n') || null, fields)],
     components: [
       row(button('setup:logs:sets', 'Ready-made sets', ButtonStyle.Primary), button('setup:logs:who', 'Who it records'), button('setup:logs:ig', 'Ignore lists'), button('setup:logs:make', 'Create log channels'), button('setup:logs:audit', 'Log audit')),
-      row(backButton('logs', 'Back to Logs')),
+      row(button('setup:automod', 'Message filters'), button('setup:raid', 'Raid protection'), button('setup:checkpoint', 'Security Check Point'), backButton('logs', 'Back to Logs')),
     ],
   };
 }
@@ -200,7 +204,7 @@ function viewIgnore(guild, user, note) {
   if (users.length) us.setDefaultUsers(...users);
 
   return {
-    embeds: [frame('Ignore lists', [lockNote(guild, user), note, 'Anything caused by an ignored person, bot or role is left out of the voice, message, leave, server change and command logs, and so is anything in an ignored channel (messages, commands and voice joins). Their message text is not even kept. Moderation actions and Verification always record everything.'].filter(Boolean).join('\n\n'), [
+    embeds: [frame('Ignore lists', [lockNote(guild, user), note, 'Anything caused by an ignored person, bot or role is left out of the voice, message, leave, server change and command logs, and so is anything in an ignored channel (messages, commands and voice joins). Their message text is not even kept.'].filter(Boolean).join('\n\n'), [
       { name: 'Channels', value: list(channels, chan), inline: false },
       { name: 'Roles', value: list(roles, id => `<@&${id}>`), inline: false },
       { name: 'People and bots', value: list(users, id => `<@${id}>`), inline: false },
@@ -246,7 +250,7 @@ function viewWho(guild, user, note) {
     { name: 'This bot', value: `${own ? '✅ Recorded' : '⬜ Left out'}\n-# Changes POW-Bot makes itself, like stat channel names and temporary voice channels`, inline: true }];
   const toggle = (key, label, on) => button(`setup:logs:whot:${key}`, `${label}: ${on ? 'recorded' : 'left out'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
   return {
-    embeds: [frame('Who it records', [lockNote(guild, user), note, 'Choose whose actions end up in the logs. Switch someone off and their actions are left out of the voice, message, leave, server change and command logs. Moderation actions and Verification always record everything.'].filter(Boolean).join('\n\n'), fields)],
+    embeds: [frame('Who it records', [lockNote(guild, user), note, 'Choose whose actions end up in the logs. Switch someone off and their actions are left out of the voice, message, leave, server change and command logs.'].filter(Boolean).join('\n\n'), fields)],
     components: [row(...logs.WHO.map(w => toggle(w.key, w.label, !off.has(w.key))), toggle('self', 'This bot', own)), row(button('setup:logs:ig', 'Ignore lists…'), backButton('logs:more', 'Back'))],
   };
 }

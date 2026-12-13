@@ -35,10 +35,10 @@ function viewDisplay(guild, user, note) {
     { name: 'Everything', value: s.all ? LABEL[s.all] : 'Smart (default)', inline: true },
     ...style.AREAS.map(a => ({ name: a.label, value: s[a.key] ? LABEL[s[a.key]] : `Follows everything (${eff(a.key)})`, inline: true })),
   ];
-  const btn = (id, label, cur) => new ButtonBuilder().setCustomId(`setup:display:cycle:${id}`).setLabel(`${label}: ${cur ? LABEL[cur] : 'follow'}`.slice(0, 80)).setStyle(cur === 'card' ? ButtonStyle.Primary : ButtonStyle.Secondary);
+  const btn = (id, label, cur) => new ButtonBuilder().setCustomId(`setup:display:cycle:${id}`).setLabel(`${label}: ${cur ? LABEL[cur] : (id === 'all' ? 'Smart' : 'same as Everything')}`.slice(0, 80)).setStyle(cur === 'card' ? ButtonStyle.Primary : ButtonStyle.Secondary);
   return {
     embeds: [screen({ section: 'Display', title: 'Display', state: null, note: [note, ...warn].filter(Boolean).join('\n\n') || null,
-      intro: 'Choose how the bot\'s messages look in this server: pictures, or classic Discord embeds, for everything or one area at a time.',
+      intro: 'Choose how the bot\'s messages look in this server: pictures, or classic Discord embeds, for everything or one area at a time. Each button shows its current choice and changes it when pressed. **Showpieces** are the messages made to be looked at and shared, like My card and the leaderboard.',
       fields: fields.map(f => [f.name, f.value]) })],
     components: [
       row(btn('all', 'Everything', s.all), btn('setup', 'Setup', s.setup), btn('logs', 'Logs', s.logs), btn('commands', 'Commands', s.commands), btn('posts', 'Posts', s.posts)),
