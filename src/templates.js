@@ -147,14 +147,30 @@ const powerfulRoles = (data) => data.roles.filter(r => BigInt(r.permissions) & P
 const running = new Set();
 const isRunning = (guildId) => running.has(String(guildId));
 
-const roleNamed = (guild, name) => guild.roles.cache.find(r => r.name === name && !r.managed && r.id !== guild.id);
+/** The words of a name with symbols, spacing and capitals left out, so "｜INFO｜", "◜📖｜INFO◝" and "info" read the same. */
+const nameWords = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+/**
+ * The item called `name`. When `like` is given (the support server kit), an item with the same words or one of the other names listed
+ * for it in `like.aliases` counts too. `taken` holds the ids that already belong to another item.
+ */
+function pickNamed(list, name, like, taken) {
+  const free = (x) => !taken || !taken.has(x.id);
+  const exact = list.find(x => x.name === name && free(x));
+  if (exact || !like) return exact;
+  const w = nameWords(name);
+  const same = w && list.find(x => nameWords(x.name) === w && free(x));
+  if (same) return same;
+  for (const a of like.aliases?.[name] || []) { const f = list.find(x => nameWords(x.name) === nameWords(a) && free(x)); if (f) return f; }
+  return undefined;
+}
+const roleNamed = (guild, name, like, taken) => pickNamed([...guild.roles.cache.values()].filter(r => !r.managed && r.id !== guild.id), name, like, taken);
 const realChannels = (guild) => [...guild.channels.cache.values()].filter(c => !c.isThread?.());
 
 /**
  * What adding this layout would do here. Nothing is changed.
  * → { snap, add: { roles, channels }, have: { roles, channels }, notes[], blockers[] }
  */
-function prepare(guild, raw) {
+function prepare(guild, raw, like = null) {
   const t = sanitise(raw);
   const me = guild.members.me, myBits = me?.permissions?.bitfield ?? 0n, admin = !!me?.permissions?.has?.(P.Administrator);
   const community = !!guild.features?.includes?.('COMMUNITY');
@@ -163,8 +179,12 @@ function prepare(guild, raw) {
 
   let trimmed = 0, converted = 0;
   const roleReal = new Map();   // template id → the real role it matches by name
+  // with `like`, a name that matches exactly is settled first, so a looser match never takes another item's role or channel
+  const foundRole = new Map(), takenRole = new Set();
+  if (like) for (const r of t.roles) { const x = pickNamed([...guild.roles.cache.values()].filter(y => !y.managed && y.id !== guild.id), r.name, null, takenRole); if (x) { foundRole.set(r.id, x); takenRole.add(x.id); } }
+  for (const r of t.roles) { if (foundRole.has(r.id)) continue; const x = roleNamed(guild, r.name, like, like ? takenRole : null); if (x) { foundRole.set(r.id, x); takenRole.add(x.id); } }
   const roles = t.roles.map(r => {
-    const have = roleNamed(guild, r.name);
+    const have = foundRole.get(r.id);
     if (have) { roleReal.set(r.id, have.id); return { ...r, id: have.id, have: true }; }
     let bits = BigInt(r.permissions);
     if (!admin) { const kept = bits & myBits; if (kept !== bits) trimmed++; bits = kept; }
@@ -177,10 +197,20 @@ function prepare(guild, raw) {
 
   const chanReal = new Map();   // template id → the real channel that matches by type and name
   const list = realChannels(guild);
-  const channels = t.channels.map(c => {
+  const typed = t.channels.map(c => {
     let type = c.type;
     if (!community && COMMUNITY_ONLY.has(type)) { type = type === T.GuildStageVoice ? T.GuildVoice : T.GuildText; converted++; }
-    const have = list.find(x => x.type === type && x.name === c.name);
+    return { c, type };
+  });
+  const foundChan = new Map(), takenChan = new Set();
+  if (like) for (const { c, type } of typed) { const x = list.find(y => y.type === type && y.name === c.name && !takenChan.has(y.id)); if (x) { foundChan.set(c.id, x); takenChan.add(x.id); } }
+  for (const { c, type } of typed) {
+    if (foundChan.has(c.id)) continue;
+    const x = like ? pickNamed(list.filter(y => y.type === type), c.name, like, takenChan) : list.find(y => y.type === type && y.name === c.name);
+    if (x) { foundChan.set(c.id, x); takenChan.add(x.id); }
+  }
+  const channels = typed.map(({ c, type }) => {
+    const have = foundChan.get(c.id);
     if (have) chanReal.set(c.id, have.id);
     return { ...c, type, id: have ? have.id : c.id, have: !!have };
   });
@@ -320,11 +350,11 @@ async function tidy(guild, snap, idMap, { sync, order, reason, skip = null, addi
  * Add what is missing. Returns { ok, made: { roles, channels, failed }, add, have, notes } or { ok: false, error }.
  * Roles are made highest first: Discord puts each new role at the bottom of the list, so this keeps their order.
  */
-async function apply(guild, raw, { by = null, label = 'a template', sync = false, order = false, skip = null, additive = false, keepRoles = null } = {}) {
+async function apply(guild, raw, { by = null, label = 'a template', sync = false, order = false, skip = null, additive = false, keepRoles = null, like = null } = {}) {
   if (running.has(guild.id)) return { ok: false, error: 'A template is already being added to this server. Wait for it to finish.' };
   running.add(guild.id);
   try {
-    const plan = prepare(guild, raw);
+    const plan = prepare(guild, raw, like);
     if (plan.blockers.length) return { ok: false, error: plan.blockers.join(' ') };
     const reason = `Template "${clip(label, 60)}" added${by?.tag ? ` by ${by.tag}` : ''}`;
     const made = { roles: 0, channels: 0, failed: 0 }, newIds = new Map();
@@ -458,20 +488,21 @@ function sanitiseSettings(raw) {
 }
 
 /** Name references back to this server's own ids. */
-function resolveIn(guild, v, miss, depth = 0) {
+function resolveIn(guild, v, miss, depth = 0, like = null) {
   if (v && typeof v === 'object' && !Array.isArray(v)) {
     const keys = Object.keys(v);
-    if (keys.length === 1 && keys[0] === '$r') { const r = roleNamed(guild, v.$r); if (!r) miss.n++; return r ? r.id : undefined; }
+    if (keys.length === 1 && keys[0] === '$r') { const r = roleNamed(guild, v.$r, like); if (!r) miss.n++; return r ? r.id : undefined; }
     if (keys.length === 1 && keys[0] === '$c') {
       const i = v.$c.indexOf(':'), type = Number(v.$c.slice(0, i)), name = v.$c.slice(i + 1);
-      const c = realChannels(guild).find(x => x.type === type && x.name === name) || realChannels(guild).find(x => x.name === name && x.type !== T.GuildCategory && type !== T.GuildCategory);
+      const all = realChannels(guild);
+      const c = pickNamed(all.filter(x => x.type === type), name, like) || all.find(x => x.name === name && x.type !== T.GuildCategory && type !== T.GuildCategory);
       if (!c) miss.n++; return c ? c.id : undefined;
     }
     const out = {};
-    for (const [k, x] of Object.entries(v)) { const r = resolveIn(guild, x, miss, depth + 1); if (r !== undefined) out[k] = r; }
+    for (const [k, x] of Object.entries(v)) { const r = resolveIn(guild, x, miss, depth + 1, like); if (r !== undefined) out[k] = r; }
     return out;
   }
-  if (Array.isArray(v)) return v.map(x => resolveIn(guild, x, miss, depth + 1)).filter(x => x !== undefined);
+  if (Array.isArray(v)) return v.map(x => resolveIn(guild, x, miss, depth + 1, like)).filter(x => x !== undefined);
   if (typeof v === 'string') {
     return v.replace(/⟦c:(\d+):([^⟧]*)⟧/g, (m, type, name) => {
       const n = dec(name), c = realChannels(guild).find(x => x.type === Number(type) && x.name === n);
@@ -498,14 +529,14 @@ function describeSettings(guild, settings) {
  * Put the chosen groups into this server's settings. The old values of every key that changes are kept, so it can be undone.
  * Returns { applied: [labels], missed: n } (missed = channels or roles the template named that this server does not have).
  */
-function applySettings(guild, settings, chosen, { name = 'a template', by = null } = {}) {
+function applySettings(guild, settings, chosen, { name = 'a template', by = null, like = null } = {}) {
   const s = sanitiseSettings(settings);
   if (!s) return { applied: [], missed: 0 };
   const now = getGuildConfig(guild.id), miss = { n: 0 }, patch = {}, previous = {}, absent = [], applied = [];
   for (const id of GROUP_KEYS) {
     if (!chosen.includes(id) || !s.groups[id]) continue;
     for (const [key, v] of Object.entries(s.groups[id])) {
-      const value = resolveIn(guild, v, miss);
+      const value = resolveIn(guild, v, miss, 0, like);
       patch[key] = value === undefined ? null : value;
       if (key in now) previous[key] = now[key]; else absent.push(key);
     }
@@ -716,5 +747,5 @@ module.exports = {
   newCode, normaliseCode, list, row, open, save, recapture, rename, share, creditOf, live, pending, approved, approve, reject, byCode, visibleTo, bump, remove, countOf,
   _tokenise: tokenise, _refsOf: refsOf,
   // shared with templatePlan.js and templateLibrary.js
-  clip, int, perms, plainBits, roleNamed, realChannels, giveBotAccess, cleanName, cleanDesc, row, LIST_COLS, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, COMMUNITY_ONLY, KINDS, POWERFUL,
+  clip, int, perms, plainBits, roleNamed, pickNamed, nameWords, realChannels, giveBotAccess, cleanName, cleanDesc, row, LIST_COLS, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, COMMUNITY_ONLY, KINDS, POWERFUL,
 };

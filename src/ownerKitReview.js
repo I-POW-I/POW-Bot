@@ -62,7 +62,7 @@ const roleLabel = (guild, id) => (id === guild.id ? '@everyone' : guild.roles.ca
 function compare(guild) {
   const opt = options(guild.id), applied = state(guild.id).applied || {};
   const layout = kit.layout({ memberAccess: opt.memberAccess });
-  const plan = tpl.prepare(guild, layout);
+  const plan = tpl.prepare(guild, layout, kit.LIKE);
   const me = guild.members.me, admin = !!me?.permissions?.has?.(P.Administrator), mine = me?.permissions?.bitfield ?? 0n;
   const items = [];
 
@@ -240,7 +240,7 @@ async function apply(guild, by) {
     roles: layout.roles.filter(r => !drop.roles.has(`r:${r.name}`)).map(r => (mine[`r:${r.name}`] ? { ...r, name: mine[`r:${r.name}`] } : r)),
     channels: layout.channels.filter(c => !drop.channels.has(`c:${c.type}:${c.name}`)).map(c => (mine[`c:${c.type}:${c.name}`] ? { ...c, name: mine[`c:${c.type}:${c.name}`] } : c)),
   };
-  const res = await tpl.apply(guild, final, { by, label: 'POW-Bot support server', sync: true, order: opt.order && !opt.additive, skip, additive: opt.additive, keepRoles: new Set(kit.ADDITIVE) });
+  const res = await tpl.apply(guild, final, { by, label: 'POW-Bot support server', sync: true, order: opt.order && !opt.additive, skip, additive: opt.additive, keepRoles: new Set(kit.ADDITIVE), like: kit.LIKE });
   if (!res.ok) return viewReview(guild, `⚠️ ${res.error}`);
 
   // remember what the kit left, so next time "kit changed, you did not" can be told from "you edited"

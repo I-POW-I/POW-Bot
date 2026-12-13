@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.31.1
+
+Fixes for the support server kit, which wanted to add a second copy of everything the server already had. Bot owner only; nothing here changes how the bot works in other servers.
+
+- **The kit finds what a server already has, whatever it is called.** "INFO", "｜INFO｜" and "◜📖｜INFO◝" are the same category, "Old Member" counts as the OG role, and a name no longer has to match letter for letter. Roles and channels no longer lists a category or channel as missing when the server has it under its own name, and Apply never renames anything.
+- **The kit's names follow the support server:** `〉change-log` (it was announcements, and 5.31.0 added a second change-log by mistake), `〉general-chat`, `〉nickname-changes`, `〉tickets` (it was `〉open-a-ticket`) and `〉ticket-log`. The Lounge voice channel and `〉trial-reviews` are no longer part of the kit.
+- **Tickets in the kit.** Closed tickets are now deleted 10 seconds after closing, with the transcript saved first (5.31.0 locked and kept them). That is set the first time only, so a later choice is never undone. The test ticket panel and a test kind with the same name become the real ones, keeping the same channel and key, so tickets that are already open stay linked. Channels the ticket system already uses are kept.
+- Tidy up renames an old change-log channel to `〉change-log` instead of deleting it.
+
 ## 5.31.0
 
 Setup pages now say where a feature logs to, every on/off button says what pressing it does, post banners have a new look, and the support server kit sets up tickets. Nothing here needs a change in the Developer Portal.

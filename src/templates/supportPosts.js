@@ -132,7 +132,7 @@ const POSTS = [
       '',
       '## Where to go',
       '{ch:get-help} if something isn\'t working or you can\'t work it out',
-      '{ch:open-a-ticket} to talk to the team in private: help, a bug report or a partnership',
+      '{ch:tickets} to talk to the team in private: help, a bug report or a partnership',
       '{ch:bug-reports} when you think you\'ve found a bug',
       '{ch:suggestions} for ideas',
       '{ch:try-the-bot} to play with the bot without setting anything up',
@@ -190,7 +190,7 @@ const POSTS = [
       'Yes, both. Set them up in `/setup` under Tickets and Applications, then post the panel. Everything is off until you switch it on.',
       '',
       '**How do I talk to staff in private?**',
-      'Open a ticket in {ch:open-a-ticket}. Pick private help, a private bug report or a partnership. If the question could help other people too, post it in {ch:get-help} so the answer stays public.',
+      'Open a ticket in {ch:tickets}. Pick private help, a private bug report or a partnership. If the question could help other people too, post it in {ch:get-help} so the answer stays public.',
       '',
       '**I\'ve got an idea.**',
       'Use `/suggest new` in {ch:suggestions} and people can vote on it.',
@@ -250,8 +250,9 @@ const POSTS = [
 function fill(guild, text, names) {
   return String(text)
     .replace(/\{ch:([a-z-]+)\}/g, (m, key) => {
-      const target = names[key] || key;
-      const c = [...guild.channels.cache.values()].find(x => x.name === target || x.name === `〉${key}`);
+      const target = names[key] || key, words = (t) => String(t).toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const all = [...guild.channels.cache.values()];
+      const c = all.find(x => x.name === target || x.name === `〉${key}`) || all.find(x => words(x.name) === words(target));
       return c ? `<#${c.id}>` : `#${key}`;
     })
     .replace(/\{role:([^}]+)\}/g, (m, name) => {

@@ -23,9 +23,10 @@ const clip = (t, n) => (String(t).length > n ? `${String(t).slice(0, n - 1)}…`
 const LABEL = 'POW-Bot support server';
 const back = (to = 'kit_home') => btn(`owner:${to}`, 'Back');
 
-const textChannel = (guild, name) => [...guild.channels.cache.values()].find(c => c.name === name && [T.GuildText, T.GuildAnnouncement, T.GuildForum].includes(c.type));
-const voiceChannel = (guild, name) => [...guild.channels.cache.values()].find(c => c.name === name && c.type === T.GuildVoice);
-const roleOf = (guild, name) => guild.roles.cache.find(r => r.name === name && !r.managed && r.id !== guild.id);
+// the server's own names count too: 〉general-chat, general-chat and GENERAL CHAT are the same channel (see LIKE in the kit)
+const textChannel = (guild, name) => tpl.pickNamed([...guild.channels.cache.values()].filter(c => [T.GuildText, T.GuildAnnouncement, T.GuildForum].includes(c.type)), name, kit.LIKE);
+const voiceChannel = (guild, name) => tpl.pickNamed([...guild.channels.cache.values()].filter(c => c.type === T.GuildVoice), name, kit.LIKE);
+const roleOf = (guild, name) => tpl.roleNamed(guild, name, kit.LIKE);
 const state = (guildId) => getGuildConfig(guildId).supportKit || {};
 const saveState = (guildId, patch) => setGuildConfig(guildId, { supportKit: { ...state(guildId), ...patch } });
 
@@ -50,7 +51,7 @@ function viewHome(guild, note) {
 function viewPreview(guild) {
   let body;
   try {
-    const plan = tpl.prepare(guild, kit.layout());
+    const plan = tpl.prepare(guild, kit.layout(), kit.LIKE);
     body = [
       `Adds **${plan.add.roles}** role${plan.add.roles === 1 ? '' : 's'} and **${plan.add.channels}** channel${plan.add.channels === 1 ? '' : 's'}. **${plan.have.roles}** roles and **${plan.have.channels}** channels here already have these names. Step 1 shows what differs on each and lets you keep yours.`,
       ...plan.notes.map(n => `• ${n}`), ...plan.blockers.map(b => `⚠️ ${b}`), '',
@@ -152,7 +153,7 @@ function viewSetupConfirm() {
     '• welcome posts to 〉new-people',
     '• join-to-create using 〉Create Channel',
     '• suggestions in 〉suggestions',
-    '• tickets: Private help, Bug report and Partnership, the panel in 〉open-a-ticket, new tickets in the TICKETS category and the logs and transcripts in LOGS. A kind or panel you already changed is kept',
+    '• tickets: Private help, Bug report and Partnership and the panel in 〉tickets, closed tickets deleted after 10 seconds with the transcript saved first. Channels the ticket system already uses are kept. The test ticket panel is turned into the real one',
     '• the **Bot Perms** role as a bot manager role (every feature allowed)',
     '• voice rank roles (5, 25 and 100 hours) as Newcomer, Regular and Veteran',
     '• role headings: members get the ────── lines for the roles they hold, and lose them again',
@@ -164,13 +165,14 @@ function viewSetupConfirm() {
 }
 
 /**
- * Tickets for the support server: three private kinds, a panel in 〉open-a-ticket, new tickets in the TICKETS category and logs and
- * transcripts in the LOGS category. Only fills in what is missing, so a kind, a panel or a channel the owner changed stays as they left it.
+ * Tickets for the support server: three private kinds and a panel in 〉tickets. Channels the ticket system already uses (where new tickets go, the
+ * log and the transcripts) are kept, and the kit's are used only where none is set. A kind or panel made by this kit is never overwritten, so edits stay;
+ * a test one (not made by the kit) with the same name becomes the kit's, keeping its key so tickets already open stay linked.
  */
 async function seedTickets(guild) {
   const T_ = require('./tickets'), st = T_.settings(guild.id);
   const panelCh = textChannel(guild, kit.NAMES.tickets), logCh = textChannel(guild, kit.NAMES.ticketLogs), trCh = textChannel(guild, kit.NAMES.ticketTranscripts);
-  const openCat = guild.channels.cache.find(c => c.type === T.GuildCategory && c.name === kit.NAMES.ticketCategory);
+  const openCat = tpl.pickNamed([...guild.channels.cache.values()].filter(c => c.type === T.GuildCategory), kit.NAMES.ticketCategory, kit.LIKE);
   const miss = [];
   if (!panelCh) miss.push(kit.NAMES.tickets);
   if (!logCh) miss.push(kit.NAMES.ticketLogs);
@@ -179,7 +181,8 @@ async function seedTickets(guild) {
   const roleIds = (names) => names.map(n => roleOf(guild, n)?.id).filter(Boolean);
   const have = (id) => id && guild.channels.cache.has(id);
 
-  const patch = { on: true, mode: 'channels', closeStyle: 'archive' };
+  // the first time only: on, private channels, and the channel deleted shortly after closing (the transcript is saved first). After that these are the owner's to change
+  const patch = st.kit ? {} : { on: true, mode: 'channels', closeStyle: 'delete', kit: true };
   if (!st.staffRoleIds.length) patch.staffRoleIds = roleIds(kit.TICKET_STAFF);
   if (!have(st.openCategoryId) && openCat) patch.openCategoryId = openCat.id;
   if (!have(st.logChannelId) && logCh) patch.logChannelId = logCh.id;
@@ -187,23 +190,29 @@ async function seedTickets(guild) {
 
   let categories = st.categories;
   for (const k of kit.TICKET_KINDS) {
-    if (categories.some(c => c.label === k.label)) continue;
-    categories = [...categories, { key: T_.newKey(categories, k.label), label: k.label, emoji: k.emoji, desc: k.desc, hours: '', forms: k.forms, open: true, staffRoleIds: roleIds(k.staff), welcome: { ...k.welcome } }];
+    const made = (key) => ({ key, label: k.label, emoji: k.emoji, desc: k.desc, hours: '', forms: k.forms, open: true, staffRoleIds: roleIds(k.staff), welcome: { ...k.welcome }, kit: true });
+    const at = categories.findIndex(c => c.label === k.label);
+    if (at === -1) categories = [...categories, made(T_.newKey(categories, k.label))];
+    else if (!categories[at].kit) categories = categories.map((c, i) => (i === at ? { ...c, ...made(c.key) } : c));
   }
   patch.categories = categories;
 
+  const buttons = kit.TICKET_KINDS.map(k => ({ category: categories.find(c => c.label === k.label).key, colour: k.colour }));
+  const look = { format: 'container', layout: 'clean', title: kit.TICKET_PANEL.title, text: kit.TICKET_PANEL.text, buttons, kit: true };
   let panel = st.panels.find(p => p.id === 'panel') || st.panels[0];
   if (!panel) {
-    const buttons = kit.TICKET_KINDS.map(k => ({ category: categories.find(c => c.label === k.label).key, colour: k.colour }));
-    panel = { id: 'panel', channelId: panelCh?.id || null, messageId: null, format: 'container', layout: 'clean', title: kit.TICKET_PANEL.title, text: kit.TICKET_PANEL.text, buttons };
+    panel = { id: 'panel', channelId: panelCh?.id || null, messageId: null, ...look };
     patch.panels = [...st.panels, panel];
-  } else if (!have(panel.channelId) && panelCh) patch.panels = st.panels.map(p => (p === panel ? { ...p, channelId: panelCh.id } : p));
+  } else if (!panel.kit || (!have(panel.channelId) && panelCh)) {
+    const next = { ...panel, ...(panel.kit ? {} : look), channelId: have(panel.channelId) ? panel.channelId : panelCh?.id || null };
+    patch.panels = st.panels.map(p => (p === panel ? next : p)); panel = next;
+  }
   T_.save(guild.id, patch);
 
   let posted = 'The panel was not posted.';
   if (panelCh) {
     const r = await T_.postPanel(guild, panel.id).catch(err => ({ ok: false, text: err.message }));
-    posted = r.ok ? 'The ticket panel is posted in 〉open-a-ticket.' : `The ticket panel was not posted: ${r.text}`;
+    posted = r.ok ? 'The ticket panel is posted in 〉tickets.' : `The ticket panel was not posted: ${r.text}`;
   }
   return { text: `Tickets set up (${kit.TICKET_KINDS.map(k => k.label).join(', ')}). ${posted}`, miss };
 }
@@ -211,7 +220,7 @@ async function seedTickets(guild) {
 async function setup(guild, by) {
   const out = [], miss = [];
   const need = (what, v) => { if (!v) miss.push(what); return v; };
-  const res = tpl.applySettings(guild, settingsBlock(), ['logs', 'welcome'], { name: LABEL, by });
+  const res = tpl.applySettings(guild, settingsBlock(), ['logs', 'welcome'], { name: LABEL, by, like: kit.LIKE });
   out.push(res.applied.length ? `Logs and welcome set${res.missed ? ` (${res.missed} channel${res.missed === 1 ? '' : 's'} not found: run step 1 first)` : ''}.` : 'Logs and welcome could not be set.');
 
   const cfg = getGuildConfig(guild.id), patch = {};

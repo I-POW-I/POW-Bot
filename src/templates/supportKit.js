@@ -84,7 +84,7 @@ const LOGS = [
   { name: 'joins-leaves',       topic: 'People arriving and people leaving.', kinds: ['verifyJoin', 'verifyPass', 'verifyFail', 'memberLeave'] },
   { name: 'kicks-bans',         topic: 'Members kicked, banned or softbanned.', kinds: ['memberKick', 'memberBan', 'memberSoftban'] },
   { name: 'role-changes',       topic: 'Roles made, edited or deleted, and who got or lost one.', kinds: ['roles', 'memberroles'] },
-  { name: 'nicknames-profiles', topic: 'Nickname changes and profile changes.', kinds: ['nicknames', 'profile'] },
+  { name: 'nickname-changes', topic: 'Nickname changes and profile changes.', kinds: ['nicknames', 'profile'] },
   { name: 'channel-changes',    topic: 'Channels, threads, stages and events made, changed or removed.', kinds: ['channels', 'threads', 'stages', 'events'] },
   { name: 'server-changes',     topic: 'Server settings, emoji, invites, boosts, webhooks and the rest.', kinds: ['server', 'emoji', 'invites', 'boosts', 'webhooks', 'automod', 'other'] },
   { name: 'automod-protection', topic: 'What AutoMod, raid protection and anti-nuke caught.', kinds: ['botAutomod', 'botRaid', 'botNuke', 'verifyRaid'] },
@@ -114,8 +114,7 @@ const CATEGORIES = [
     { name: `${A}rules`, topic: 'The few rules we have. Keep it kind and keep it sensible.', readOnly: true },
     { name: `${A}faq`, topic: 'Quick answers to what people ask us most. Not here? Ask in get-help.', readOnly: true },
     { name: `${A}command-list`, topic: 'Every command the bot has and what it does. Staff commands only show up for people with the right permissions.', readOnly: true },
-    { name: `${A}announcements`, kind: 'news', topic: 'Releases, changes and anything big. Grab the Announcements role in roles if you want a ping.', readOnly: true },
-    { name: `${A}change-log`, kind: 'news', topic: 'What changed in each version of the bot, newest first. Releases with something big also get a post in announcements.', readOnly: true },
+    { name: `${A}change-log`, kind: 'news', topic: 'Releases, changes and anything big. Grab the Announcements role in roles if you want a ping.', readOnly: true },
     { name: `${A}status-updates`, kind: 'news', topic: 'If the bot is down or acting weird, you will hear it here first.', readOnly: true },
     { name: `${A}roles`, topic: 'Pick your own roles. Pings, giveaways, beta news and so on.', readOnly: true },
   ] },
@@ -124,20 +123,19 @@ const CATEGORIES = [
       topic: 'Stuck on something? Start a post with a clear title, say what you tried and what happened, and pick a tag. One problem per post, please. We answer when we can, so no need to ping anyone.' },
     { name: `${A}bug-reports`, kind: 'forum', tags: FORUM_BUGS,
       topic: 'Something broken? Tell us what you did, what you expected and what actually happened. Screenshots help a lot. Have a quick look through the open posts first so we do not get the same report twice.' },
-    { name: `${A}open-a-ticket`, topic: 'Need to talk to us privately? Press a button to open a ticket: private help, a private bug report or a partnership. Only you and the team can see it.', readOnly: true },
+    { name: `${A}tickets`, topic: 'Need to talk to us privately? Press a button to open a ticket: private help, a private bug report or a partnership. Only you and the team can see it.', readOnly: true },
     { name: `${A}suggestions`, topic: 'Got an idea for the bot? Use /suggest new and people can vote on it. One idea at a time.' },
     { name: `${A}try-the-bot`, topic: 'Try the bot without installing it. Use /demo and see what its alerts and posts would look like. Only you see the replies and nothing is saved.' },
   ] },
   { name: cat('🎫', 'TICKETS'), only: STAFF, channels: [] },
   { name: cat('💬', 'COMMUNITY'), channels: [
-    { name: `${A}chat`, topic: 'Hang out and talk about whatever you like.' },
+    { name: `${A}general-chat`, topic: 'Hang out and talk about whatever you like.' },
     { name: `${A}new-people`, topic: 'The bot says hello to everyone who joins. Feel free to say hi too.' },
   ] },
   { name: cat('🎁', 'EVENTS'), channels: [
     { name: `${A}giveaways`, topic: 'Giveaways run here. Get the Giveaway Notifications role in roles so you do not miss one.', readOnly: true },
   ] },
   { name: cat('📞', 'VOICE'), channels: [
-    { name: `${A}Lounge`, kind: 'voice' },
     { name: `${A}Help Desk`, kind: 'voice' },
     { name: `${A}Create Channel`, kind: 'voice' },
     { name: `${A}AFK`, kind: 'voice' },
@@ -153,12 +151,11 @@ const CATEGORIES = [
   ] },
   { name: cat('👑', 'MANAGEMENT'), only: MANAGEMENT, channels: [
     { name: `${A}management`, topic: 'Management only.' },
-    { name: `${A}trial-reviews`, topic: 'How the trial staff are getting on. Be honest and be fair.' },
     { name: `${A}bot-plans`, topic: 'What we are building next, and why.' },
   ] },
   { name: cat('📜', 'LOGS'), only: MOD_UP, logs: true, channels: [
     ...LOGS.map(l => ({ name: logName(l), topic: l.topic, readOnly: true })),
-    { name: `${A}ticket-logs`, topic: 'Tickets opened, claimed, closed and rated. Not part of the 16 above: the ticket system posts here itself.', readOnly: true },
+    { name: `${A}ticket-log`, topic: 'Tickets opened, claimed, closed and rated. Not part of the 16 above: the ticket system posts here itself.', readOnly: true },
     { name: `${A}ticket-transcripts`, topic: 'A saved copy of every ticket when it closes. These can hold private details, so only moderators and up can read them.', readOnly: true },
   ] },
 ];
@@ -186,6 +183,12 @@ const TICKET_PANEL = {
   title: 'Open a ticket',
   text: 'Press a button for the kind of ticket you need. Only you and the team can see it.\nIf your question could help other people too, ask it in the get-help or bug-reports forums instead, so the answer stays where others can find it.',
 };
+
+/**
+ * Names the support server may already use for kit items. An item whose name has the same words (symbols, spacing and capitals aside)
+ * is found without being listed, so "INFO" is the category ◜📖｜INFO◝. Only what cannot be told from the words is listed here.
+ */
+const LIKE = { aliases: { OG: ['Old Member', 'Friends'] } };
 
 const KIND = { text: T.GuildText, voice: T.GuildVoice, news: T.GuildAnnouncement, forum: T.GuildForum };
 
@@ -231,10 +234,10 @@ function layout({ memberAccess = false } = {}) {
 
 /** Names the rest of the kit refers to. */
 const NAMES = {
-  start: `${A}start-here`, rules: `${A}rules`, faq: `${A}faq`, announcements: `${A}announcements`, status: `${A}status-updates`, roles: `${A}roles`,
+  start: `${A}start-here`, rules: `${A}rules`, faq: `${A}faq`, announcements: `${A}change-log`, status: `${A}status-updates`, roles: `${A}roles`,
   help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, tryit: `${A}try-the-bot`, commands: `${A}command-list`,
-  tickets: `${A}open-a-ticket`, ticketLogs: `${A}ticket-logs`, ticketTranscripts: `${A}ticket-transcripts`, ticketCategory: cat('🎫', 'TICKETS'),
-  changelog: `${A}change-log`, chat: `${A}chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
+  tickets: `${A}tickets`, ticketLogs: `${A}ticket-log`, ticketTranscripts: `${A}ticket-transcripts`, ticketCategory: cat('🎫', 'TICKETS'),
+  chat: `${A}general-chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
 };
 
-module.exports = { TICKET_STAFF, TICKET_KINDS, TICKET_PANEL, ADDITIVE, ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };
+module.exports = { LIKE, TICKET_STAFF, TICKET_KINDS, TICKET_PANEL, ADDITIVE, ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };
