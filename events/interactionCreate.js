@@ -216,6 +216,9 @@ module.exports = {
     if (interaction.isChatInputCommand()) { diagnostics.bump('commands'); require('../src/usageStats').record('commands', interaction.commandName, { guild: interaction.guildId, feature: require('../src/features').forCommand(interaction.commandName) }); diagnostics.addBreadcrumb('command', `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
     else if (interaction.isButton())      { diagnostics.bump('buttons'); require('../src/usageStats').record('buttons', areaOf(interaction.customId), { guild: interaction.guildId, feature: require('../src/features').forArea(interaction.customId) });  diagnostics.addBreadcrumb('button',  `${label} (${interaction.user.tag} · ${interaction.guild?.name || 'DM'})`); }
 
+    // a button on a public message that answers privately replaces that person's earlier private answer to the same button
+    require('../src/privateReplies').watch(interaction);
+
     // Everything below runs "inside" this label, so any log line or crash says what triggered it.
     await diagnostics.runWithContext(diagnostics.interactionContext(interaction, label), async () => {
       const started = Date.now();
@@ -227,6 +230,11 @@ module.exports = {
         // Both are normal when the bot is briefly slow or a button is clicked twice, so they are logged quietly.
         if (EXPIRED_CODES.has(err?.code)) {
           log('WARN', `${label} could not be answered in time`, { guild: interaction.guild?.name || 'DM', user: interaction.user?.tag, code: err.code });
+          return;
+        }
+        // the private message was replaced by a newer one (src/privateReplies.js) while this press was still using it
+        if (err?.code === 10008) {
+          log('WARN', `${label}: the message it belonged to was already gone`, { guild: interaction.guild?.name || 'DM', user: interaction.user?.tag, code: err.code });
           return;
         }
         log('ERROR', `Unhandled error in ${label}`, { guild: interaction.guild?.name || 'DM', user: interaction.user?.tag, err });

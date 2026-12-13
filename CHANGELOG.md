@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.31.2
+
+One fix, for every button that answers with a message only you can see.
+
+- **Pressing the same button again replaces your private message.** Before, each press added another one and the old ones stayed until you dismissed them by hand. On Verify that left an old code on screen above the new one, and a member could not enter the code until they dismissed the old message. Now when you press a button on a public message again, the bot deletes the private message from your earlier press of it and shows the new one. This applies to every button and menu on a public message that answers privately (Verify, My card, the ticket and application buttons, the voice panel, and so on), not just Verify. It is per person and per button, so nobody else's messages are touched, and pressing "New image" still changes the code on the same message. Discord lets the bot remove a private message for 15 minutes after the press that made it; after that an old one stays until it is dismissed.
+- A form sent from a private message that was just replaced is now logged as a quiet warning instead of an error.
+
 ## 5.31.1
 
 Fixes for the support server kit, which wanted to add a second copy of everything the server already had. Bot owner only; nothing here changes how the bot works in other servers.
