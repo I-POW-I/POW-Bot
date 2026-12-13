@@ -60,6 +60,7 @@ module.exports = {
 
   async execute(message, client) {
     if (!message.guild) return;
+    require('../src/counting').onDelete(message).catch(() => {});   // a deleted number in the counting channel is called out
     const guild = message.guild;
 
     // What we know: the live message if it was cached, otherwise the copy kept in the database

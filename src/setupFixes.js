@@ -18,7 +18,7 @@ function viewList(guild, user, note) {
     fields: guides.GUIDES.map(g => [g.title, g.see]) });
   const menu = new StringSelectMenuBuilder().setCustomId('setup:fixes:pick').setPlaceholder('What is going wrong?')
     .addOptions(guides.GUIDES.map(g => ({ label: g.title.slice(0, 100), value: g.id, description: g.see.slice(0, 100) })));
-  return { embeds: [embed], components: [row(menu), bar({ back: ['check', 'Back to the check'] })] };
+  return { embeds: [embed], components: [row(menu), bar({ back: ['check', 'Back'] })] };
 }
 
 function viewGuide(guild, user, id, note) {

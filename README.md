@@ -7,8 +7,10 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 ## What it does
 
 - Joins a voice channel and stays connected, with automatic rejoin after a restart or a dropped connection
-- Live voice control panel with Join, Move and Leave (with pickers and confirmations). Staff choose which extra buttons it has (leaderboard, My card, lookup, busy times, recap, Wrapped) and whether it is a container, an embed or the classic look. The bot can also post a control card in the text chat of the call it joins, with its own look, wording and who can press it
+- Live voice control panel with Join, Move and Leave (with pickers and confirmations), plus Leaderboard and My card buttons and a More menu (busy times, weekly recap, Wrapped, lookup). Staff choose which extra buttons it has, which go in the menu, and whether it is a container, an embed or the classic look. The bot can also post a control card in the text chat of the call it joins, with its own look, wording and who can press it
 - Voice leaderboard (all time, 30 days, 7 days) with optional role rewards and an optional weekly or monthly post
+- Levels: xp from chatting and from time in voice, a rank card picture (`/rank`), level roles at any levels you choose, a level leaderboard, and a Members screen to set or reset a level
+- Small community tools: `/remind` (a note to yourself, back in a private message or the channel), `/afk` notes, a starboard, a counting game and sticky messages
 - Logs for voice activity, deleted and edited messages, members (joins, leaves, kicks, bans and softbans, with who did it and why) and server changes (channels, roles, emoji, invites, threads, AutoMod and more, with who did it), plus what the bot's own protection did (Do not post catches, message filters, raid and anti-nuke alerts). Every log can be switched on and off by kind of event (51 kinds, each explained, with a warning for what switching it off means) and each kind can go to its own channel. Staff choose who is recorded (members, staff, other bots, the bot itself), what to ignore (people, bots, roles, channels), pick a ready-made set or let the bot create the log channels. The bot owner can lock a server's log settings. The live panel, My card and member cards, Wrapped, busy times, the weekly recap, the leaderboard and streamer and free game posts are drawn images; everything else (verification, reaction roles, help, setup, polls, announcements, logs) is an embed. Each server can switch the picture cards to embeds with /setup > Display > Card style
 - Welcome and leave posts: image, embed or both, five image styles, the member's own profile banner (animated ones too) as the image background if you like, welcome-back for returning members and a welcome message
 - Human verification with optional Approve and Kick buttons for staff, quarantine and auto-removal, and a Reset verification button
@@ -21,9 +23,9 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 - AutoMod: filters for invites, scam links, links, spam, mentions, capitals, emoji and your own words, with strikes, plus one-click Discord built-in rules
 - Streamer alerts (Twitch, Kick, YouTube), free game alerts (Epic, Steam, GOG) and game update alerts (Steam, Minecraft, Riot, any RSS feed)
 - Feeds: follow a subreddit, any RSS or Atom feed, a YouTube channel (videos, or Shorts only) and post what is new as an embed or a link, with a role ping and word filters. Only posts that appear after the feed was added are sent, and a feed that keeps failing pauses itself
-- Server templates: save a server's roles, categories, channels and permissions and add them to another server (add-only, matched by name), with five ready-made starters, optional bot settings that can be undone, a share code and a public library the bot owner reviews first
+- Server templates: save a server's roles, categories, channels and permissions, edit them, and add them to a server through a plan that gives every role and channel a choice (create, keep, replace, rename, skip, and delete if an Administrator allows it, after a second confirmation and a saved snapshot). Five ready-made starters, optional bot settings that can be undone, a share code, and a searchable library (categories, sorting, likes, reports) the bot owner reviews first
 - Protection levels (Light, Standard, Strict) that set Raid protection, AutoMod and Anti-nuke together, command rules with cooldowns, fix guides and a permission check
-- Onboarding for new members: accept the rules, pick roles, write an intro, with a role at the end
+- Discord Onboarding from the bot: read and edit the server's real Onboarding (default channels, questions, the roles and channels each answer gives) in `/setup`, save it to Discord in one go, and put it back for an hour if you change your mind
 - Tickets: a panel with buttons or a menu opens a private channel for your staff. Each category has its own staff, wording and an optional form, with dropdown questions, answer checks and questions that only show for some answers. It can also show a help message or answer a question before the ticket opens. Staff claim, escalate to another team, add people, set a priority, keep private notes, close and reopen. The bot can answer common questions inside a ticket from words you choose, saved replies are one command away, a transcript (HTML, text, CSV or JSON) is saved when it closes, response times show in the stats, closed tickets can be deleted later, members can rate the help, and logs record what happened, each kind in its own channel if you like
 - Applications: members apply for the positions you open, in a form or in a direct message. Each position has its own questions (dropdowns, answer checks, questions that depend on an answer, and an optional rule that declines on its own) and rules, each answer sits in its own block, new ones wait in a channel (one per position if you like) and move to Accepted or Denied when the team decides, with roles given or taken away, saved reasons, reminders for the waiting ones, and the member told what happened
 - Invite tracking: who invited each new member, with counts for here, left, fake and bonus invites, rules for new accounts and people who leave at once, roles at set counts, personal invite links, a log of joins and `/invites`
@@ -40,9 +42,12 @@ A Discord bot that stays in a voice channel 24/7, keeps call timers running, log
 
 | Command | What it does | Who |
 |---|---|---|
-| `/setup` | Set up everything in one place, in four menus (members and roles, safety and moderation, community and voice, alerts feeds and looks), with a checklist and a permission check | Manage Server, or a role set in Who can do what |
+| `/setup` | Set up everything in one place, in five menus (members & roles, safety & moderation, community & voice, tickets & alerts, bot settings), with a checklist and a permission check, and a "Make it for me" button next to every channel picker | Manage Server, or a role set in Who can do what |
 | `/help` | What every command does, by topic | Everyone |
-| `/leaderboard` | Voice time ranking for the server | Everyone |
+| `/leaderboard` | Voice time ranking for the server, or the level ranking when levels are on | Everyone |
+| `/rank` | Your level card, or another member's | Everyone |
+| `/remind` | `me` sets a reminder (like `30m` or `2 hours`), `list` shows yours, `cancel` removes one | Everyone |
+| `/afk` | Leave a note for anyone who mentions you, until you write again (when a server turns it on) | Everyone |
 | `/stats` | Opens a panel for My card, lookup, busy times, the weekly recap and Wrapped. Staff choose whether it only works in one channel or anywhere | Everyone |
 | `/voice` | Join the bot to a voice channel, move it to another, or make it leave | Manage Server, or a role set in Who can do what |
 | `/changelog` | What changed in the bot recently | Everyone |
@@ -109,6 +114,7 @@ What is stored and for how long:
 - Birthdays, giveaway entries and suggestions: until the member removes them with `/privacy`, or the bot leaves the server
 - Tickets and applications: the record stays until the member removes it with `/privacy`, or the bot leaves the server. Ticket transcripts are kept for the number of days the server chose (90 by default). A server can also have closed ticket channels deleted after 1 to 90 days
 - Invite records (only where invite tracking is on): a member who left is deleted after a year
+- Levels (xp, messages that earned xp, voice time), reminders and AFK notes: levels and AFK notes until the member removes them with `/privacy`, a reminder until it is sent or cancelled. Starboard, counting and sticky messages keep only message IDs, numbers and the text staff wrote
 - Voice and live stats: kept until the bot leaves the server, unless the server turns on the yearly reset (1 January)
 - Muted and deafened time (recorded in every server, from the first time the bot saw it with this version): kept the same way as voice stats. A member can hide it and their usual voice hours from other people's lookups in `/privacy`
 - Everything for a server is deleted when the bot is removed from it

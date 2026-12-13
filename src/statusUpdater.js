@@ -197,47 +197,54 @@ async function buildMemberView(member, guild, kicker = 'Member', viewerId = null
   return view;
 }
 
-/** The buttons a server can add to the panel. Join, Move and Leave are always there. */
+/** The extras a server can put on the panel. Join, Move and Leave are always buttons. Each extra is a button, an entry in the More menu, or left off. */
 const OPTIONAL_BUTTONS = [
-  { key: 'leaderboard', label: 'Leaderboard',        id: 'bot_leaderboard' },
-  { key: 'card',        label: 'My card',            id: 'bot_myinfo' },
-  { key: 'lookup',      label: 'User lookup',        id: 'bot_lookup' },
-  { key: 'busy',        label: 'Busy times',         id: 'bot_busy' },
-  { key: 'recap',       label: 'Weekly recap',       id: 'bot_recap' },
-  { key: 'mywrapped',   label: 'My Wrapped',         id: 'bot_mywrapped' },
-  { key: 'swrapped',    label: 'Server Wrapped',     id: 'bot_swrapped' },
+  { key: 'leaderboard', label: 'Leaderboard',        id: 'bot_leaderboard', desc: 'Who spends the most time in voice' },
+  { key: 'card',        label: 'My card',            id: 'bot_myinfo',      desc: 'Your own voice card' },
+  { key: 'lookup',      label: 'User lookup',        id: 'bot_lookup',      desc: 'See another member\'s card' },
+  { key: 'busy',        label: 'Busy times',         id: 'bot_busy',        desc: 'How busy voice is now and usually' },
+  { key: 'recap',       label: 'Weekly recap',       id: 'bot_recap',       desc: 'The last 7 days in voice' },
+  { key: 'mywrapped',   label: 'My Wrapped',         id: 'bot_mywrapped',   desc: 'Your year in this server', menuLabel: 'My Server Time Wrapped' },
+  { key: 'swrapped',    label: 'Server Wrapped',     id: 'bot_swrapped',    desc: 'The server\'s year in voice and chat' },
 ];
 
+/** The layout a server gets until it chooses: two extras as buttons, the rest in the More menu (the order this menu always had). */
+const STANDARD_LAYOUT = { buttons: ['leaderboard', 'card'], menu: ['busy', 'recap', 'swrapped', 'mywrapped', 'lookup'] };
+
 /**
- * The panel's buttons. Until a server chooses its own (/setup > Voice panel > Buttons and look) the panel keeps the layout it
- * always had: Join, Move, Leave, Leaderboard, My card and a "More…" menu. A server's own choice puts the buttons it picked in rows.
+ * Which extras are buttons and which are in the More menu, from a server's settings.
+ *   panelButtons  the extras shown as buttons (a list once the server has chosen, nothing before)
+ *   panelMenu     the extras in the More menu. A server that chose buttons before the menu could be chosen has no list: it keeps no menu.
+ * An extra is never in both: the button wins.
+ */
+function panelLayout(c = {}) {
+  if (!Array.isArray(c.panelButtons)) return { custom: false, buttons: [...STANDARD_LAYOUT.buttons], menu: [...STANDARD_LAYOUT.menu] };
+  const known = OPTIONAL_BUTTONS.map(o => o.key);
+  const buttons = known.filter(k => c.panelButtons.includes(k));
+  const menu = Array.isArray(c.panelMenu) ? known.filter(k => c.panelMenu.includes(k) && !buttons.includes(k)) : [];
+  return { custom: true, buttons, menu };
+}
+
+/**
+ * The panel's buttons: Join, Move and Leave, the extras the server picked as buttons (five to a row), and under them a
+ * "More: …" menu for the others. The menu's wording names what is inside it, so people can see there is something there.
  */
 function buildPanelButtons(guildId = null) {
   const inCall = guildId ? isConnected(guildId) : true;   // Move and Leave are greyed out when there is nothing to move or leave
   const b = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-  const chosen = guildId ? getGuildConfig(guildId).panelButtons : null;
-  if (Array.isArray(chosen)) {
-    const all = [b('bot_join', 'Join', ButtonStyle.Success), b('bot_move', 'Move', ButtonStyle.Primary, !inCall), b('bot_leave', 'Leave', ButtonStyle.Danger, !inCall),
-      ...OPTIONAL_BUTTONS.filter(o => chosen.includes(o.key)).map(o => b(o.id, o.label))];
-    const rows = [];
-    for (let n = 0; n < all.length; n += 5) rows.push(new ActionRowBuilder().addComponents(all.slice(n, n + 5)));
-    return rows;
+  const layout = panelLayout(guildId ? getGuildConfig(guildId) : {});
+  const of = (k) => OPTIONAL_BUTTONS.find(o => o.key === k);
+  const all = [b('bot_join', 'Join', ButtonStyle.Success), b('bot_move', 'Move', ButtonStyle.Primary, !inCall), b('bot_leave', 'Leave', ButtonStyle.Danger, !inCall),
+    ...layout.buttons.map(k => b(of(k).id, of(k).label))];
+  const rows = [];
+  for (let n = 0; n < all.length; n += 5) rows.push(new ActionRowBuilder().addComponents(all.slice(n, n + 5)));
+  if (layout.menu.length) {
+    const names = layout.menu.map(k => of(k).menuLabel || of(k).label);
+    const hint = `More: ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}`;
+    rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('bot_more').setPlaceholder(hint.slice(0, 150))
+      .addOptions(layout.menu.map(k => ({ label: (of(k).menuLabel || of(k).label).slice(0, 100), value: k, description: of(k).desc.slice(0, 100) })))));
   }
-  return [
-    new ActionRowBuilder().addComponents(
-      b('bot_join', 'Join', ButtonStyle.Success),
-      b('bot_move', 'Move', ButtonStyle.Primary, !inCall),
-      b('bot_leave', 'Leave', ButtonStyle.Danger, !inCall),
-      b('bot_leaderboard', 'Leaderboard'),
-      b('bot_myinfo', 'My card')),
-    new ActionRowBuilder().addComponents(
-      new StringSelectMenuBuilder().setCustomId('bot_more').setPlaceholder('More…').addOptions(
-        { label: 'Busy times', value: 'busy', description: 'How busy voice is now and usually' },
-        { label: 'Weekly recap', value: 'recap', description: 'The last 7 days in voice' },
-        { label: 'Server Wrapped', value: 'swrapped', description: "The server's year in voice and chat" },
-        { label: 'My Server Time Wrapped', value: 'mywrapped', description: 'Your year in this server' },
-        { label: 'User lookup', value: 'lookup', description: "See another member's card" })),
-  ];
+  return rows;
 }
 
 /** The same panel as a container (Discord's Components V2): text, dividers and the buttons inside one box. */
@@ -300,6 +307,12 @@ async function updateGuildPanel(client, guild) {
     }
     await message.edit(payload);
   } catch (err) {
+    // The channel (10003) or the message (10008) was deleted in Discord. Forget it, so the bot stops trying every minute; /setup > Voice panel shows "Not posted" and can post it again.
+    if (err?.code === 10003 || err?.code === 10008) {
+      setGuildConfig(guild.id, err.code === 10003 ? { panelChannelId: null, panelMessageId: null } : { panelMessageId: null });
+      log('INFO', `The voice panel's ${err.code === 10003 ? 'channel' : 'message'} was deleted, so it is no longer updated`, { guild: guild.name, tag: 'PANEL' });
+      return;
+    }
     log('WARN', 'Could not update panel', { guild: guild.name, err });
   }
 }
@@ -317,6 +330,8 @@ module.exports = {
   buildPanelButtons,
   buildPanelMessage,
   OPTIONAL_BUTTONS,
+  panelLayout,
+  STANDARD_LAYOUT,
   buildMemberEmbed,
   buildMemberView,
 };

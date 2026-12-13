@@ -16,7 +16,7 @@ const { log } = require('./logger');
 const DAY = 86_400_000;
 const KEEP = { memberEvents: 90 * DAY, patchPosts: 30 * DAY, inviteLeft: 365 * DAY };
 const EVERY = 6 * 3_600_000;
-const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'voice_states', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'event_rsvps', 'role_timers', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates', 'tickets', 'ticket_transcripts', 'applications', 'invite_joins', 'invite_bonus', 'invite_links'];
+const GUILD_TABLES = ['vc_sessions', 'stream_sessions', 'voice_states', 'member_events', 'message_store', 'activity', 'streamer_subscriptions', 'game_subscriptions', 'mod_cases', 'birthdays', 'snapshots', 'giveaways', 'giveaway_templates', 'suggestions', 'event_rsvps', 'role_timers', 'autoposts', 'custom_replies', 'patch_posts', 'feed_subscriptions', 'server_templates', 'tickets', 'ticket_transcripts', 'applications', 'invite_joins', 'invite_bonus', 'invite_links', 'template_likes', 'template_reports', 'member_levels', 'reminders', 'afk_status', 'starboard_posts'];
 
 /** Everything stored for one server. Called when the bot is removed from it. */
 async function purgeGuild(guildId) {
@@ -61,6 +61,10 @@ async function forgetUser(userId, guildId = null) {
   await run(`UPDATE invite_joins SET inviter_id = NULL WHERE inviter_id = ?${g}`, p(id));
   await run(`DELETE FROM invite_bonus WHERE user_id = ?${g}`, p(id));
   await run(`DELETE FROM invite_links WHERE user_id = ?${g}`, p(id));
+  // levels, reminders and AFK notes are numbers and words the person gave the bot, so they go too
+  await run(`DELETE FROM member_levels WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM reminders WHERE user_id = ?${g}`, p(id));
+  await run(`DELETE FROM afk_status WHERE user_id = ?${g}`, p(id));
   // a feed belongs to its server, so only the record of who added it goes
   await run(`UPDATE feed_subscriptions SET added_by = NULL WHERE added_by = ?${g}`, p(id));
 }
@@ -86,6 +90,9 @@ async function userData(userId, guildId = null) {
     tickets:  await n('tickets', 'user_id', g),
     applications: await n('applications', 'user_id', g),
     invites:  await n('invite_joins', 'user_id', g),
+    levels:   await n('member_levels', 'user_id', g),
+    reminders: await n('reminders', 'user_id', g),
+    afk:      await n('afk_status', 'user_id', g),
   };
 }
 

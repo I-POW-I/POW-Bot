@@ -1,7 +1,7 @@
 
 # POW-Bot privacy policy
 
-Last updated: 12 December 2026
+Last updated: 13 December 2026
 
 This explains what POW-Bot stores, why, for how long, and how to have it removed. It is written to be read, so it is short.
 
@@ -31,8 +31,15 @@ This explains what POW-Bot stores, why, for how long, and how to have it removed
 | **Suggestions and votes**: the suggestion text, who wrote it, its status and reason, and who voted | The server's suggestion channel | Until you use `/privacy`, or the bot is removed from the server |
 | **Event replies**: whether you pressed Going, Maybe or Can't go on an event post, or are on its waiting list | The server's event post | Until the event ends or is cancelled, or until you use `/privacy` |
 | **Waiting roles**: a role that is waiting to be given to you or taken away from you (a role menu role that runs out, or an auto role that waits), and when | The server's role settings | Until the time comes, or until you use `/privacy` |
-| **Finished onboarding**: a line in your join and leave history saying you finished it. What you write as an intro is posted in the channel and is not stored by the bot | So a member is not asked twice | 90 days |
+| **Finished onboarding** (older records only): a line in your join and leave history saying you finished the bot's earlier onboarding. The bot no longer has its own onboarding, so no new ones are written. Discord's own Onboarding stays with Discord: the bot only reads and edits the server's questions, never your answers | Kept only until it expires | 90 days |
 | **Saved copies of the server (snapshots)**: the names, order and permissions of roles and channels. No messages and no member details | Putting the server back after a mistake or an attack | The newest few, until the bot is removed from the server |
+| **Levels** (only in servers that switched them on): your user ID, the server, your xp, how many messages earned xp (never the text) and your time in voice (not the AFK channel) | Your level and rank card, level roles and the level leaderboard | Until you use `/privacy`, or the bot is removed from the server |
+| **Reminders**: your user ID, the server and channel (if you asked for it in a channel), what you wrote and when it is due | Sending it back to you | Until it is sent or you cancel it (it is deleted when it is sent, even if it could not be delivered), or until you use `/privacy` |
+| **AFK notes** (only in servers that switched them on): your user ID, the server, your note and when you set it | Telling people who mention you that you are away | Until you write in that server again, or until you use `/privacy` |
+| **Starboard** (only in servers that switched it on): the IDs of a message and its copy, and how many reactions it had. The copy in the server's showcase channel shows the message and its author's name. Nothing is copied from private or age-restricted channels | Showing well-liked messages | Until the bot is removed from the server |
+| **Counting game** (only in servers that switched it on): the current and best number, the user ID of the last person who counted and the ID of their message | Checking that nobody counts twice in a row | Until staff reset it or the bot is removed from the server |
+| **Sticky messages**: the channel and the text staff wrote. No personal details | Keeping the message at the bottom of the channel | Until staff remove it or the bot is removed from the server |
+| **Template likes and reports**: the ID of the server that liked or reported a shared template, and for a report the reason it gave. No member details | Showing which templates are liked, and letting the bot's operator review reports | Until the template is removed, or the bot is removed from the server |
 
 Servers are asked before a template is shared. A shared template shows the name the server chose (the server's name, a name of its own, or none). Taking it down, or removing it, stops its code working straight away. Servers that already added it keep the roles and channels they created, as those belong to them.
 

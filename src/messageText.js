@@ -1,6 +1,6 @@
 /**
  * More messages for the messages engine (src/messages.js): giveaways, suggestions, anti-nuke and lockdown, snapshots,
- * the digest and health report, staff log posts, the verification prompt, onboarding, event reminders and owner notices.
+ * the digest and health report, staff log posts, the verification prompt, event reminders and owner notices.
  * Each one has presets. The owner can pick one, edit it, write their own, reset it, and lock it so servers cannot change it.
  */
 
@@ -17,7 +17,7 @@ const post = (key, area, label, desc, vars, presets, o = {}) => ({
   presets: presets.map(([id, name, title, body]) => ({ id, label: name, title, body })),
 });
 
-const AR = 'Auto roles', G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', O = 'Onboarding', E = 'Events', OW = 'Owner notices', SV = 'Server messages', TV = 'Join to create', FD = 'Feeds';
+const AR = 'Auto roles', G = 'Giveaways', S = 'Suggestions', P = 'Anti-nuke and lockdown', SN = 'Snapshots', D = 'Digest and health', L = 'Staff log posts', V = 'Verification posts', E = 'Events', OW = 'Owner notices', SV = 'Server messages', TV = 'Join to create', FD = 'Feeds';
 
 module.exports = [
   post('giveaway.post', G, 'The giveaway post', 'The post members press Enter on. {rules} is the list of entry rules, if there are any.', ['prize', 'time', 'host', 'count', 'rules'], [
@@ -167,31 +167,6 @@ module.exports = [
     ['standard', 'Standard', 'Enter the code', 'Type the **5 characters** shown in the image. Capital letters do not matter.'],
     ['short', 'Short', 'Enter the code', 'Type the 5 characters in the picture.'],
   ]),
-
-  post('onboarding.prompt', O, 'The onboarding message', 'The message with the Get started button. Every step after it is optional and switched on in /setup > Onboarding.', ['server'], [
-    ['standard', 'Standard', 'Welcome to {server}', 'Take a minute to get set up: read the rules, pick your roles and say hello. Press **Get started**.'],
-    ['short', 'Short', 'Get started', 'Press **Get started** to finish joining **{server}**.'],
-    ['friendly', 'Friendly', 'Glad you are here!', 'A few quick steps and you are all set in **{server}**. Press **Get started** whenever you are ready.'],
-  ]),
-  post('onboarding.rules', O, 'Step: the rules', 'Shown when a member starts onboarding and the server asks them to accept the rules. {rules} is the rules text the server wrote.', ['server', 'rules'], [
-    ['standard', 'Standard', 'The rules of {server}', '{rules}\n\nPress **I accept** to carry on.'],
-    ['short', 'Short', 'Rules', '{rules}'],
-  ]),
-  post('onboarding.roles', O, 'Step: pick your roles', 'Shown when the server lets members pick roles.', ['server'], [
-    ['standard', 'Standard', 'Pick your roles', 'Choose the roles you want in **{server}**. You can change them later. Pick none if you like.'],
-    ['short', 'Short', 'Roles', 'Pick any roles you want.'],
-  ]),
-  post('onboarding.intro', O, 'Step: say hello', 'Shown when the server lets members write a short introduction.', ['server'], [
-    ['standard', 'Standard', 'Say hello', 'Want to introduce yourself? Press **Write an intro**, or skip it.'],
-    ['short', 'Short', 'Intro', 'Introduce yourself, or skip.'],
-  ]),
-  post('onboarding.introPost', O, 'The introduction post', 'What is posted in the introductions channel. {intro} is what the member wrote.', ['user', 'intro'], [
-    ['standard', 'Standard', 'Meet {user}', '{intro}'],
-    ['short', 'Short', '{user}', '{intro}'],
-  ]),
-  say('onboarding.done', O, 'All set', 'Shown when a member finishes onboarding.', ['server'], "You are all set. Welcome to **{server}**!", "All set. Welcome!"),
-  say('onboarding.already', O, 'Already done', 'Shown when a member who has finished presses Get started again.', [], 'You have already finished this.', 'Already done.'),
-  say('onboarding.notSetUp', O, 'Onboarding is not set up', 'Shown when Get started is pressed in a server that has switched onboarding off.', [], 'Onboarding is not switched on here.', 'Onboarding is off.'),
 
   say('autorole.gave', AR, 'Auto roles: given', 'A line in the auto roles log channel when roles are given. {why} is a short note in brackets, only when there is one.', ['user', 'role', 'why'], '✅ Gave {role} to {user}{why}.', '✅ {user} got {role}.'),
   say('autorole.waiting', AR, 'Auto roles: waiting', 'A line in the auto roles log channel when a member has to wait for their roles.', ['user', 'role', 'time'], '⏳ {user} gets {role} {time}.', '⏳ {user}: {role} {time}.'),

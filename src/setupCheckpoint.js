@@ -44,12 +44,12 @@ function viewCheckpoint(guild, user, note) {
       ['Caught so far', String(s.caught)],
       ['Channel', chan(s.channelId)],
       ['When someone posts there', `${cp.ACTIONS[s.action].label}${s.action === 'timeout' ? ` for ${duration(cp.TIMEOUTS[s.timeout])}` : ''}`],
-      ['Logged in', effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : getLogChannel(guild.id, 'protect') ? ' *(your Bot protection log)*' : ' *(your Moderation log)*'}${logs.enabled(guild.id, 'botTrap') ? '' : ' · **switched off** in Logs'}` : '*nowhere yet*'],
+      ['Logged in', effectiveLog(guild, s) ? `${chan(effectiveLog(guild, s))}${s.logChannelId ? '' : getLogChannel(guild.id, 'protect') ? ' *(your Bot protection log)*' : ' *(your Moderation actions log)*'}${logs.enabled(guild.id, 'botTrap') ? '' : ' · **switched off** in Logs'}` : '*nowhere yet*'],
     ],
   });
 
   const actionMenu = new StringSelectMenuBuilder().setCustomId('setup:checkpoint:action').setPlaceholder('What happens to someone who posts there?')
-    .addOptions(Object.entries(cp.ACTIONS).map(([value, a]) => ({ label: value === 'softban' ? `${a.label} (recommended)` : a.label, value, description: a.desc, default: s.action === value })));
+    .addOptions(Object.entries(cp.ACTIONS).map(([value, a]) => ({ label: value === 'softban' ? `${a.label} (recommended)` : a.label, value, description: value === 'softban' ? 'Ban, then unban straight away. Deletes their recent messages. They can rejoin.' : a.desc, default: s.action === value })));
 
   return {
     embeds: [embed],

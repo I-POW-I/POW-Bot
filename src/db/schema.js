@@ -37,7 +37,13 @@ const TABLES = [
   { name: 'invite_joins',           key: ['id'],   cols: ['id', 'guild_id', 'user_id', 'inviter_id', 'code', 'kind', 'joined_at', 'left_at', 'fake', 'fake_reason'], sum: 'joined_at' },
   { name: 'invite_bonus',           key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'amount'], sum: 'amount' },
   { name: 'invite_links',           key: ['guild_id', 'code'], cols: ['guild_id', 'code', 'user_id', 'created_at'], sum: 'created_at' },
-  { name: 'server_templates',       key: ['id'],   cols: ['id', 'guild_id', 'guild_name', 'name', 'description', 'data', 'settings', 'visibility', 'review', 'review_note', 'reviewed_at', 'code', 'credit', 'credit_text', 'uses', 'created_at', 'updated_at'], sum: 'created_at' },
+  { name: 'server_templates',       key: ['id'],   cols: ['id', 'guild_id', 'guild_name', 'name', 'description', 'data', 'settings', 'visibility', 'review', 'review_note', 'reviewed_at', 'code', 'credit', 'credit_text', 'uses', 'created_at', 'updated_at', 'category', 'version', 'likes', 'reports', 'featured', 'size'], sum: 'created_at' },
+  { name: 'template_likes',         key: ['template_id', 'guild_id'], cols: ['template_id', 'guild_id', 'at'], sum: 'at' },
+  { name: 'template_reports',       key: ['id'],   cols: ['id', 'template_id', 'guild_id', 'reason', 'at'], sum: 'at' },
+  { name: 'member_levels',          key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'xp', 'msgs', 'voice_ms', 'last_xp_at'], sum: 'xp' },
+  { name: 'reminders',              key: ['id'],   cols: ['id', 'user_id', 'guild_id', 'channel_id', 'text', 'due_at', 'created_at'], sum: 'due_at' },
+  { name: 'afk_status',             key: ['guild_id', 'user_id'], cols: ['guild_id', 'user_id', 'reason', 'since'], sum: 'since' },
+  { name: 'starboard_posts',        key: ['guild_id', 'message_id'], cols: ['guild_id', 'message_id', 'channel_id', 'star_message_id', 'stars'], sum: 'stars' },
 ];
 
 function migrations(dialect) {
@@ -246,6 +252,35 @@ function migrations(dialect) {
         `CREATE TABLE IF NOT EXISTS voice_states (id ${ID}, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, kind TEXT NOT NULL, started_at ${INT} NOT NULL, ended_at ${INT}, duration_ms ${INT})`,
         'CREATE INDEX IF NOT EXISTS idx_voice_states_user ON voice_states (guild_id, user_id)',
         `CREATE TABLE IF NOT EXISTS stats_hidden (user_id TEXT PRIMARY KEY, at ${INT} NOT NULL)`,
+      ],
+    },
+    {
+      // The template library: a category, a version, likes (one per server), reports, a Featured mark and a size for sorting.
+      // Only adds columns and tables: nothing that is already stored is changed.
+      id: 19, name: 'template library',
+      sql: [
+        'ALTER TABLE server_templates ADD COLUMN category TEXT',
+        `ALTER TABLE server_templates ADD COLUMN version ${INT} NOT NULL DEFAULT 1`,
+        `ALTER TABLE server_templates ADD COLUMN likes ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE server_templates ADD COLUMN reports ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE server_templates ADD COLUMN featured ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE server_templates ADD COLUMN size ${INT} NOT NULL DEFAULT 0`,
+        `CREATE TABLE IF NOT EXISTS template_likes (template_id ${INT} NOT NULL, guild_id TEXT NOT NULL, at ${INT} NOT NULL, PRIMARY KEY (template_id, guild_id))`,
+        `CREATE TABLE IF NOT EXISTS template_reports (id ${ID}, template_id ${INT} NOT NULL, guild_id TEXT NOT NULL, reason TEXT, at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_template_reports_template ON template_reports (template_id)',
+      ],
+    },
+    {
+      // Levels (numbers only: xp, message count, voice time), reminders, AFK notes and the starboard
+      id: 20, name: 'levels and utilities',
+      sql: [
+        `CREATE TABLE IF NOT EXISTS member_levels (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, xp ${INT} NOT NULL DEFAULT 0, msgs ${INT} NOT NULL DEFAULT 0, voice_ms ${INT} NOT NULL DEFAULT 0, last_xp_at ${INT} NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, user_id))`,
+        'CREATE INDEX IF NOT EXISTS idx_member_levels_rank ON member_levels (guild_id, xp)',
+        `CREATE TABLE IF NOT EXISTS reminders (id ${ID}, user_id TEXT NOT NULL, guild_id TEXT, channel_id TEXT, text TEXT NOT NULL, due_at ${INT} NOT NULL, created_at ${INT} NOT NULL)`,
+        'CREATE INDEX IF NOT EXISTS idx_reminders_due ON reminders (due_at)',
+        'CREATE INDEX IF NOT EXISTS idx_reminders_user ON reminders (user_id)',
+        `CREATE TABLE IF NOT EXISTS afk_status (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, reason TEXT, since ${INT} NOT NULL, PRIMARY KEY (guild_id, user_id))`,
+        `CREATE TABLE IF NOT EXISTS starboard_posts (guild_id TEXT NOT NULL, message_id TEXT NOT NULL, channel_id TEXT NOT NULL, star_message_id TEXT, stars ${INT} NOT NULL DEFAULT 0, PRIMARY KEY (guild_id, message_id))`,
       ],
     },
   ];

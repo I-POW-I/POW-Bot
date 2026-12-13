@@ -26,7 +26,7 @@ const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const input = (id, label, style, value, max, placeholder, required = true) => row(new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
-const embedOf = (title, desc, section = 'Community & voice', state = null) => screen({ section, title, state, intro: desc.filter(v => v != null).join('\n') });
+const embedOf = (title, desc, section = null, state = null) => screen({ section: section || title, title, state, intro: desc.filter(v => v != null).join('\n') });
 
 async function viewCommunity(guild, user, note) {
   const s = sg.settings(guild.id), r = cr.settings(guild.id), posts = await ap.all(guild.id), replies = await cr.all(guild.id), running = await gw.list(guild.id), stats = sc.list(guild.id), ev = se.settings(guild.id);

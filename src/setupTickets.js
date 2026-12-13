@@ -87,11 +87,10 @@ async function viewMain(guild, user, note) {
   });
   return { embeds: [embed], components: [
     roleMulti('setup:tickets:staff', 'Which roles are ticket staff?', st.staffRoleIds),
-    chanPick('setup:tickets:log', 'Where should ticket events be logged?', st.logChannelId),
     menu('setup:tickets:mode', 'Private channels or private threads?', [
       { label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category you choose', default: st.mode !== 'threads' },
       { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel, so no extra channels are made', default: st.mode === 'threads' }]),
-    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:chans', 'Channels', ButtonStyle.Primary), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'More')),
+    row(button('setup:tickets:cats', 'Categories', ButtonStyle.Primary), button('setup:tickets:panels', 'Panels', ButtonStyle.Primary), button('setup:tickets:chans', 'Where things go', ButtonStyle.Primary), button('setup:tickets:closing', 'Closing'), button('setup:tickets:more', 'More')),
     bar({ toggle: { id: 'setup:tickets:tg', on: st.on }, preview: 'setup:tickets:pv', reset: 'setup:tickets:rs', extra: [button('setup:tickets:wiz:1', st.categories.length ? 'Guided setup' : 'Start here: guided setup', st.categories.length ? ButtonStyle.Secondary : ButtonStyle.Success)] }),
   ] };
 }
@@ -320,12 +319,11 @@ function viewTranscripts(guild, note) {
 
 function viewEvents(guild, note) {
   const st = T.settings(guild.id);
-  const embed = screen({ section: SECTION, title: 'Log events', state: st.logChannelId ? 'on' : 'setup', note, intro: 'Pick the events that are written to the log channel.',
+  const embed = screen({ section: SECTION, title: 'Log events', state: st.logChannelId ? 'on' : 'setup', note, intro: 'Pick the events that are written to the log. The log channel itself is chosen on **Where things go**.',
     fields: [['Log channel', chan(st.logChannelId)], ['Recorded', list(Object.keys(T.EVENTS).filter(k => st.events[k] !== false).map(k => T.EVENTS[k]), 'Nothing')], ['Own channels', Object.keys(st.eventChannels).length ? `${Object.keys(st.eventChannels).length} of ${Object.keys(T.EVENTS).length} events` : 'None, everything goes to the log channel']] });
   return { embeds: [embed], components: [
-    chanPick('setup:tickets:log:e', 'Which channel is the log?', st.logChannelId),
     menu('setup:tickets:evs', 'Which events are logged?', Object.entries(T.EVENTS).map(([value, label]) => ({ label, value, default: st.events[value] !== false })), { min: 0, max: Object.keys(T.EVENTS).length }),
-    row(button('setup:tickets:mklog', 'Make a log channel for me', ButtonStyle.Primary, !!st.logChannelId), button('setup:tickets:evch:e', 'Log channels by event')),
+    row(button('setup:tickets:mklog', 'Make a log channel for me', ButtonStyle.Primary, !!st.logChannelId), button('setup:tickets:evch:e', 'Log channels by event'), button('setup:tickets:chans', 'Where things go')),
     bar({ back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -346,11 +344,22 @@ const missingChannels = (guild, st) => {
   return out;
 };
 
+/** One line each for the events that have a log channel of their own. */
+function ownEvents(guild, st) {
+  const lines = Object.entries(T.EVENTS).filter(([k]) => eventHave(guild, st, k)).map(([k, label]) => `${label}: <#${st.eventChannels[k]}>`);
+  return lines.length ? clip(lines.join('\n'), 900) : 'None. Every event goes to the log channel.';
+}
+/** The ticket types that have a category, log or transcript channel of their own, and which of those. */
+function ownCategories(st) {
+  const lines = st.categories.map(c => [c.label, [c.openCategoryId || c.closedCategoryId ? 'categories' : null, c.logChannelId ? 'log' : null, c.transcriptChannelId ? 'transcripts' : null].filter(Boolean)]).filter(([, w]) => w.length).map(([l, w]) => `${l}: ${w.join(', ')}`);
+  return lines.length ? `${clip(lines.join('\n'), 800)}\n-# Change these under Categories, then the ticket type, then Channels.` : 'None. Every ticket type uses the channels above.';
+}
+
 function viewChannels(guild, note, back = 'c') {
   const st = T.settings(guild.id), wiz = /^w\d$/.test(back);
   const lack = missingChannels(guild, st);
   const embed = screen({
-    section: SECTION, title: 'Ticket channels', state: null, note,
+    section: SECTION, title: 'Where things go', state: null, note,
     intro: st.mode === 'threads' ? 'Tickets are private threads inside each panel channel, so there is no ticket category. Pick where the log and transcripts go.' : 'Pick where tickets are made, where closed ones are kept, and where the log and transcripts go. Or let me make what is missing: you see the names first and can change them.',
     fields: [
       ['New tickets go in', st.mode === 'threads' ? 'Threads in the panel channel' : inCat(guild, st.openCategoryId)],
@@ -358,8 +367,8 @@ function viewChannels(guild, note, back = 'c') {
       ['Log channel', inCat(guild, st.logChannelId)],
       ['Transcript channel', st.transcriptChannelId ? inCat(guild, st.transcriptChannelId) : 'The log channel'],
       ['Panels', st.panels.length ? st.panels.map(p => `${p.title || p.id}: ${inCat(guild, p.channelId)}`).join('\n').slice(0, 900) : '*none yet*'],
-      ['Own log channels', Object.keys(st.eventChannels).length ? `${Object.keys(st.eventChannels).length} of ${Object.keys(T.EVENTS).length} events` : 'None'],
-      ['Categories with their own channels', String(st.categories.filter(c => c.openCategoryId || c.closedCategoryId || c.logChannelId || c.transcriptChannelId).length)],
+      ['Log by event', ownEvents(guild, st)],
+      ['Ticket types with their own places', ownCategories(st)],
     ],
   });
   const comps = [];
@@ -394,7 +403,7 @@ const logOverwrites = (g, staffIds) => [
 function viewEventChannels(guild, evIn, back = 'c', note) {
   const st = T.settings(guild.id), ev = T.EVENTS[evIn] ? evIn : Object.keys(T.EVENTS)[0], lack = missingEventChannels(guild, st);
   const where = (e) => (eventHave(guild, st, e) ? `<#${st.eventChannels[e]}>` : 'Main log');
-  const embed = screen({ section: SECTION, title: 'Log channels', state: null, note,
+  const embed = screen({ section: SECTION, title: 'Log channels by event', state: null, note,
     intro: 'Send each kind of event to a channel of its own. An event without one goes to the log channel of its category if that has one, and otherwise to the main log channel.',
     fields: [['Main log', inCat(guild, st.logChannelId)], ...Object.entries(T.EVENTS).map(([k, label]) => [label, where(k)])] });
   return { embeds: [embed], components: [
@@ -414,7 +423,7 @@ function viewCatChannels(guild, key, note) {
   const own = (id, fallback) => (id && guild.channels.cache.get(id) ? `<#${id}>` : fallback);
   const server = (id, none = '*not set*') => `The server's: ${id && guild.channels.cache.get(id) ? `<#${id}>` : none}`;
   const embed = screen({ section: SECTION, title: `Channels · ${cat.label}`, state: null, note,
-    intro: 'Give this kind of ticket places of its own. Anything left blank uses the server\'s channels from the Channels page.',
+    intro: 'Give this kind of ticket places of its own. Anything left blank uses the server\'s channels from **Where things go**.',
     fields: [
       ...(threads ? [] : [['New tickets go in', own(cat.openCategoryId, server(st.openCategoryId))]]),
       ...(!threads && renames ? [['Closed tickets move to', own(cat.closedCategoryId, server(st.closedCategoryId))]] : []),
@@ -428,7 +437,7 @@ function viewCatChannels(guild, key, note) {
   comps.push(chanPick(`setup:tickets:ctr:${key}`, 'Transcript channel (blank = the server\'s)', cat.transcriptChannelId));
   const lack = catChannelItems(guild, st, cat);
   comps.push(bar({ extra: [button(`setup:tickets:cmk:${key}`, lack.length ? `Make channels for this category (${lack.length})` : 'Nothing to make', ButtonStyle.Success, !lack.length),
-    button(`setup:tickets:cclr:${key}`, 'Use the server\'s', ButtonStyle.Secondary, !Object.values(CAT_CHANNEL_FIELDS).some(f => cat[f]))], back: [`tickets:cats:${key}`, 'Back'] }));
+    button(`setup:tickets:cclr:${key}`, 'Use the server\'s', ButtonStyle.Secondary, !Object.values(CAT_CHANNEL_FIELDS).some(f => cat[f])), button('setup:tickets:chans', 'Where things go')], back: [`tickets:cats:${key}`, 'Back'] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 const slugOf = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'tickets';
@@ -452,7 +461,7 @@ function viewWiz(guild, stepIn, note) {
     [['Staff roles', roles(st.staffRoleIds)]], [roleMulti('setup:tickets:wstaff', 'Which roles are ticket staff?', st.staffRoleIds), nav()]);
   if (step === 2) {
     const v = viewChannels(guild, note, 'w2');
-    return { embeds: [screen({ section: SECTION, title: 'Guided setup · Channels', state: null, note, intro: `**Step 2 of ${WIZ_STEPS}.** ${st.mode === 'threads' ? 'Tickets are private threads.' : 'Pick the channels, or let me make what is missing.'}`, fields: v.embeds[0].data.fields.map(f => [f.name, f.value]).slice(0, 4) })],
+    return { embeds: [screen({ section: SECTION, title: 'Guided setup · Where things go', state: null, note, intro: `**Step 2 of ${WIZ_STEPS}.** ${st.mode === 'threads' ? 'Tickets are private threads.' : 'Pick the channels, or let me make what is missing.'}`, fields: v.embeds[0].data.fields.map(f => [f.name, f.value]).slice(0, 4) })],
       components: [menu('setup:tickets:mode:w2', 'Private channels or private threads?', [{ label: 'Private channels', value: 'channels', description: 'One channel per ticket, in a category', default: st.mode !== 'threads' }, { label: 'Private threads', value: 'threads', description: 'A thread in the panel channel', default: st.mode === 'threads' }]), ...v.components.slice(0, -1)].slice(0, 4).concat(v.components.slice(-1)) };
   }
   if (step === 3) return mk('Categories', 'Pick the kinds of ticket people can open. You can change the wording, questions and staff for each one later, and add automatic replies.',

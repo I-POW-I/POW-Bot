@@ -42,7 +42,7 @@ function viewStats(guild, user, note) {
 }
 
 kit.helpFor('stats', 'Controls where /stats works: anywhere with private answers, or in one channel you pick, where people choose to keep the answer private or post it for everyone.');
-kit.helpFor('panelstyle', 'Join, Move and Leave are always on the voice panel. Pick the other buttons and the look here. Reset to default brings back the standard layout with the extras in a More menu.\n\nChanging the look posts the panel again, because Discord does not let a message change between a classic message and a container.');
+kit.helpFor('panelstyle', 'Join, Move and Leave are always buttons on the voice panel. The extras (Leaderboard, My card, User lookup, Busy times, Weekly recap and the two Wrapped views) can each be a button that everyone sees, an entry in the More menu under the buttons, or left off. The wording of the menu names what is inside it, because people often miss a plain dropdown. Reset to default brings back the standard layout: Leaderboard and My card as buttons, the rest in the More menu.\n\nChanging the look posts the panel again, because Discord does not let a message change between a classic message and a container.');
 kit.helpFor('callcard', 'A small control card posted in a voice channel\'s own chat when the bot joins, so the people in the call can move it or send it away. The On/Off button switches it, Preview shows the card.\n\nThe bot needs View Channel and Send Messages in the voice channel.');
 async function handleStats(interaction, { guild, by, action }) {
   const show = async (note) => respond(interaction, viewStats(guild, by, note));
@@ -75,36 +75,47 @@ const LOOKS = {
 
 function viewPanelStyle(guild, user, note) {
   const c = getGuildConfig(guild.id);
-  const { OPTIONAL_BUTTONS } = require('./statusUpdater');
-  const custom = Array.isArray(c.panelButtons);
-  const chosen = custom ? c.panelButtons : OPTIONAL_BUTTONS.map(o => o.key);   // the standard layout offers all of them (some inside the More menu)
+  const { OPTIONAL_BUTTONS, panelLayout } = require('./statusUpdater');
+  const layout = panelLayout(c);
   const look = LOOKS[c.panelLook] ? c.panelLook : 'auto';
+  const name = (k) => { const o = OPTIONAL_BUTTONS.find(x => x.key === k); return o.menuLabel || o.label; };
+  const restOfButtons = OPTIONAL_BUTTONS.filter(o => !layout.buttons.includes(o.key));
+  const rows = [
+    row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:buttons').setPlaceholder('Buttons on the panel (besides Join, Move and Leave)').setMinValues(0).setMaxValues(OPTIONAL_BUTTONS.length)
+      .addOptions(OPTIONAL_BUTTONS.map(o => ({ label: o.label, value: o.key, description: o.desc.slice(0, 100), default: layout.buttons.includes(o.key) })))),
+  ];
+  if (restOfButtons.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:menu').setPlaceholder('In the More menu under the buttons').setMinValues(0).setMaxValues(restOfButtons.length)
+    .addOptions(restOfButtons.map(o => ({ label: o.menuLabel || o.label, value: o.key, description: o.desc.slice(0, 100), default: layout.menu.includes(o.key) })))));
+  rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:look').setPlaceholder('How the panel looks').addOptions(Object.entries(LOOKS).map(([value, l]) => ({ label: l.label, value, description: l.desc.slice(0, 100), default: value === look })))));
+  rows.push(bar({ reset: 'setup:panelstyle:reset', extra: [btn('setup:callcard', 'Call card…', ButtonStyle.Primary)], help: 'panelstyle', back: ['panel', 'Back to Voice panel'] }));
+  const left = OPTIONAL_BUTTONS.filter(o => !layout.buttons.includes(o.key) && !layout.menu.includes(o.key)).map(o => o.menuLabel || o.label);
   return {
     embeds: [screen({ section: 'Voice panel', title: 'Panel buttons and look', state: null, note,
-      intro: 'Join, Move and Leave are always on the panel. Pick the other buttons you want. Choosing here puts every button on the panel itself, in rows, instead of the More menu. Changing the look posts the panel again, because Discord does not let a message change between a classic message and a container.',
+      intro: 'Join, Move and Leave are always buttons on the panel. Pick the extras you want as **buttons**, which everyone sees, and the extras for the **More menu**, a dropdown under them that names what is inside. Anything you leave out is not on the panel. Changing the look posts the panel again, because Discord does not let a message change between a classic message and a container.',
       fields: [['Panel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet. Post it from Voice panel'], ['Look', LOOKS[look].label],
-        ['Buttons', `Join, Move and Leave${chosen.length ? `, ${chosen.map(k => OPTIONAL_BUTTONS.find(o => o.key === k)?.label).filter(Boolean).join(', ')}` : ''}${custom ? '' : ' (the standard layout, with the extras in a More menu)'}`]] })],
-    components: [
-      row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:buttons').setPlaceholder('Buttons besides Join, Move and Leave').setMinValues(0).setMaxValues(OPTIONAL_BUTTONS.length)
-        .addOptions(OPTIONAL_BUTTONS.map(o => ({ label: o.label, value: o.key, default: chosen.includes(o.key) })))),
-      row(new StringSelectMenuBuilder().setCustomId('setup:panelstyle:look').setPlaceholder('How the panel looks').addOptions(Object.entries(LOOKS).map(([value, l]) => ({ label: l.label, value, description: l.desc.slice(0, 100), default: value === look })))),
-      bar({ reset: 'setup:panelstyle:reset', extra: [btn('setup:callcard', 'Call card…', ButtonStyle.Primary)], help: 'panelstyle', back: ['panel', 'Back to Voice panel'] }),
-    ],
+        ['Buttons', `Join, Move and Leave${layout.buttons.length ? `, ${layout.buttons.map(name).join(', ')}` : ''}`],
+        ['More menu', layout.menu.length ? layout.menu.map(name).join(', ') : (layout.custom ? 'None' : '*(none)*')],
+        ...(left.length ? [['Not on the panel', left.join(', ')]] : []), ...(layout.custom ? [] : [['Layout', 'The standard one. Change anything above and it becomes yours.']])] })],
+    components: rows,
   };
 }
 
 async function handlePanelStyle(interaction, { guild, by, client, action }) {
   const show = async (note) => respond(interaction, viewPanelStyle(guild, by, note));
   const done = (a, d) => audit({ action: `Setup: ${a}`, actor: by, guild, details: d });
-  const { OPTIONAL_BUTTONS, updateGuildPanel } = require('./statusUpdater');
+  const { OPTIONAL_BUTTONS, panelLayout, updateGuildPanel } = require('./statusUpdater');
   const refresh = async () => { try { await updateGuildPanel(client, guild); } catch (err) { log('WARN', 'Could not refresh the voice panel after a change', { tag: 'PANEL', guild: guild.name, err }); } };
   if (!action) return await show();
-  if (action === 'buttons') {
-    const keys = interaction.values.filter(v => OPTIONAL_BUTTONS.some(o => o.key === v));
-    setGuildConfig(guild.id, { panelButtons: keys });
-    done('Voice panel buttons', keys.length ? keys.join(', ') : 'only Join, Move and Leave');
+  if (action === 'buttons' || action === 'menu') {
+    const known = OPTIONAL_BUTTONS.map(o => o.key), picked = interaction.values.filter(v => known.includes(v));
+    const now = panelLayout(getGuildConfig(guild.id));
+    const buttons = action === 'buttons' ? picked : now.buttons;
+    const demoted = action === 'buttons' ? now.buttons.filter(k => !picked.includes(k)) : [];   // a button that is taken off moves into the menu, so nothing disappears by accident
+    const menu = (action === 'menu' ? picked : [...now.menu, ...demoted]).filter(k => !buttons.includes(k));   // an extra picked as a button leaves the menu
+    setGuildConfig(guild.id, { panelButtons: buttons, panelMenu: menu });
+    done('Voice panel buttons', `buttons: ${buttons.join(', ') || 'none'} · menu: ${menu.join(', ') || 'none'}`);
     await refresh();
-    return await show(noteGood(keys.length ? 'The panel now has the buttons you picked.' : 'The panel now has only Join, Move and Leave.'));
+    return await show(noteGood(action === 'buttons' ? 'Those are now buttons on the panel. A button you took off moved into the More menu, and one that was in the menu moved out of it.' : (menu.length ? 'The More menu now holds those.' : 'The More menu is gone.')));
   }
   if (action === 'look') {
     const look = LOOKS[interaction.values[0]] ? interaction.values[0] : 'auto';
@@ -114,7 +125,7 @@ async function handlePanelStyle(interaction, { guild, by, client, action }) {
     return await show(noteGood(`The panel look is now **${LOOKS[look].label}**.`));
   }
   if (action === 'reset') {
-    setGuildConfig(guild.id, { panelButtons: undefined, panelLook: undefined });   // undefined is dropped when the settings are saved, so both go back to their defaults
+    setGuildConfig(guild.id, { panelButtons: undefined, panelMenu: undefined, panelLook: undefined });   // undefined is dropped when the settings are saved, so both go back to their defaults
     done('Voice panel back to the standard layout');
     await refresh();
     return await show(noteGood('The panel is back to the standard layout.'));

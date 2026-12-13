@@ -233,6 +233,8 @@ async function menu(interaction, client) {
   const { guild, member, customId: id } = interaction;
   if (id === 'bot_more') {
     const pick = interaction.values[0];
+    if (pick === 'card') return replyCard(interaction, () => require('./statusUpdater').buildMemberView(member, guild, 'My card', interaction.user.id));
+    if (pick === 'leaderboard') { await interaction.deferReply({ flags: EPHEMERAL }); return interaction.editReply(await require('./leaderboard').view(guild, 'all', interaction.user.id)); }
     if (pick === 'mywrapped') return openWrapped(interaction);
     if (pick === 'lookup') return lookupPrompt(interaction);
     if (pick === 'busy' || pick === 'recap' || pick === 'swrapped') {

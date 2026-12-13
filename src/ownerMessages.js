@@ -55,7 +55,7 @@ function viewMessage(key, note) {
   const rows = [row(presetMenu), row(...buttons)];
   const extra = [];
   if (key === 'checkpoint.warning') extra.push(btn('owner:msg_push', 'Update posted warnings'));
-  if (key === 'verify.prompt' || key === 'onboarding.prompt') extra.push(btn(`owner:msg_pushmsg:${key}`, 'Update posted messages'));
+  if (key === 'verify.prompt') extra.push(btn(`owner:msg_pushmsg:${key}`, 'Update posted messages'));
   extra.push(btn(`owner:msg_back:${key}`, 'Back'));
   rows.push(row(...extra));
   return { embeds: [info, preview], components: rows };
@@ -80,12 +80,12 @@ async function pushWarnings(client) {
   return { done, failed };
 }
 
-/** Change the verification or onboarding message in place in every server that has posted one. */
+/** Change the verification message in place in every server that has posted one. */
 async function pushPrompts(client, key) {
   const { listGuildIds } = require('./guildConfig'); let done = 0, failed = 0;
   for (const id of listGuildIds()) {
     const guild = client.guilds.cache.get(id); if (!guild) continue;
-    const mod = key === 'verify.prompt' ? require('./verification') : require('./onboarding'), s = mod.settings(id);
+    const mod = require('./verification'), s = mod.settings(id);
     if (!s.channelId || !s.messageId) continue;
     (await mod.updatePrompt(guild).catch(() => false)) ? done++ : failed++;
   }

@@ -7,7 +7,7 @@
  *     post: { frequency: 'off' | 'weekly' | 'monthly', channelId, lastKey } }
  */
 
-const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, PermissionFlagsBits } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, PermissionFlagsBits } = require('discord.js');
 const { selectAll, selectOne } = require('./database');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { log } = require('./logger');
@@ -149,7 +149,28 @@ async function view(guild, period = 'all', viewerId = null) {
   }
   const select = new StringSelectMenuBuilder().setCustomId('lb:period').setPlaceholder('Time period')
     .addOptions(Object.entries(PERIODS).map(([value, p]) => ({ label: p.label, value, default: value === period })));
-  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(select)], showpiece: true };
+  const rows = [new ActionRowBuilder().addComponents(select)];
+  if (levelsOn(guild.id)) rows.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('lb:kind:levels').setLabel('Show levels instead').setStyle(ButtonStyle.Primary)));
+  return { embeds: [embed], components: rows, showpiece: true };
+}
+
+const levelsOn = (guildId) => require('./levels').settings(guildId).on && require('./features').on('levels', guildId);
+const LEVEL_PAGE = 10, MEDAL = ['🥇', '🥈', '🥉'];
+
+/** The same board by level: xp from chatting and from time in voice (src/levels.js). Ten to a page. */
+async function levelsView(guild, viewerId = null, page = 0) {
+  const levels = require('./levels'), total = await levels.count(guild.id), pages = Math.max(1, Math.ceil(total / LEVEL_PAGE));
+  page = Math.min(Math.max(0, Math.floor(Number(page)) || 0), pages - 1);
+  const rows = await levels.top(guild.id, LEVEL_PAGE, page * LEVEL_PAGE);
+  const lines = rows.map((r, i) => { const n = page * LEVEL_PAGE + i; return `${MEDAL[n] || `**${n + 1}.**`} <@${r.id}>\nLevel ${levels.levelOf(r.xp).level} · ${r.xp.toLocaleString('en-GB')} xp`; });
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(`🏆 Level leaderboard: ${guild.name}`).setDescription(lines.length ? lines.join('\n\n') : 'Nobody has earned xp yet. Chat or join a voice channel to get on the board.')
+    .setFooter({ text: `Page ${page + 1} of ${pages} · xp comes from chatting and from time in voice` });
+  if (viewerId) {
+    const me = await levels.get(guild.id, viewerId), rank = await levels.rankOf(guild.id, viewerId);
+    embed.addFields({ name: 'Your level', value: rank ? `#${rank} · level ${levels.levelOf(me.xp).level} · ${me.xp.toLocaleString('en-GB')} xp` : 'No xp yet in this server.' });
+  }
+  const b = (id, label, disabled = false, style = ButtonStyle.Secondary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
+  return { embeds: [embed], components: [new ActionRowBuilder().addComponents(b('lb:kind:voice', 'Show voice time instead', false, ButtonStyle.Primary), b(`lb:lvl:${page - 1}`, '◀ Previous', page === 0), b(`lb:lvl:${page + 1}`, 'Next ▶', page >= pages - 1))] };
 }
 
 const POST_HOUR_UTC = 9;
@@ -295,5 +316,5 @@ function start(client) {
 
 module.exports = {
   PERIODS, PRESETS, FREQUENCIES, MAX_TIERS, settings, setPost, periodKey, postView, postDue, save, ladder, presetLadder, parseLadder, defaultName, sortTiers,
-  totals, totalFor, duration, rankLines, view, ensureRoles, roleProblems, syncMember, syncAll, onVoiceLeave, start, canManageRoles,
+  totals, totalFor, duration, rankLines, view, levelsView, levelsOn, ensureRoles, roleProblems, syncMember, syncAll, onVoiceLeave, start, canManageRoles,
 };

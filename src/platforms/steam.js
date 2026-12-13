@@ -47,30 +47,72 @@ async function getGameNews(appId, count=5) {
   } catch (err) { log('WARN', `Steam news failed for ${appId}`, { error: err.message }); return []; }
 }
 
-async function getSteamFreeGames() {
-  try {
-    const freeGames = new Map();
-    const addIfFree = item => {
-      if (item?.discount_percent===100 && item.final_price===0 && item.type===0 && item.id && !freeGames.has(item.id)) {
-        freeGames.set(item.id, { appid:item.id, name:item.name, originalPrice:item.original_price,
-          headerImage:`https://cdn.cloudflare.steamstatic.com/steam/apps/${item.id}/header.jpg`,
-          url:`https://store.steampowered.com/app/${item.id}`, discountExpiry:item.discount_expiration||null });
-      }
-    };
-    // Check ALL sections in featuredcategories
-    const featCat = await steamFetch('https://store.steampowered.com/api/featuredcategories?cc=US&l=en');
-    for (const section of Object.values(featCat)) {
-      if (typeof section==='object' && Array.isArray(section?.items)) section.items.forEach(addIfFree);
+const STEAM_GAME = (appid, name, originalPrice, discountExpiry) => ({
+  appid, name, originalPrice,
+  headerImage: `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`,
+  url: `https://store.steampowered.com/app/${appid}`, discountExpiry: discountExpiry || null,
+});
+
+/** Games Steam's own storefront lists as 100% off (the featured lists). Misses promos Steam doesn't feature. */
+async function featuredFree() {
+  const found = new Map();
+  const addIfFree = item => {
+    if (item?.discount_percent === 100 && item.final_price === 0 && item.type === 0 && item.id && !found.has(item.id)) {
+      found.set(item.id, STEAM_GAME(item.id, item.name, item.original_price, item.discount_expiration));
     }
-    // Also check featured endpoint for more coverage
-    try {
-      const feat = await steamFetch('https://store.steampowered.com/api/featured/?cc=US&l=en');
-      [feat.large_capsules,feat.featured_win,feat.featured_mac,feat.featured_linux].forEach(list=>{
-        if (Array.isArray(list)) list.forEach(addIfFree);
-      });
-    } catch {}
-    return [...freeGames.values()];
-  } catch (err) { log('WARN', 'Steam free games check failed', { err }); return []; }
+  };
+  const featCat = await steamFetch('https://store.steampowered.com/api/featuredcategories?cc=US&l=en');
+  for (const section of Object.values(featCat)) {
+    if (typeof section === 'object' && Array.isArray(section?.items)) section.items.forEach(addIfFree);
+  }
+  try {
+    const feat = await steamFetch('https://store.steampowered.com/api/featured/?cc=US&l=en');
+    [feat.large_capsules, feat.featured_win, feat.featured_mac, feat.featured_linux].forEach(list => {
+      if (Array.isArray(list)) list.forEach(addIfFree);
+    });
+  } catch {}
+  return found;
+}
+
+/**
+ * App ids from Steam's own store search with "On Sale" and "Free" ticked, games only.
+ * This finds free to keep promos (like a publisher giving a game away) even when Steam doesn't feature them.
+ */
+async function searchFreePromos() {
+  const url = 'https://store.steampowered.com/search/results/?query&start=0&count=50&specials=1&maxprice=free&category1=998&cc=us&l=english&infinite=1';
+  const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' }, signal: AbortSignal.timeout(10000) });
+  if (!res.ok) throw new Error(`Steam search ${res.status}`);
+  const data = await res.json();
+  const html = String(data?.results_html || '');
+  // Bundles carry several ids ("1,2,3"); only single games match this
+  return [...new Set([...html.matchAll(/data-ds-appid="(\d+)"/g)].map(m => Number(m[1])))];
+}
+
+/** Checks one app against Steam's price data: a game, normally priced, now at 100% off. Returns the game or null. */
+async function verifyFree(appid) {
+  const data = await steamFetch(`https://store.steampowered.com/api/appdetails?appids=${appid}&cc=US&l=english`);
+  const app = data?.[String(appid)];
+  if (!app?.success) return null;
+  const d = app.data, price = d.price_overview;
+  if (d.type !== 'game' || d.is_free || !price) return null;
+  if (price.discount_percent !== 100 || price.final !== 0 || !(price.initial > 0)) return null;
+  return STEAM_GAME(appid, d.name, price.initial, null);
+}
+
+async function getSteamFreeGames() {
+  const found = new Map();
+  try { for (const [id, g] of await featuredFree()) found.set(id, g); }
+  catch (err) { log('WARN', 'Steam featured free games check failed', { err }); }
+
+  // The search finds what the featured lists miss. Each hit is checked against Steam's price data before it counts
+  try {
+    const ids = (await searchFreePromos()).filter(id => !found.has(id)).slice(0, 25);
+    for (const id of ids) {
+      try { const g = await verifyFree(id); if (g) found.set(id, g); }
+      catch (err) { log('WARN', `Steam free check failed for ${id}`, { err }); }
+    }
+  } catch (err) { log('WARN', 'Steam free search failed', { err }); }
+  return [...found.values()];
 }
 
 /** Review summary for a game: { label: 'Very Positive', positive, total } */

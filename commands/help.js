@@ -10,9 +10,9 @@ const CATEGORIES = [
   {
     id: 'start', label: 'Getting started',
     text: [
-      '**`/setup`**: set up the whole bot in one place: voice panel, logs, welcome and leave posts, verification, streamer, game and free game alerts. It shows a checklist and checks my permissions. *(Manage Server)*',
+      '**`/setup`**: set up the whole bot in one place: voice panel, logs, welcome and leave posts, verification, streamer, game and free game alerts. It shows a checklist and checks my permissions. Wherever it asks for a channel there is a **Make #name for me** button, so you do not have to create it by hand. *(Manage Server)*',
       '**`/help`**: this guide.',
-      '**Switchboard**: **`/setup` > Alerts, feeds, looks & switches > Switchboard** lists every feature with its state and lets you switch it on or off. Switching one off keeps its settings.',
+      '**Switchboard**: **`/setup` > Bot settings > Switchboard** lists every feature with its state and lets you switch it on or off. Switching one off keeps its settings.',
       '**`/botinfo`**: version, uptime and ping, with links to the support server and invite.',
       '**Fix guides** and **Permission check** in **`/setup`** explain what to do when the bot is missing a permission, and **Command rules** controls who sees which commands and how often members can use them.',
       '',
@@ -85,7 +85,7 @@ const CATEGORIES = [
   {
     id: 'community', label: 'Community tools',
     text: [
-      'Set these up in **`/setup` > Community & voice** (Suggestions, Custom replies, Scheduled posts, Stat channels, Events), **Members & roles** (Onboarding, Birthdays). Each one can be switched off by the bot owner for a server.',
+      'Set these up in **`/setup` > Community & voice** (Suggestions, Custom replies, Scheduled posts, Stat channels, Events), **Members & roles** (Birthdays). Levels, Starboard, Counting, Sticky messages and AFK are in the next topic. Each one can be switched off by the bot owner for a server.',
       '**Birthdays**: members save theirs with **`/birthday`**, friends can add one there too, and the bot posts on the day (with an optional birthday role). The same panel shows the coming birthdays and lets you lock, remove or set the time zone of yours.',
       '**Giveaways**: **`/giveaway`** opens a panel. Start a giveaway with one prize or several (each with its own winners), a length, a later start and an optional repeat. Pages cover who can enter (role, voice time, account age, time in the server, messages, roles that cannot enter or skip the rules, bonus entries), how the post looks (look A or B, colour, button text and colour, banner, your own wording for the post and the winner message, roles to ping), and extras (a minimum number of entrants, roles for winners, a message to winners, a time to claim with an automatic new winner). The same panel edits a running giveaway, ends it, deletes it without winners, rerolls any number of winners, shows who entered, and keeps templates. *(Manage Server, or a role set in /setup > Who can do what)*',
       '**Suggestions**: members post with **`/suggest new`** (a form with a title and details, and anonymous if the server allows it) and everyone votes with buttons. **`/suggest top`** and **`/suggest mine`** show the best and your own. Staff decide with the **Manage** button on each post or **`/suggestion`** (Approved, Considered, Denied, Implemented or Duplicate, with a reason), and the author is told. A server can have staff look at each one before it is posted, set limits and roles, choose the look, and give each one a discussion thread.',
@@ -93,16 +93,22 @@ const CATEGORIES = [
       '**Custom replies**: your own commands and keyword replies. Members run commands with **`/reply`**.',
       '**Scheduled posts**: a message sent once, daily, weekly or monthly. **Stat channels**: locked voice channels whose name shows a number, such as members, people online or people in voice.',
       '**Join to create**: members join a hub channel and get their own voice room. The owner of a room runs it from the message with buttons in the room\'s chat: rename, set a limit, lock, turn chat on or off, or claim it if the creator left. Staff choose the name pattern, the starting limit, room chat, blocked words and the wait between rooms in **`/setup` > Join to create**.',
-      '**Templates**: **`/setup` > Templates** (Administrator) saves this server\'s roles, categories, channels and permissions, and adds a saved one to another server. It only adds what is missing, matched by name, and never deletes or changes anything. There are five ready-made starters. A template can carry some of the bot\'s own settings, which can be undone. A server can share a template with a code or in the public library; the bot owner reviews it first.',
-      '**Onboarding**: a Get started message with optional steps for new members: accept the rules, pick roles, write an intro. It can give a role at the end.',
       '',
       'Staff can change the wording of a few messages where they are set up: the verification message (**`/setup` > Verification > Look and wording**), the Do not post in this channel warning, the welcome and leave text, and temporary voice room names. The rest of the bot\'s wording is set by the bot owner.',
     ],
   },
   {
+    id: 'levels', label: 'Levels, templates and Onboarding',
+    text: [
+      '**Levels**: **`/setup` > Levels**. Members earn xp for chatting and for time in voice, and **`/rank`** shows their card. Staff set the xp, where level-ups go, the card look and level roles at any levels. **`/leaderboard`** can rank by level. Also in Community & voice: **Starboard** (well-liked messages copied to a showcase channel), **Counting game**, **Sticky messages** (a note kept at the bottom of a channel) and **AFK notes** (**`/afk`**). **`/remind`** sends you a note later, and needs no setup.',
+      '**Templates**: **`/setup` > Templates** saves this server\'s roles, categories, channels and permissions (Manage Server), edits a saved one, and adds one to a server (Administrator). Adding shows a plan first: every role and channel can be created, kept, replaced, renamed into one you already have, or skipped, and nothing changes until you press Apply. Anything the template does not have can be deleted too, after a second confirmation and a saved snapshot, and the whole thing can be undone for a day. There are five ready-made starters, and a template can carry some of the bot\'s own settings. Share one with a code or in the searchable library (the bot owner reviews it first); like and report library templates.',
+      '**Discord Onboarding**: **`/setup` > Discord Onboarding** shows and edits Discord\'s own onboarding (Server Settings > Onboarding): the default channels and the questions new members answer, where each answer can give roles and add channels. Changes wait in a working copy until you press **Save to Discord**, and the last save can be put back for an hour. *(Manage Server and Manage Roles)*',
+    ],
+  },
+  {
     id: 'support', label: 'Tickets and applications',
     text: [
-      'Set these up in **`/setup` > Tickets & applications**. Both are off until you switch them on, and both keep your settings if you switch them off again.',
+      'Set these up in **`/setup` > Tickets & alerts**. Both are off until you switch them on, and both keep your settings if you switch them off again.',
       '',
       '**Tickets**: members press a button on a panel you post and get a private channel with your staff. You choose the categories (each with its own staff, wording and an optional form, which can have dropdowns, answer checks and questions that depend on an answer), help shown before a ticket opens, the panel look, who can close or reopen a ticket, a transcript saved when it closes, a rating, and a log of what happens. Staff claim a ticket with a button, escalate it to another team, and save a transcript as HTML, text, CSV or JSON.',
       '**`/ticket`**: `mine` lists your own tickets, `close` closes the one you are in, and staff can `add` or `remove` someone or see `stats`.',
@@ -134,7 +140,9 @@ const CATEGORIES = [
     text: [
       'Server staff can turn on **role rewards** for voice time in **`/setup` > Voice leaderboard**: pick a ladder (or make your own) and I create the roles. You can also have the leaderboard posted weekly or monthly.',
       '',
-      '**`/leaderboard`**: the voice time ranking for this server.',
+      '**`/leaderboard`**: the voice time ranking for this server, or the level ranking when levels are on.',
+      '**`/rank`**: your level card, or another member\'s.',
+      '**`/remind`**: ask me to remind you later, like `/remind me in:30m about:stretch`. **`/afk`**: leave a note for people who mention you.',
       '**`/changelog`**: what changed in the bot, newest first.',
       '**`/privacy`**: see what the bot has stored about you and delete it.',
       '**`/serverinfo`**: details about this server.',

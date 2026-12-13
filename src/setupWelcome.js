@@ -27,6 +27,7 @@ const owns = (page) => PAGES.includes(page);
 
 const TYPE = { w: 'welcome', l: 'leave' };
 const NAME = { welcome: 'Welcome', leave: 'Leave' };
+const invitesOn = (guild) => { try { return require('./features').on('invites', guild.id) && require('./inviteTracker').settings(guild.id).on; } catch { return false; } };
 
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
@@ -42,7 +43,7 @@ function summaryOf(guildId, type) {
 
 const stateOf = (c) => ((c.welcomeEnabled !== false || c.leaveEnabled !== false) ? (c.welcomeChannelId ? 'on' : 'setup') : 'off');
 
-kit.helpFor('welcome', 'Pick a channel for welcome posts, then press **Welcome post** or **Leave post** to change how each one looks. Preview shows exactly what will be posted.\n\nThe On/Off button switches both posts. Each post also has its own switch on its page.\n\nOn each post page, **Banner** puts the member\'s own profile banner behind the image (members without one keep the style you picked, and an animated banner makes an animated image).\n\nReset to default puts the look and wording of both posts back to the defaults. Channels and switches are not touched.');
+kit.helpFor('welcome', 'Pick a channel for welcome posts, then press **Welcome post** or **Leave post** to change how each one looks. Preview shows exactly what will be posted.\n\nThe On/Off button switches both posts. Each post also has its own switch on its page.\n\nOn each post page, **Banner** puts the member\'s own profile banner behind the image (members without one keep the style you picked, and an animated banner makes an animated image).\n\nReset to default puts the look and wording of both posts back to the defaults. Channels and switches are not touched.\n\n**Placeholders.** Write these in any text on a post. They are replaced when it is posted.\n`{user}` the member\'s name · `{username}` their username · `{mention}` pings them · `{server}` the server\'s name · `{count}` how many members there are · `{ordinal}` their place, like 1,204th · `{accountage}` how old their account is · `{rules}` a link to the rules channel set in Discord (or the words "the rules" if there is none)\n`{joined}` how long they were here (leave posts only)\n`{inviter}` who invited them · `{invites}` how many people that person has invited (welcome posts only, and they need Invite tracking to be on in /setup > Invite tracking)');
 
 function viewMain(guild, user, note) {
   const c = getGuildConfig(guild.id);
@@ -74,13 +75,16 @@ function viewPost(guild, type, note) {
   const o = cards.options(guild.id, type), L = letter(type);
   const hasEmbed = o.format === 'embed' || o.format === 'both';
   const postOn = getGuildConfig(guild.id)[type === 'welcome' ? 'welcomeEnabled' : 'leaveEnabled'] !== false;
+  const greyed = [!hasEmbed ? '**Edit embed** needs the format Embed or Image inside an embed' : null, !o.card ? '**Image style**, **Avatar** and **Banner** need the format Image or Image inside an embed' : null, o.format !== 'embed' ? '**Embed avatar** needs the format Embed' : null].filter(Boolean);
   const lines = [note,
     `**Format:** ${cards.FORMATS[o.format].label}`,
     o.card ? `**Image:** ${cards.STYLES[o.style].label} style · ${cards.SHAPES[o.shape].toLowerCase()} avatar · profile banner ${onOff(o.banner)} · title ${short(o.title)} · subtitle ${short(o.subtitle)}` : null,
     `**Message above:** ${short(o.message, 60)}`,
     hasEmbed ? `**Embed:** title ${short(o.embedTitle)} · text ${short(o.embedText, 50)} · footer ${short(o.embedFooter)} · colour ${o.accent ? `\`${o.accent}\`` : '*default*'}` : null,
     '',
-    '**Placeholders:** `{user}` name · `{username}` · `{mention}` · `{server}` · `{count}` · `{ordinal}` (1,204th) · `{accountage}`' + (type === 'leave' ? ' · `{joined}` (how long they were here)' : '') + ' · `{rules}`' + (type === 'welcome' ? ' · `{inviter}` (who invited them) · `{invites}` (how many invites that person has). These two need invite tracking in /setup > Invites' : ''),
+    `**Placeholders:** \`{mention}\` · \`{user}\` · \`{server}\` · \`{count}\` · \`{ordinal}\`${type === 'leave' ? ' · `{joined}`' : ''}. Press **Help** for the full list.`,
+    type === 'welcome' && !invitesOn(guild) ? '-# `{inviter}` and `{invites}` only fill in when Invite tracking is on (/setup > Invite tracking).' : null,
+    greyed.length ? `-# Greyed out: ${greyed.join(' · ')}.` : null,
   ];
 
   const formatMenu = new StringSelectMenuBuilder().setCustomId(`setup:welcome:fmt:${L}`).setPlaceholder('How should it look?')
@@ -98,7 +102,7 @@ function viewPost(guild, type, note) {
         button(`setup:welcome:shp:${L}`, `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card),
         button(`setup:welcome:bnr:${L}`, `Banner: ${onOff(o.banner)}`, ButtonStyle.Secondary, !o.card),
         button(`setup:welcome:ava:${L}`, `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, !(o.format === 'embed'))),
-      bar({ toggle: { id: `setup:welcome:pt:${L}`, on: postOn }, preview: `setup:welcome:pv:${L}`, reset: `setup:welcome:rs:${L}`, back: ['welcome', 'Back'] }),
+      bar({ toggle: { id: `setup:welcome:pt:${L}`, on: postOn }, preview: `setup:welcome:pv:${L}`, reset: `setup:welcome:rs:${L}`, help: 'welcome', back: ['welcome', 'Back'] }),
     ],
   };
 }
@@ -108,9 +112,9 @@ function messageModal(guild, type) {
   const input = (id, label, style, value, max, placeholder) => new ActionRowBuilder().addComponents(
     new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(false).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
   return new ModalBuilder().setCustomId(`setup:welcome:ctm:${letter(type)}`).setTitle(`${NAME[type]}: message and image`).addComponents(
-    input('message',  'Message above (blank = none)',        TextInputStyle.Paragraph, o.message,  cards.LIMITS.message,  '{mention} welcome to {server}!'),
+    input('message',  'Message above (blank = none)',        TextInputStyle.Paragraph, o.message,  cards.LIMITS.message,  type === 'leave' ? 'Goodbye {user}, we will miss you' : '{mention} welcome to {server}!'),
     input('title',    'Image title',                          TextInputStyle.Short,     o.title,    cards.LIMITS.title,    '{user}'),
-    input('subtitle', 'Image subtitle (blank = none)',        TextInputStyle.Short,     o.subtitle, cards.LIMITS.subtitle, 'Member {ordinal}'),
+    input('subtitle', 'Image subtitle (blank = none)',        TextInputStyle.Short,     o.subtitle, cards.LIMITS.subtitle, type === 'leave' ? '{user} has left the server' : 'Member {ordinal}'),
     input('accent',   'Accent colour (hex, blank = default)', TextInputStyle.Short,    o.accent,   7,                     '#5865F2'),
   );
 }
@@ -120,9 +124,9 @@ function embedModal(guild, type) {
   const input = (id, label, style, value, max, placeholder) => new ActionRowBuilder().addComponents(
     new TextInputBuilder().setCustomId(id).setLabel(label).setStyle(style).setRequired(false).setMaxLength(max).setPlaceholder(placeholder).setValue(String(value || '').slice(0, max)));
   return new ModalBuilder().setCustomId(`setup:welcome:etm:${letter(type)}`).setTitle(`${NAME[type]}: embed`).addComponents(
-    input('title',  'Embed title',                TextInputStyle.Short,     o.embedTitle,  cards.LIMITS.embedTitle,  'Welcome to {server}!'),
-    input('text',   'Embed text',                 TextInputStyle.Paragraph, o.embedText,   cards.LIMITS.embedText,   '{mention} just joined. You are member {ordinal}.'),
-    input('footer', 'Footer (blank = none)',      TextInputStyle.Short,     o.embedFooter, cards.LIMITS.embedFooter, 'Account created {accountage} ago'),
+    input('title',  'Embed title',                TextInputStyle.Short,     o.embedTitle,  cards.LIMITS.embedTitle,  type === 'leave' ? '{user} left' : 'Welcome to {server}!'),
+    input('text',   'Embed text',                 TextInputStyle.Paragraph, o.embedText,   cards.LIMITS.embedText,   type === 'leave' ? '{user} has left {server} after {joined}.' : '{mention} just joined. You are member {ordinal}.'),
+    input('footer', 'Footer (blank = none)',      TextInputStyle.Short,     o.embedFooter, cards.LIMITS.embedFooter, type === 'leave' ? '{count} members' : 'Account created {accountage} ago'),
   );
 }
 

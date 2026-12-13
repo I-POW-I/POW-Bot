@@ -254,11 +254,12 @@ async function endSession(userId, guildId) {
   return withLock(`vc:${guildId}:${userId}`, async () => {
     const now  = Date.now();
     const open = await selectOne(
-      'SELECT id FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
+      'SELECT id, joined_at, channel_id FROM vc_sessions WHERE user_id = ? AND guild_id = ? AND left_at IS NULL ORDER BY joined_at DESC LIMIT 1',
       [userId, guildId]
     );
     if (!open) return;
     await run('UPDATE vc_sessions SET left_at = ?, duration_ms = ? - joined_at WHERE id = ?', [now, now, open.id]);
+    require('./levels').onVoice(guildId, userId, now - Number(open.joined_at), open.channel_id).catch(err => log('WARN', 'Voice xp failed', { err }));   // xp for the time in voice, if the server uses levels
   });
 }
 

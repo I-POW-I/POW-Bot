@@ -372,7 +372,7 @@ async function viewFree(guild, note) {
   return {
     embeds: [screen({
       section: 'Free game alerts', title: 'Free game alerts', state: current ? 'on' : 'off', note,
-      intro: current ? 'Each new free game is posted as its own message. Use the buttons to follow or stop following a store.' : 'Pick a channel to start. Epic, Steam and GOG are all switched on, and you can turn any of them off.',
+      intro: current ? 'Each new free game is posted as its own message. Use the buttons to follow or stop following a store.' : 'Pick a channel and all three stores (Epic, Steam and GOG) start posting there. You can turn any of them off after.',
       fields: [['Channel', current ? chan(current.channel_id) : 'Not set'], ['Ping', current?.role_id ? role(current.role_id) : 'None'], ['Stores', stores.join('\n')]],
     })],
     components: [

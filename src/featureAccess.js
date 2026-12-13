@@ -65,7 +65,7 @@ const FIXED = {
 
 /** The /setup pages that can hand over more than most: each is still its own Allowed / Not allowed option. */
 const RISKY_PAGES = ['control', 'antinuke', 'templates', 'protection'];
-const ADMIN_PAGES = new Set(['control', 'templates']);   // these two already needed Administrator
+const ADMIN_PAGES = new Set(['control']);   // this one needs Administrator itself; Templates has its own entries below
 const PARENT = { verifylook: 'verify', panelstyle: 'panel', callcard: 'panel' };   // a page that belongs to another page
 
 let setupCache = null;
@@ -78,6 +78,16 @@ function setupAbilities() {
     if (!p.group) continue;
     const admin = ADMIN_PAGES.has(p.value);
     out[`setup:${p.value}`] = { label: p.label, detail: p.desc, area: `setup-${p.group}`, need: admin ? P.Administrator : P.ManageGuild, needText: admin ? 'Administrator' : 'Manage Server', risky: RISKY_PAGES.includes(p.value) };
+  }
+  // Templates is five entries, so a trusted moderator can have "look and save" without "apply"
+  const t = out['setup:templates'];
+  if (t) {
+    const same = { area: t.area };
+    out['setup:templates'] = { ...t, label: 'Templates: look, browse and preview', detail: 'Open the Templates page, look inside a template or the library', risky: false };
+    out['setup:templates.save'] = { ...same, label: 'Templates: save, edit and duplicate', detail: 'Save this server, edit or rename a template, make a copy', need: P.ManageGuild, needText: 'Manage Server', risky: false };
+    out['setup:templates.share'] = { ...same, label: 'Templates: share or take down', detail: 'Share a template with a code or the library, or stop sharing; make a Discord server template', need: P.Administrator, needText: 'Administrator', risky: true };
+    out['setup:templates.apply'] = { ...same, label: 'Templates: apply', detail: 'Add a template to this server: create, rename and keep roles and channels', need: P.Administrator, needText: 'Administrator', risky: true };
+    out['setup:templates.delete'] = { ...same, label: 'Templates: delete through a template', detail: 'Delete roles and channels while adding a template (asks twice, saves a copy first)', need: P.Administrator, needText: 'Administrator', risky: true };
   }
   return (setupCache = out);
 }
@@ -203,7 +213,7 @@ function setupAllowed(interaction, page) {
 }
 /** The setup pages this member may open, for the menus on the setup home. */
 function setupPagesFor(interaction) {
-  return Object.keys(setupAbilities()).filter(k => canInteraction(interaction, k)).map(k => k.slice('setup:'.length));
+  return Object.keys(setupAbilities()).filter(k => !k.includes('.') && canInteraction(interaction, k)).map(k => k.slice('setup:'.length));
 }
 
 // ---------- commands ----------
@@ -227,7 +237,7 @@ function commandDenied(interaction) {
 
 // ---------- editing ----------
 const presetKeys = {
-  moderators: () => ['mod.warn', 'mod.timeout', 'mod.kick', 'mod.ban', 'mod.purge', 'mod.channel', 'tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tools.raid', 'tools.members', 'people.verify', 'people.reject', 'setup:moderation', 'setup:automod', 'setup:logs'],
+  moderators: () => ['mod.warn', 'mod.timeout', 'mod.kick', 'mod.ban', 'mod.purge', 'mod.channel', 'tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tools.raid', 'tools.members', 'people.verify', 'people.reject', 'setup:automod', 'setup:logs'],
   support: () => ['tickets.claim', 'tickets.close', 'tickets.people', 'tickets.edit', 'tickets.transcript', 'tickets.stats', 'apps.review', 'apps.history'],
   events: () => ['event', 'giveaway', 'poll', 'suggestion', 'setup:events'],
 };

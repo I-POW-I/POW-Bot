@@ -27,12 +27,13 @@ const verification = require('./verification');
 const alertsKit = require('./setupAlerts');
 const leaderboardKit = require('./setupLeaderboard');
 const checkpointKit = require('./setupCheckpoint');
-const moderationKit = require('./setupModeration');
 const welcomeKit = require('./setupWelcome');
 const protectKit = require('./setupProtect');
 const logsKit = require('./setupLogs');
 const displayKit = require('./setupDisplay');
 const wrappedKit = require('./setupWrapped');
+const levelsKit = require('./setupLevels');
+const utilitiesKit = require('./setupUtilities');
 const rolesKit = require('./setupRoles');
 const tempVoiceKit = require('./setupTempVoice');
 const feedsKit = require('./setupFeeds');
@@ -55,7 +56,7 @@ const builderKit = require('./setupBuilder');
 const switchesKit = require('./setupSwitches');
 const protectionKit = require('./setupProtection');
 const botPermissions = require('./botPermissions');
-const KITS = [alertsKit, leaderboardKit, checkpointKit, moderationKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit, groupsKit];                 // pages that live in their own files
+const KITS = [levelsKit, utilitiesKit, alertsKit, leaderboardKit, checkpointKit, welcomeKit, protectKit, logsKit, displayKit, wrappedKit, rolesKit, tempVoiceKit, feedsKit, templatesKit, birthdaysKit, safetyKit, communityKit, wordingKit, onboardingKit, autoRoleKit, verifyLookKit, fixesKit, commandsKit, protectionKit, voiceKit, ticketsKit, applicationsKit, invitesKit, builderKit, switchesKit, groupsKit];                 // pages that live in their own files
 const kitFor = (page) => KITS.find(k => k.owns(page));
 const {
   GREEN, AMBER, RED, ephemeral, chan, role, onOff, noteBad, noteGood,
@@ -71,13 +72,12 @@ const PAGES = [
   { value: 'welcome',   label: 'Welcome & leave',            emoji: '👋', desc: 'Welcome and leave posts, welcome message', group: 'members' },
   { value: 'autorole',  label: 'Auto roles',                 emoji: '🎖️', desc: 'Roles every new member gets, and when', group: 'members' },
   { value: 'verify',    label: 'Verification',               emoji: '🔐', desc: 'Verified role, human check, quarantine, auto-kick', group: 'members' },
-  { value: 'onboarding', label: 'Onboarding',               emoji: '🚪', desc: 'A Get started message: rules, roles, intro', group: 'members' },
-  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Roles that can run the bot, with Allowed and Not allowed options', group: 'safety' },
-  { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts', group: 'alerts' },
-  { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS', group: 'alerts' },
-  { value: 'free',      label: 'Free game alerts',           emoji: '🎁', desc: 'Epic Games Store and Steam free games', group: 'alerts' },
+  { value: 'onboarding', label: 'Discord Onboarding',       emoji: '🚪', desc: 'The questions and default channels new members see', group: 'members' },
+  { value: 'control',   label: 'Who can do what',            emoji: '🛡️', desc: 'Roles that can run the bot, with Allowed and Not allowed options', group: 'bot' },
+  { value: 'streamers', label: 'Streamer alerts',            emoji: '📺', desc: 'Twitch / Kick / YouTube live alerts', group: 'support' },
+  { value: 'updates',   label: 'Game update alerts',         emoji: '🎮', desc: 'Patch notes: Steam, Minecraft, Riot, RSS', group: 'support' },
+  { value: 'free',      label: 'Free game alerts',           emoji: '🎁', desc: 'Epic Games Store and Steam free games', group: 'support' },
   { value: 'leaderboard', label: 'Voice leaderboard',      emoji: '🏆', desc: 'Top voice time and optional role rewards', group: 'community' },
-  { value: 'moderation', label: 'Moderation',                emoji: '🔨', desc: 'Mod log and the moderation commands', group: 'safety' },
   { value: 'checkpoint', label: 'Security Check Point',    emoji: '🚧', desc: 'A trap channel that catches spam bots and hacked accounts', group: 'safety' },
   { value: 'raid',      label: 'Raid protection',           emoji: '🛑', desc: 'Join-burst detection, raid mode, account age gate', group: 'safety' },
   { value: 'automod',   label: 'AutoMod',                    emoji: '🤖', desc: 'Invites, scam links, spam, mentions, words, strikes', group: 'safety' },
@@ -86,26 +86,31 @@ const PAGES = [
   { value: 'birthdays', label: 'Birthdays',                  emoji: '🎂', desc: 'Birthday posts, who can add one, the role and the look', group: 'members' },
   { value: 'antinuke',  label: 'Anti-nuke',                  emoji: '🛡️', desc: 'Limits, snapshots, panic lockdown', group: 'safety' },
   { value: 'digest',    label: 'Staff digest',               emoji: '📋', desc: 'A weekly summary for staff', group: 'safety' },
-  { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel', group: 'alerts' },
+  { value: 'feeds',     label: 'Feeds',                      emoji: '📰', desc: 'Reddit, RSS and YouTube posts in a channel', group: 'support' },
   { value: 'community', label: 'Community tools',           emoji: '🧩', desc: 'Suggestions, replies, scheduled posts, stat channels, events', group: null },
+  { value: 'levels',    label: 'Levels',                     emoji: '📈', desc: 'xp, the rank card, level roles and the level leaderboard', group: 'community' },
+  { value: 'starboard', label: 'Starboard',                  emoji: '⭐', desc: 'Copy well-liked messages to a showcase channel', group: 'community' },
+  { value: 'counting',  label: 'Counting game',              emoji: '🔢', desc: 'A channel where everyone counts up together', group: 'community' },
+  { value: 'sticky',    label: 'Sticky messages',            emoji: '📌', desc: 'A message the bot keeps at the bottom of a channel', group: 'community' },
+  { value: 'afk',       label: 'AFK notes',                  emoji: '💤', desc: 'The /afk command and replies when someone is mentioned', group: 'community' },
   { value: 'wrapped',   label: 'Wrapped',                    emoji: '🎊', desc: 'Message counting and the December Server Wrapped post', group: 'community' },
-  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Images or embeds, accent colour, time zone and clock', group: 'alerts' },
-  { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted', group: 'alerts' },
+  { value: 'display',   label: 'Display',                    emoji: '🎨', desc: 'Images or embeds, accent colour, time zone and clock', group: 'bot' },
+  { value: 'announce',  label: 'Announcements',              emoji: '📣', desc: 'Where bot news and changelogs are posted', group: 'bot' },
   { value: 'suggest',   label: 'Suggestions',                emoji: '💡', desc: 'A channel where members post ideas and vote', group: 'community' },
   { value: 'replies',   label: 'Custom replies',             emoji: '💬', desc: 'Your own commands and keyword replies', group: 'community' },
   { value: 'autopost',  label: 'Scheduled posts',            emoji: '📣', desc: 'Announcements once, daily, weekly or monthly', group: 'community' },
   { value: 'statchan',  label: 'Stat channels',              emoji: '📊', desc: 'Channels that show member counts and more', group: 'community' },
   { value: 'events',    label: 'Events',                     emoji: '📅', desc: 'Where event reminders are posted', group: 'community' },
   { value: 'builder',   label: 'Message builder',            emoji: '✏️', desc: 'Design your own messages with buttons and post them', group: 'community' },
-  { value: 'invites',   label: 'Invites',                    emoji: '💌', desc: 'Who invited whom, invite counts, rewards and personal links', group: 'community' },
+  { value: 'invites',   label: 'Invite tracking',                    emoji: '💌', desc: 'Who invited whom, invite counts, rewards and personal links', group: 'members' },
   { value: 'tickets',   label: 'Tickets',                    emoji: '🎫', desc: 'Ticket panels, private channels, transcripts, ratings', group: 'support' },
   { value: 'applications', label: 'Applications',            emoji: '📝', desc: 'Staff and role applications, reviewed by your team', group: 'support' },
-  { value: 'switches',  label: 'Switchboard',                emoji: '🎚️', desc: 'Every feature on one page: switch it on or off', group: 'alerts' },
+  { value: 'switches',  label: 'Switchboard',                emoji: '🎚️', desc: 'Every feature on one page: switch it on or off', group: 'bot' },
   { value: 'check',     label: 'Permission check',           emoji: '🔍', desc: 'What the bot is missing, and how to fix it', group: 'safety' },
   { value: 'protection', label: 'Protection levels',         emoji: '🧱', desc: 'Pick how strict the safety settings are in one go', group: 'safety' },
-  { value: 'fixes',     label: 'Fix guides',                 emoji: '🧰', desc: 'Step by step help for common problems', group: 'safety' },
-  { value: 'templates', label: 'Templates',                  emoji: '📋', desc: 'Save this server\'s layout, or add a ready-made one', group: 'alerts' },
-  { value: 'commands',  label: 'Command rules',              emoji: '⌨️', desc: 'Which commands people can use, and cooldowns', group: 'safety' },
+  { value: 'fixes',     label: 'Fix guides',                 emoji: '🧰', desc: 'Step by step help for common problems', group: 'bot' },
+  { value: 'templates', label: 'Templates',                  emoji: '📋', desc: 'Save, share, search and add layouts of roles and channels', group: 'bot' },
+  { value: 'commands',  label: 'Command rules',              emoji: '⌨️', desc: 'Which commands people can use, and cooldowns', group: 'bot' },
 ];
 
 /** The menus on the setup home: one per group, so every section is one pick away. A page with no group (the old Community tools hub) is only used for the checklist. */
@@ -113,8 +118,8 @@ const GROUPS = [
   { id: 'members',   label: 'Members & roles',        emoji: '👋' },
   { id: 'safety',    label: 'Safety & moderation',    emoji: '🛡️' },
   { id: 'community', label: 'Community & voice',      emoji: '💬' },
-  { id: 'support',   label: 'Tickets & applications', emoji: '🎫' },
-  { id: 'alerts',    label: 'Alerts, feeds, looks & switches', emoji: '📣' },
+  { id: 'support',   label: 'Tickets & alerts',       emoji: '🎫' },
+  { id: 'bot',       label: 'Bot settings',           emoji: '⚙️' },
 ];
 
 
@@ -146,13 +151,12 @@ async function summary(guild) {
     { key: 'welcome', core: true,  done: exists(c.welcomeChannelId),               text: c.welcomeChannelId ? `${chan(c.welcomeChannelId)} · welcome ${onOff(c.welcomeEnabled !== false)}` : 'Choose a welcome channel' },
     { key: 'autorole', core: false, done: ((c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id))).length > 0, text: (c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).length ? `${(c.welcomeRoleIds || []).filter(id => guild.roles.cache.has(id)).map(role).join(' ')} · ${require('./welcome').WHEN[require('./welcome').whenOf(c)].label.toLowerCase()}${vs.roleId ? ' · not given while verification is on' : ''}` : 'None. Give every new member a role, like Member' },
     { key: 'verify',  core: false, done: !!(vs.roleId && vs.messageId),            text: !vs.roleId ? 'Off. Optional: Discord\'s own rules screening and onboarding can do this job' : !vs.messageId ? 'Role set — post the verification message' : `${role(vs.roleId)} · ${vs.mode === 'captcha' ? 'human check' : 'button'}` },
-    { key: 'onboarding', core: false, done: require('./onboarding').settings(guild.id).on, text: require('./onboarding').settings(guild.id).on ? `On · ${require('./onboarding').steps(guild).length} step${require('./onboarding').steps(guild).length === 1 ? '' : 's'}` : 'Off. Rules, roles and an intro for new members' },
+    { key: 'onboarding', core: false, done: !!require('./discordOnboarding').lastSeen(guild)?.enabled, text: (() => { const o = require('./discordOnboarding').lastSeen(guild); return o ? `Discord's onboarding ${o.enabled ? 'on' : 'off'} · ${o.questions} question${o.questions === 1 ? '' : 's'}` : 'Open it to see Discord\'s onboarding and edit its questions'; })() },
     { key: 'control', core: false, done: require('./featureAccess').groupsOf(guild.id).length > 0, text: require('./featureAccess').groupsOf(guild.id).length ? `${require('./featureAccess').groupsOf(guild.id).length} bot manager role setup${require('./featureAccess').groupsOf(guild.id).length === 1 ? '' : 's'}` : 'None. People with Manage Server can use everything. Add roles with their own Allowed and Not allowed options' },
     { key: 'streamers', core: false, done: streamers > 0,                          text: streamers ? `${streamers} streamer(s) watched` : 'None yet' },
     { key: 'updates', core: false, done: games > 0,                                text: games ? `${games} game(s) watched` : 'None yet' },
     { key: 'free',    core: false, done: free > 0,                                 text: free ? `${free} on` : 'Off' },
     { key: 'leaderboard', core: false, done: lbs.rewards,                        text: lbs.rewards ? `Rewards on · ${lbs.tiers.length} tiers` : 'Leaderboard on · rewards off' },
-    { key: 'moderation', core: false, done: !!getLogChannel(guild.id, 'modlog'), text: getLogChannel(guild.id, 'modlog') ? `Mod log ${chan(getLogChannel(guild.id, 'modlog'))}` : 'Choose a mod log channel' },
     { key: 'checkpoint', core: false, done: cps.enabled && exists(cps.channelId), text: cps.enabled && exists(cps.channelId) ? `On · ${chan(cps.channelId)} · ${cps.caught} caught` : 'Off. Catches spam bots and hacked accounts' },
     { key: 'raid', core: false, done: rds.enabled || rds.gateEnabled, text: rds.active ? '🔴 Raid mode is ON' : rds.enabled ? `On · ${rds.joins} joins in ${rds.seconds}s` : rds.gateEnabled ? 'Age gate on' : 'Off. Protects against join floods' },
     { key: 'automod', core: false, done: ams.enabled && amFilters > 0, text: ams.enabled ? `On · ${amFilters} filter${amFilters === 1 ? '' : 's'}` : 'Off. Invite, scam, spam and word filters' },
@@ -412,6 +416,7 @@ async function handleInteraction(interaction, client) {
   const { guild } = interaction;
   if (!guild) { await interaction.reply({ content: 'Use `/setup` inside a server.', flags: ephemeral }); return true; }
   const [, page, action, arg] = id.split(':');
+  if (page === 'mk') return await require('./channelMakers').handle(interaction);   // the "Make #name for me" buttons (src/channelMakers.js)
   const access = require('./featureAccess');
   if (!access.setupAllowed(interaction, page === 'home' && action === 'go' ? interaction.values?.[0] : page)) {
     await interaction.reply({ content: 'You need the **Manage Server** permission, or a bot manager role that allows this part of setup.', flags: ephemeral });

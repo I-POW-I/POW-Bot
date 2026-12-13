@@ -220,7 +220,7 @@ function diagnose(guild) {
   const need = ACTIONS[s.action].needs;
   if (!me.permissions.has(P[need])) problems.push(`**${ACTIONS[s.action].label}** needs the **${NEEDS_LABEL[need]}** permission, which I don't have.`);
   const logId = s.logChannelId || require('./logs').channelOf(guild.id, 'botTrap');
-  if (!logId) problems.push('No log channel is set, so catches will not be logged. Choose one below, or set a Bot protection or Moderation log in **Logs**.');
+  if (!logId) problems.push('No log channel is set, so catches will not be logged. Choose one below, or set a Bot protection or Moderation actions log in **Logs**.');
   else if (!require('./logs').enabled(guild.id, 'botTrap')) problems.push('Do not post catches are switched off in **Logs** > Bot protection, so they will not be logged.');
   else {
     const lc = guild.channels.cache.get(logId);

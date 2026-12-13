@@ -16,23 +16,29 @@ const MOD = ['ban', 'kick', 'softban', 'timeout', 'untimeout', 'unban', 'warn', 
 const LIST = [
   { key: 'streamerAlerts',  label: 'Streamer alerts',        desc: 'Twitch, Kick and YouTube live posts',                  commands: ['streamers'] },
   { key: 'feeds',           label: 'Feeds',                  desc: 'Reddit, RSS and YouTube posts in a channel',           commands: [] },
-  { key: 'serverTemplates', label: 'Server templates',       desc: 'Save a server\'s layout and add ready-made ones',       commands: [] },
+  { key: 'serverTemplates', label: 'Templates',              desc: 'Save a server\'s layout and add ready-made ones',       commands: [] },
   { key: 'gameAlerts',      label: 'Game alerts',            desc: 'Free games and patch notes',                           commands: ['game-updates', 'free-games'] },
   { key: 'autoMod',         label: 'AutoMod',                desc: 'The message filters',                                  commands: [] },
   { key: 'raidProtection',  label: 'Raid protection',        desc: 'Join floods, raid mode, account age gate',             commands: ['raidmode'] },
   { key: 'checkpoint',      label: 'Security Check Point',   desc: 'The trap channel',                                     commands: [] },
   { key: 'cardPanels',      label: 'Image panels',           desc: 'Images instead of embeds for the panel, member images and posts', commands: [], lockable: false },
   { key: 'modernPanels',    label: 'Container screens',      desc: 'The /setup and /owner screens as containers (Discord\'s Components V2) instead of embeds', commands: [], lockable: false },
-  { key: 'welcome',         label: 'Welcome and leave',      desc: 'Welcome and leave posts, welcome DMs, join roles',     commands: [] },
-  { key: 'onboarding',      label: 'Onboarding',             desc: 'The Get started message: rules, roles, intro',        commands: [] },
+  { key: 'welcome',         label: 'Welcome & leave',        desc: 'Welcome and leave posts, welcome DMs, join roles',     commands: [] },
+  { key: 'levels',          label: 'Levels',                 desc: 'xp from chatting and voice, the rank card, level roles and the level leaderboard', commands: ['rank'] },
+  { key: 'reminders',       label: 'Reminders',              desc: 'The /remind command',                                  commands: ['remind'] },
+  { key: 'afk',             label: 'AFK notes',              desc: 'The /afk command and the replies to mentions',         commands: ['afk'] },
+  { key: 'starboard',       label: 'Starboard',              desc: 'Copies well-liked messages to a showcase channel',     commands: [] },
+  { key: 'counting',        label: 'Counting game',          desc: 'A channel where everyone counts up together',          commands: [] },
+  { key: 'stickyMessages',  label: 'Sticky messages',        desc: 'A message the bot keeps at the bottom of a channel',   commands: [] },
+  { key: 'onboarding',      label: 'Discord Onboarding',    desc: 'Editing Discord\'s onboarding questions and default channels', commands: [] },
   { key: 'verification',    label: 'Verification',           desc: 'Joining checks, the verified role, auto-kick',         commands: [] },
-  { key: 'serverLogs',      label: 'Server logs',            desc: 'Voice, message, member and server logs',               commands: [] },
-  { key: 'voiceControl',    label: 'Voice control',          desc: 'The /voice command and the Join, Move and Leave buttons on the panel and the call card', commands: ['voice'] },
+  { key: 'serverLogs',      label: 'Logs',                  desc: 'Voice, message, member and server logs',               commands: [] },
+  { key: 'voiceControl',    label: 'Voice panel',          desc: 'The /voice command and the Join, Move and Leave buttons on the panel and the call card', commands: ['voice'] },
   { key: 'leaderboard',     label: 'Voice leaderboard',      desc: 'The leaderboard command and scheduled posts',          commands: ['leaderboard'] },
   { key: 'wrapped',         label: 'Wrapped',                desc: 'The December Server Wrapped post',                     commands: [] },
   { key: 'birthdays',       label: 'Birthdays',              desc: 'The birthday command, posts and the birthday role',   commands: ['birthday'] },
-  { key: 'antiNuke',        label: 'Anti-nuke and snapshots', desc: 'Limits on mass deletes and bans, snapshots, panic lockdown', commands: ['lockdown', 'snapshot'] },
-  { key: 'serverHealth',    label: 'Server health and digest', desc: 'The health report and the weekly staff digest',  commands: ['serverhealth'] },
+  { key: 'antiNuke',        label: 'Anti-nuke',              desc: 'Limits on mass deletes and bans, snapshots, panic lockdown', commands: ['lockdown', 'snapshot'] },
+  { key: 'serverHealth',    label: 'Staff digest',           desc: 'The weekly staff digest and the health report',  commands: ['serverhealth'] },
   { key: 'giveaways',       label: 'Giveaways',              desc: 'The giveaway command and entry buttons',               commands: ['giveaway'] },
   { key: 'suggestions',     label: 'Suggestions',            desc: 'Suggestion posts and voting',                          commands: ['suggest', 'suggestion'] },
   { key: 'customReplies',   label: 'Custom replies',         desc: 'Custom commands and keyword replies',                  commands: ['reply'] },
@@ -52,7 +58,7 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', tickets: 'tickets', applications: 'applications', invites: 'invites', builder: 'messageBuilder', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', levels: 'levels', starboard: 'starboard', counting: 'counting', sticky: 'stickyMessages', afk: 'afk', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', tickets: 'tickets', applications: 'applications', invites: 'invites', builder: 'messageBuilder', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
 

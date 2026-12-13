@@ -46,7 +46,7 @@ function viewRaid(guild, user, note) {
       ['Detection', s.enabled ? `On: ${s.joins} joins in ${s.seconds}s` : 'Off'],
       ['Account age gate', s.gateEnabled ? `On: under ${plural(s.gateDays, 'day')}: ${raid.ACTIONS[s.gateAction].label.toLowerCase()}` : 'Off'],
       ['When a raid is detected', s.response === 'mode' ? `Start raid mode: ${raid.describeMode(s)}` : 'Alert staff only'],
-      ['Alerts go to', `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`],
+      ['Alerts go to', `${s.alertChannelId ? chan(s.alertChannelId) : '*your Bot protection log (or Moderation actions log)*'}${require('./logs').enabled(guild.id, 'botRaid') ? '' : ' · **switched off** in Logs'}${s.pingRoleId ? ` · pings ${role(s.pingRoleId)}` : ''}`],
       ['So far', `${plural(s.raids, 'raid')} handled · ${plural(s.caught, 'member')} actioned`],
     ],
   });
@@ -171,7 +171,7 @@ function viewAutomod(guild, user, note) {
     intro: 'Filters that check every message and deal with the ones that break your rules. Staff, exempt roles and exempt channels are never touched.',
     fields: [
       ['Messages dealt with', String(s.caught)],
-      ['Logged in', `${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}${require('./logs').enabled(guild.id, 'botAutomod') ? '' : ' · **switched off** in Logs'}`],
+      ['Logged in', `${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation actions log)*'}${require('./logs').enabled(guild.id, 'botAutomod') ? '' : ' · **switched off** in Logs'}`],
       ['Strikes', s.strikes ? `${s.strikes} strikes in ${plural(s.strikeMinutes, 'minute')} means a timeout of ${automod.TIMEOUTS[s.strikeTimeout]}` : 'Off'],
       ['Filters', Object.entries(automod.FILTERS).map(([k, f]) => `${s.filters[k].on ? 'On' : 'Off'} · ${f.label}: ${automod.filterSummary(s.filters[k], k)}`).join('\n').slice(0, 1000)],
     ],
@@ -220,7 +220,7 @@ function viewGeneral(guild, note) {
   const exemptRoles = new RoleSelectMenuBuilder().setCustomId('setup:automod:xroles').setPlaceholder('Roles AutoMod ignores (optional)').setMinValues(0).setMaxValues(10);
   if (roles.length) exemptRoles.setDefaultRoles(...roles);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('AutoMod · general').setDescription([note,
-    `**Log channel:** ${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation log)*'}. Every message removed is logged here with what was said.`,
+    `**Log channel:** ${s.logChannelId ? chan(s.logChannelId) : '*your Bot protection log (or Moderation actions log)*'}. Every message removed is logged here with what was said.`,
     `**Ignored roles:** ${roles.length ? roles.map(role).join(' ') : '*none*'}`, `**Ignored channels:** ${chans.length ? chans.map(chan).join(' ') : '*none*'}`,
     `**Notice in the channel:** ${onOff(s.notice)}. A short message that disappears after 8 seconds, so everyone knows what the rule is.`,
     'The server owner and anyone with a staff permission are always ignored.'].join('\n'));

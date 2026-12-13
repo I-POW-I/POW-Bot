@@ -1,5 +1,70 @@
 # Changelog
 
+## 5.27.0
+
+A big update: templates you can fully control and share, Discord's own Onboarding managed from the bot, Moderation folded into Logs, a better voice panel, free game alerts that find Steam giveaways again, and a set of member features (levels, reminders, AFK, starboard, counting, sticky messages). Two files are removed (`src/onboarding.js` and `src/setupModeration.js`). Two new database steps (19 and 20) run by themselves and only add tables and columns. There are three new slash commands (`/rank`, `/afk`, `/remind`): the bot registers them when it starts. No new permission or Developer Portal change is needed, but Discord's Onboarding needs Manage Server and Manage Roles, which the invite already includes.
+
+**Setup**
+
+- **"Make it for me" next to every channel picker.** Wherever /setup asks you to choose a channel (welcome, leave, free games, streamers, game updates, feeds, the voice leaderboard and panel, Role menus, Verification, Suggestions, Scheduled posts, Events, Announcements, Wrapped, Levels, Starboard, Counting, the logs, the ticket and application panels and more) there is now a **Make #name for me** button. It shows the channel, lets you rename it and choose its category, makes it, and then saves it exactly as if you had picked it yourself. Channels only the bot should write in are read-only for everyone else, and channels meant for staff (raid alerts, AutoMod log, digest, logs) can be seen only by you, administrators and the bot until you give your staff access in Discord. Pages that already had their own "make" button keep that one. The channels it makes are remembered like the other channels the bot makes.
+- **Tickets: Where things go.** The ticket log and transcript channels were set in six places. They are now chosen on one screen, **Where things go**, which also lists each event's own log channel and each ticket type's own places. The main ticket page and Log events link to it instead of repeating the picker.
+- **Welcome and Leave posts.** The long list of placeholders is now one short line with the full list under **Help**. A page says why a button is greyed out (for example, Edit embed needs the Embed format), says when `{inviter}` and `{invites}` need Invite tracking, and the Leave forms show hints that fit a leave post.
+- **A clearer home menu.** Five menus: Members & roles, Safety & moderation, Community & voice, **Tickets & alerts** (tickets, applications and the alert pages) and **Bot settings** (who can do what, command rules, Display, Announcements, Switchboard, Templates and Fix guides). Invites moved to Members & roles. Who can do what still works per page, so nothing changes for the people who already have access.
+- **One name for each feature.** The menu, the page title and the Switchboard now use the same name: Welcome & leave, Raid protection, Invite tracking, Wrapped, Anti-nuke, Staff digest, Discord Onboarding, Voice leaderboard. The Switchboard also lists Levels, Starboard, Counting game, Sticky messages and AFK notes.
+
+**Templates**
+
+- **A plan before anything changes.** Adding a template now shows every role and channel with a choice: **Create**, **Keep** what you have, **Replace** (change the existing one to match), **Rename** (an item you already have becomes the template's item, with its messages and members), **Replace with a new one and delete the old**, or **Skip**. Nothing is touched until you press Apply. A clash with Discord's limits is said before it starts.
+- **Deleting is possible, and careful.** Items that are in your server but not in the template can be marked for deletion on their own screen. Administrators can do it, with a second confirmation, and the bot saves a snapshot first. The server owner can switch it to owner-only on the Templates page ("Who can do what" screen). Everything is done in a safe order (roles, renames and changes, new items, deletes last) and can be undone for a day.
+- **Full control of your own templates.** Save the server and tick what goes in (roles, channels, bot settings, name, categories). Open a saved template to rename, move, add or take out single roles and channels, and rename the template.
+- **Sharing.** A code to give to anyone. Sharing in the public library is optional, and nothing is shared until the bot owner has looked at it (in /owner > Templates). A shared template can be taken down and its code stops working at once.
+- **A library.** Search by words, filter by category, sort (most used, most liked, newest, recently updated, smallest), look inside before adding, like a template (once per server), report one, and see which ones are Featured. Five ready-made starters are included. Discord's own server templates (discord.new links) can be read, and one can be made from your server.
+- Who may do what is split: with Manage Server a person can browse, look inside, save, edit and copy templates. Adding a template to the server, sharing and deleting need Administrator.
+
+**Discord Onboarding (replaces the bot's own "Onboarding")**
+
+- The old "Get started" message clashed with Discord's own Onboarding, so it is gone. **/setup > Discord Onboarding** now reads and edits the real thing: the default channels, the questions, and for each answer the roles and channels it gives. Edit as much as you like, then press **Save to Discord**: nothing reaches Discord before that, and the bot refuses to save over a change someone made in Discord's settings after you opened it.
+- Ready-made question sets (games, pronouns, region, why they joined), the 7 channels and 5 open to everyone rule that Discord needs before Onboarding can be on, with a checklist, and **Put it back as it was** for an hour after saving.
+- Roles with powerful permissions are never offered as answers.
+- If the bot cannot read Onboarding (the server is not a Community server, or a permission is missing), the page says so and stays read-only instead of failing.
+- Auto roles now shows whether Discord's Onboarding is on, and warns when roles are waiting for it and it is off.
+- When the bot starts, the old Get started message is removed from the channel it was posted in and its saved settings are cleared. Old buttons that are still around answer that they are no longer used.
+
+**Logs**
+
+- **Moderation is part of Logs.** The separate Moderation page is gone (`src/setupModeration.js` is deleted). Its settings are on the Logs page, with a case count, a Tell-members switch (members are told when they get a warning, timeout, kick or ban) and a warning when the bot lacks a permission.
+- Wording: "All 10 events on" instead of "10 of 10 kinds on", and the log audit says how many logs have no channel and how many events are off. Its lists end with "…and N more" instead of stopping in the middle of a word.
+
+**Voice panel**
+
+- The drop-down on the panel was being ignored, so the buttons people use most are now buttons: Join, Move, Leave, **Leaderboard** and **My card**. Busy times, Weekly recap, Server Wrapped, My Wrapped and User lookup are in a **More** drop-down that says what is inside it. A server that chose its own buttons earlier keeps exactly the look it has.
+- **/setup > Voice panel > Look** has a Buttons picker, a More menu picker and a Look picker. Taking a button off the panel puts it in the menu.
+
+**Levels, rank card and more**
+
+- **Levels.** Members earn xp by chatting (once per wait, so spamming does not help) and by time in voice (the AFK channel never counts, and a visit counts for at most 8 hours). **/rank** shows a picture card with level, rank, xp bar, messages and time in voice. **/leaderboard** can rank by level, and the voice leaderboard has a button to switch. Off until a server switches it on.
+- **Level roles.** As many as you like, each at its own level. Keep every earlier role or only the highest. Roles with powerful permissions, bot roles and roles above the bot are refused, and the page names what is wrong. **Give roles now** fixes everyone.
+- Setup: xp per message and the wait, xp per minute in voice, channels and roles that earn nothing, where level-ups go (the channel, one channel, a private message or nowhere), the level-up message, the card background and accent colour, and a Members screen to set or reset someone's level or start everyone over.
+- **/remind** (`me`, `list`, `cancel`): a note to yourself, sent back in a private message or in the channel, from 10 seconds to a year, 25 waiting at a time. A reminder in a channel can only ping the person who set it.
+- **/afk**: a short note. People who mention you see it, and it comes off when you write again. Off until a server turns it on.
+- **Starboard**: messages with enough reactions of your emoji are copied to a showcase channel and removed again if the reactions drop. Nothing from private or age-restricted channels is ever copied.
+- **Counting game**: everyone counts up together in one channel. A wrong number or the same person twice starts again (or the message is deleted, your choice). The best count is kept.
+- **Sticky messages**: a note the bot keeps at the bottom of up to 10 channels.
+- Each of these has its own page under **Community & voice** and its own switch in the Switchboard. Levels, reminders and AFK notes are part of **/privacy**, so a member can see and delete their numbers,.
+
+**Fixes and wording**
+
+- **Steam giveaways were being missed.** The bot only looked at the games Steam features on its store lists, so a publisher giving a game away (for example Call of Juarez: Gunslinger) never showed up. It now also searches Steam's own store for games on sale at 100% off, and checks each one against Steam's price information before posting, so only real "free to keep" games are posted (no DLC, demos or half-price deals).
+- If one of Steam's lists can't be reached, the other still works, and the log says which one failed.
+- Games found this way don't show an "Offer ends" time, because Steam doesn't give one for them.
+- Free game alerts: "Pick a channel and all three stores (Epic, Steam and GOG) start posting there. You can turn any of them off after."
+- Auto roles: the button "Remove all" is now "Clear the lists", so it does not sound like it takes roles from members.
+- Anti-nuke: "Save a copy when an attack starts" says what it does.
+- Join to create: "Block bad words in room names" instead of "AutoMod words".
+- Security Check Point: Softban says what it does (ban, then unban straight away, which deletes their recent messages).
+- Fix guides: the back button says "Back".
+- **The voice panel no longer retries forever.** When the channel (or the message) of a server's voice panel is deleted in Discord, the bot used to fail to update it every minute. It now forgets the panel; **/setup > Voice panel** shows "Not posted" and can post it again.
+
 ## 5.26.1
 
 A fix for the profile banner on welcome and leave images, which found no banner for members who had one.

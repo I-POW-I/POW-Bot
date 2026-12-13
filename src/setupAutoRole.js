@@ -27,14 +27,16 @@ const input = (id, label, value, placeholder) => row(new TextInputBuilder().setC
 const roleList = (guild, ids) => ids.filter(id => guild.roles.cache.has(id)).map(id => { const why = guard.refusal(guild, guild.roles.cache.get(id)); return `${why ? '⚠️' : '✅'} ${role(id)}${why ? `: ${why}` : ''}`; });
 const minutesText = (m) => (m % 60 === 0 && m >= 60 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minute${m === 1 ? '' : 's'}`);
 
-function viewAutoRole(guild, user, note, sub = null) {
+async function viewAutoRole(guild, user, note, sub = null) {
+  const onb = sub ? null : await require('./discordOnboarding').summaryLine(guild);
   const s = ar.settings(guild.id), humans = s.humans.filter(id => guild.roles.cache.has(id)), bots = s.bots.filter(id => guild.roles.cache.has(id));
   const when = s.when, verifying = s.verifying;
   const warnings = [
     verifying && when !== 'verified' ? '⚠️ **Verification is switched on, so these roles are not given.** Verification decides who gets which role. Pick **After they pass verification** to give them once someone passes it, or turn Verification off.' : null,
     !verifying && when === 'verified' ? '⚠️ **Verification is not set up, so nobody gets these roles.** Set it up under **Verification**, or pick another time.' : null,
     !verifying && humans.length && when === 'join' ? 'ℹ️ If you use Discord\'s rules screening, pick **After they accept the rules**: a role given the moment someone joins skips the screening.' : null,
-    !verifying && humans.length && (when === 'onboarding' || when === 'both') ? 'ℹ️ This waits for Discord\'s onboarding, so onboarding must be switched on in Server Settings > Onboarding. If it is off nobody will get the roles.' : null,
+    !verifying && humans.length && (when === 'onboarding' || when === 'both') && onb && onb.ok && !onb.enabled ? 'ℹ️ This waits for Discord\'s onboarding, and onboarding is **off**, so nobody gets the roles. Turn it on in /setup > Discord Onboarding.' : null,
+    !verifying && humans.length && (when === 'onboarding' || when === 'both') && !(onb && onb.ok) ? 'ℹ️ This waits for Discord\'s onboarding, so onboarding must be switched on in Server Settings > Onboarding. If it is off nobody will get the roles.' : null,
   ];
 
   if (sub === 'bots') {
@@ -70,6 +72,7 @@ function viewAutoRole(guild, user, note, sub = null) {
     fields: [
       ['Roles for people', lines.length ? lines.join('\n') : 'None'],
       ['They get them', `${welcome.WHEN[when].label}\n${welcome.WHEN[when].desc}`],
+      ['Discord\'s onboarding', onb ? onb.line : 'Not read'],
       ['Roles for bots', bots.length ? bots.map(role).join(' ') : 'None'],
       ['Also', extras.length ? extras.join(' · ') : 'Nothing else'],
     ],
@@ -79,7 +82,7 @@ function viewAutoRole(guild, user, note, sub = null) {
   if (humans.length) roleMenu.setDefaultRoles(...humans);
   const whenMenu = new StringSelectMenuBuilder().setCustomId('setup:autorole:when').setPlaceholder('When they get the roles')
     .addOptions(Object.entries(welcome.WHEN).map(([value, w]) => ({ label: w.label, value, description: w.desc.slice(0, 100), default: when === value })));
-  const buttons = [btn('setup:autorole:pg:bots', 'Bot roles…', ButtonStyle.Primary), btn('setup:autorole:pg:rules', 'Waiting and rules…', ButtonStyle.Primary), btn('setup:autorole:clear', 'Remove all', ButtonStyle.Danger, !humans.length && !bots.length)];
+  const buttons = [btn('setup:autorole:pg:bots', 'Bot roles…', ButtonStyle.Primary), btn('setup:autorole:pg:rules', 'Waiting and rules…', ButtonStyle.Primary), btn('setup:autorole:clear', 'Clear the lists', ButtonStyle.Danger, !humans.length && !bots.length)];
   if (verifying) buttons.push(btn('setup:verify', 'Verification…'));
   return { embeds: [embed], components: [row(roleMenu), row(whenMenu), row(...buttons), bar({ toggle: { id: 'setup:autorole:tg', on: s.on }, reset: 'setup:autorole:rs', help: 'autorole' })] };
 }
@@ -88,7 +91,7 @@ const VIEWS = { autorole: viewAutoRole };
 
 async function handle(interaction, { guild, by, action, arg }) {
   const done = (what, details) => audit({ action: `Setup: auto roles, ${what}`, actor: by, guild, details });
-  const show = (note, sub = null) => respond(interaction, viewAutoRole(guild, by, note, sub));
+  const show = async (note, sub = null) => respond(interaction, await viewAutoRole(guild, by, note, sub));
   const patch = (o) => setGuildConfig(guild.id, o);
   if (!action) return show();
 

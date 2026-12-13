@@ -45,9 +45,9 @@ function cleanTags(raw) {
  * The layout, rebuilt from anything: a saved row, another server's share, or a starter. Throws TemplateError when it is
  * not a layout at all; quietly drops or clamps single bad entries.
  */
-function sanitise(raw) {
+function sanitise(raw, { allowEmpty = false, uncapped = false } = {}) {
   if (!raw || typeof raw !== 'object' || raw.v !== 1 || !Array.isArray(raw.roles) || !Array.isArray(raw.channels)) throw new TemplateError('That template is damaged.');
-  if (raw.roles.length > MAX_ROLES || raw.channels.length > MAX_CHANNELS) throw new TemplateError(`A template can hold up to ${MAX_ROLES} roles and ${MAX_CHANNELS} channels.`);
+  if (!uncapped && (raw.roles.length > MAX_ROLES || raw.channels.length > MAX_CHANNELS)) throw new TemplateError(`A template can hold up to ${MAX_ROLES} roles and ${MAX_CHANNELS} channels.`);
 
   const roles = [], roleIds = new Set();
   for (const r of raw.roles) {
@@ -80,19 +80,30 @@ function sanitise(raw) {
       ...(type === T.GuildForum && cleanTags(c.tags).length ? { tags: cleanTags(c.tags) } : {}),
     });
   }
-  if (!roles.length && !channels.length) throw new TemplateError('That template is empty.');
+  if (!roles.length && !channels.length && !allowEmpty) throw new TemplateError('That template is empty.');
   return { v: 1, roles, channels };
 }
 
-/** The layout of a live server. Member overrides are left out and every id is replaced by a local one. */
-function captureLayout(guild) {
+/**
+ * The layout of a live server. Member overrides are left out and every id is replaced by a local one.
+ * pick: { roles: Set of role ids, channels: Set of channel ids } to leave out whatever is not ticked (null = everything).
+ * A category is kept when it or anything in it is ticked.
+ */
+function captureLayout(guild, pick = null, { allowEmpty = false, uncapped = false } = {}) {
   const snap = snapshots.capture(guild);
   const ofRole = new Map(), ofChannel = new Map();
-  const roles = [...snap.roles].sort((a, b) => a.position - b.position);
+  let snapRoles = snap.roles, snapChannels = snap.channels.filter(c => KINDS.has(c.type));
+  if (pick?.roles) snapRoles = snapRoles.filter(r => pick.roles.has(r.id));
+  if (pick?.channels) {
+    const keep = new Set(snapChannels.filter(c => pick.channels.has(c.id) && c.type !== T.GuildCategory).map(c => c.id));
+    const cats = new Set(snapChannels.filter(c => keep.has(c.id) && c.parent).map(c => c.parent));
+    snapChannels = snapChannels.filter(c => keep.has(c.id) || (c.type === T.GuildCategory && (pick.channels.has(c.id) || cats.has(c.id))));
+  }
+  const roles = [...snapRoles].sort((a, b) => a.position - b.position);
   roles.forEach((r, i) => ofRole.set(r.id, `r${i + 1}`));
-  const order = [...snap.channels].filter(c => KINDS.has(c.type)).sort((a, b) => (a.type === T.GuildCategory ? 0 : 1) - (b.type === T.GuildCategory ? 0 : 1) || a.position - b.position);
+  const order = [...snapChannels].sort((a, b) => (a.type === T.GuildCategory ? 0 : 1) - (b.type === T.GuildCategory ? 0 : 1) || a.position - b.position);
   order.forEach((c, i) => ofChannel.set(c.id, `c${i + 1}`));
-  if (roles.length > MAX_ROLES || order.length > MAX_CHANNELS) throw new TemplateError(`This server has ${roles.length} roles and ${order.length} channels. A template can hold up to ${MAX_ROLES} roles and ${MAX_CHANNELS} channels.`);
+  if (!uncapped && (roles.length > MAX_ROLES || order.length > MAX_CHANNELS)) throw new TemplateError(`This is ${roles.length} roles and ${order.length} channels. A template can hold up to ${MAX_ROLES} roles and ${MAX_CHANNELS} channels.`);
   return sanitise({
     v: 1,
     roles: roles.map(r => ({ ...r, id: ofRole.get(r.id) })),
@@ -100,7 +111,7 @@ function captureLayout(guild) {
       ...c, id: ofChannel.get(c.id), parent: ofChannel.get(c.parent) || null,
       overwrites: c.overwrites.filter(o => o.type === 0).map(o => ({ ...o, id: o.id === guild.id ? '@everyone' : ofRole.get(o.id) })).filter(o => o.id),
     })),
-  });
+  }, { allowEmpty, uncapped });
 }
 
 /** A few numbers about a layout, for lists. */
@@ -401,9 +412,10 @@ function tokenise(v, refs, depth = 0) {
 const omit = (obj, keys) => { if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj; const o = { ...obj }; for (const k of keys) delete o[k]; return o; };
 
 /** The bot settings of a server, as groups. Returns null when it has none to share. */
-function captureSettings(guild) {
+function captureSettings(guild, only = null) {
   const c = getGuildConfig(guild.id), refs = refsOf(guild), groups = {};
   for (const [id, g] of Object.entries(GROUPS)) {
+    if (only && !only.includes(id)) continue;
     const values = {};
     for (const key of Object.keys(c)) {
       if (!g.has(key)) continue;
@@ -529,7 +541,7 @@ function normaliseCode(input) {
   return `${s.slice(0, 4)}-${s.slice(4)}`;
 }
 
-const LIST_COLS = 'id, guild_id, guild_name, name, description, visibility, review, review_note, reviewed_at, code, credit, credit_text, uses, created_at, updated_at, (settings IS NOT NULL) AS has_settings';
+const LIST_COLS = 'id, guild_id, guild_name, name, description, visibility, review, review_note, reviewed_at, code, credit, credit_text, uses, created_at, updated_at, category, version, likes, reports, featured, size, (settings IS NOT NULL) AS has_settings';
 const cap = (guildId) => require('./limits').of(guildId, 'templates');
 
 /** This server's saved templates. */
@@ -540,40 +552,45 @@ const countOf = async (guildId) => (await selectOne('SELECT COUNT(*) AS n FROM s
 /** A stored row's layout and settings, rebuilt safely. */
 function open(r) {
   let layout, settings = null;
-  try { layout = sanitise(JSON.parse(r.data)); } catch (err) { throw err instanceof TemplateError ? err : new TemplateError('That template is damaged.'); }
   try { settings = r.settings ? sanitiseSettings(JSON.parse(r.settings)) : null; } catch { settings = null; }
+  try { layout = sanitise(JSON.parse(r.data), { allowEmpty: !!settings }); } catch (err) { throw err instanceof TemplateError ? err : new TemplateError('That template is damaged.'); }
   return { layout, settings };
 }
 
 const cleanName = (v) => clip(v, NAME_MAX);
 const cleanDesc = (v) => clip(v, DESC_MAX) || null;
 
-/** Save this server as a template. */
-async function save(guild, { name, description, withSettings = false, by = null }) {
+const CATEGORIES = ['Gaming', 'Community', 'Creator', 'Support', 'Study', 'Roleplay', 'Clan or team', 'Friends', 'Development', 'Other'];
+const cleanCategory = (v) => CATEGORIES.find(c => c.toLowerCase() === String(v ?? '').trim().toLowerCase()) || null;
+const sizeOf = (layout) => layout.roles.length + layout.channels.length;
+
+/** Save this server as a template. `pick` leaves out what was not ticked, `settings` is the list of bot setting groups to carry. */
+async function save(guild, { name, description, withSettings = false, groups = null, pick = null, layout: given = null, category = null, by = null }) {
   name = cleanName(name);
   if (!name) return { ok: false, error: 'Give the template a name.' };
   if (await countOf(guild.id) >= cap(guild.id)) return { ok: false, error: `This server has already saved ${cap(guild.id)} templates. Delete one first.` };
   if ((await list(guild.id)).some(t => t.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: 'A template with that name is already saved here.' };
   let layout, settings = null;
-  try { layout = captureLayout(guild); if (withSettings) settings = captureSettings(guild); }
+  try { settings = withSettings ? captureSettings(guild, groups) : null; layout = given ? sanitise(given, { allowEmpty: !!settings }) : captureLayout(guild, pick, { allowEmpty: !!settings }); }
   catch (err) { if (err instanceof TemplateError) return { ok: false, error: err.message }; throw err; }
+  if (!sizeOf(layout) && !settings) return { ok: false, error: 'Nothing is ticked, so there is nothing to save.' };
   const now = Date.now();
   const r = await selectOne(
-    'INSERT INTO server_templates (guild_id, guild_name, name, description, data, settings, visibility, review, credit, uses, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?) RETURNING id',
-    [guild.id, clip(guild.name, 100), name, cleanDesc(description), JSON.stringify(layout), settings ? JSON.stringify(settings) : null, 'private', 'none', 'server', now, now]);
+    'INSERT INTO server_templates (guild_id, guild_name, name, description, data, settings, visibility, review, credit, uses, created_at, updated_at, category, version, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?) RETURNING id',
+    [guild.id, clip(guild.name, 100), name, cleanDesc(description), JSON.stringify(layout), settings ? JSON.stringify(settings) : null, 'private', 'none', 'server', now, now, cleanCategory(category), sizeOf(layout)]);
   if (!r) return { ok: false, error: 'I could not save that template just now. Try again in a moment.' };
   audit({ action: 'Server template saved', actor: by, guild, details: `${name}: ${countLine(counts(layout))}${settings ? ', with bot settings' : ''}` });
   return { ok: true, template: await row(r.id), layout, settings };
 }
 
 /** Save the server as it is now over a template it already has. A shared one goes back to review, because what people would add has changed. */
-async function recapture(guild, id, { withSettings = false, by = null } = {}) {
+async function recapture(guild, id, { withSettings = false, groups = null, by = null } = {}) {
   const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
   let layout, settings = null;
-  try { layout = captureLayout(guild); if (withSettings) settings = captureSettings(guild); }
+  try { layout = captureLayout(guild); if (withSettings) settings = captureSettings(guild, groups); }
   catch (err) { if (err instanceof TemplateError) return { ok: false, error: err.message }; throw err; }
   const review = t.visibility === 'private' ? 'none' : 'pending';
-  await run('UPDATE server_templates SET data = ?, settings = ?, review = ?, review_note = NULL, guild_name = ?, updated_at = ? WHERE id = ?', [JSON.stringify(layout), settings ? JSON.stringify(settings) : null, review, clip(guild.name, 100), Date.now(), t.id]);
+  await run('UPDATE server_templates SET data = ?, settings = ?, review = ?, review_note = NULL, guild_name = ?, updated_at = ?, version = version + 1, size = ? WHERE id = ?', [JSON.stringify(layout), settings ? JSON.stringify(settings) : null, review, clip(guild.name, 100), Date.now(), sizeOf(layout), t.id]);
   audit({ action: 'Server template updated', actor: by, guild, details: t.name });
   return { ok: true, template: await row(t.id), layout, settings };
 }
@@ -592,7 +609,7 @@ async function rename(guild, id, { name, description, by = null }) {
  * Ask to share a template. visibility: 'private' (stop sharing) | 'code' | 'library'. credit: 'server' | 'custom' | 'none'.
  * Nothing is shared until the bot owner approves it; until then the share code does not work.
  */
-async function share(guild, id, { visibility, credit = 'server', creditText = null, by = null }) {
+async function share(guild, id, { visibility, credit = 'server', creditText = null, category = null, by = null }) {
   const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
   if (!['private', 'code', 'library'].includes(visibility)) return { ok: false, error: 'Choose how to share it.' };
   if (visibility === 'private') {
@@ -603,7 +620,7 @@ async function share(guild, id, { visibility, credit = 'server', creditText = nu
   if (!['server', 'custom', 'none'].includes(credit)) credit = 'server';
   const text = credit === 'custom' ? clip(creditText, 60) : null;
   if (credit === 'custom' && !text) return { ok: false, error: 'Type the name to show, or choose another way to be credited.' };
-  await run("UPDATE server_templates SET visibility = ?, review = 'pending', review_note = NULL, code = NULL, credit = ?, credit_text = ?, guild_name = ?, updated_at = ? WHERE id = ?", [visibility, credit, text, clip(guild.name, 100), Date.now(), t.id]);
+  await run("UPDATE server_templates SET visibility = ?, review = 'pending', review_note = NULL, code = NULL, credit = ?, credit_text = ?, guild_name = ?, category = ?, updated_at = ? WHERE id = ?", [visibility, credit, text, clip(guild.name, 100), cleanCategory(category) || t.category || 'Other', Date.now(), t.id]);
   audit({ action: 'Server template sent for review', actor: by, guild, details: `${t.name} (${visibility === 'library' ? 'share code and library' : 'share code'})` });
   return { ok: true, template: await row(t.id) };
 }
@@ -647,15 +664,6 @@ async function byCode(input) {
   return t || null;
 }
 
-const LIBRARY_PAGE = 10;
-/** The public library: approved templates that were shared with the library, most used first. */
-async function library(page = 0) {
-  const total = (await selectOne("SELECT COUNT(*) AS n FROM server_templates WHERE review = 'approved' AND visibility = 'library'", []))?.n || 0;
-  const pages = Math.max(1, Math.ceil(total / LIBRARY_PAGE)), at = Math.min(Math.max(0, page), pages - 1);
-  const rows = await selectAll(`SELECT ${LIST_COLS} FROM server_templates WHERE review = 'approved' AND visibility = 'library' ORDER BY uses DESC, updated_at DESC LIMIT ? OFFSET ?`, [LIBRARY_PAGE, at * LIBRARY_PAGE]);
-  return { rows, total, page: at, pages };
-}
-
 /** A template that can be added by this server: its own, or one that is shared. Returns the row, or null. */
 async function visibleTo(id, guildId) {
   const t = await row(id); if (!t) return null;
@@ -670,10 +678,43 @@ async function remove(id, { guildId = null, by = null } = {}) {
   return true;
 }
 
+/** Put an edited layout (and, if it changed, its settings) back on a saved template. A shared one goes back to review. */
+async function updateLayout(guild, id, layout, { by = null, note = 'edited' } = {}) {
+  const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
+  let clean; try { clean = sanitise(layout, { allowEmpty: !!t.settings }); } catch (err) { if (err instanceof TemplateError) return { ok: false, error: err.message }; throw err; }
+  await run('UPDATE server_templates SET data = ?, review = ?, review_note = NULL, updated_at = ?, version = version + 1, size = ? WHERE id = ?', [JSON.stringify(clean), t.visibility === 'private' ? 'none' : 'pending', Date.now(), sizeOf(clean), t.id]);
+  audit({ action: 'Server template edited', actor: by, guild, details: `${t.name} (${note})` });
+  return { ok: true, template: await row(t.id), layout: clean };
+}
+
+/** A private copy of one of this server's templates. */
+async function duplicate(guild, id, { by = null } = {}) {
+  const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
+  if (await countOf(guild.id) >= cap(guild.id)) return { ok: false, error: `This server has already saved ${cap(guild.id)} templates. Delete one first.` };
+  const names = (await list(guild.id)).map(x => x.name.toLowerCase());
+  let name = cleanName(`${t.name} copy`), n = 2;
+  while (names.includes(name.toLowerCase())) name = cleanName(`${t.name.slice(0, NAME_MAX - 5)} copy ${n++}`);
+  const now = Date.now();
+  const r = await selectOne('INSERT INTO server_templates (guild_id, guild_name, name, description, data, settings, visibility, review, credit, uses, created_at, updated_at, category, version, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?) RETURNING id',
+    [guild.id, clip(guild.name, 100), name, t.description, t.data, t.settings, 'private', 'none', 'server', now, now, t.category, t.size]);
+  if (!r) return { ok: false, error: 'I could not copy that just now. Try again in a moment.' };
+  audit({ action: 'Server template duplicated', actor: by, guild, details: `${t.name} → ${name}` });
+  return { ok: true, template: await row(r.id) };
+}
+
+/** Change a saved template's category. A shared one is looked at again, since people see it. */
+async function setCategory(guild, id, category, { by = null } = {}) {
+  const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
+  await run('UPDATE server_templates SET category = ?, review = ?, review_note = NULL, updated_at = ? WHERE id = ?', [cleanCategory(category), t.visibility === 'private' ? 'none' : 'pending', Date.now(), t.id]);
+  return { ok: true, template: await row(t.id) };
+}
+
 module.exports = {
-  TemplateError, NAME_MAX, DESC_MAX, MAX_ROLES, MAX_CHANNELS, GROUPS, GROUP_KEYS, LIBRARY_PAGE,
+  TemplateError, CATEGORIES, cleanCategory, sizeOf, updateLayout, duplicate, setCategory, NAME_MAX, DESC_MAX, MAX_ROLES, MAX_CHANNELS, GROUPS, GROUP_KEYS,
   sanitise, captureLayout, counts, countLine, outline, powerfulRoles, prepare, apply, isRunning, mergeOverwrites,
   captureSettings, sanitiseSettings, describeSettings, applySettings, undoSettings, canUndoSettings,
-  newCode, normaliseCode, list, row, open, save, recapture, rename, share, creditOf, live, pending, approved, approve, reject, byCode, library, visibleTo, bump, remove, countOf,
+  newCode, normaliseCode, list, row, open, save, recapture, rename, share, creditOf, live, pending, approved, approve, reject, byCode, visibleTo, bump, remove, countOf,
   _tokenise: tokenise, _refsOf: refsOf,
+  // shared with templatePlan.js and templateLibrary.js
+  clip, int, perms, plainBits, roleNamed, realChannels, giveBotAccess, cleanName, cleanDesc, row, LIST_COLS, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, COMMUNITY_ONLY, KINDS, POWERFUL,
 };

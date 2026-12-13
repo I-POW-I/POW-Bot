@@ -35,7 +35,7 @@ const tierLine = (t, s) => {
 function viewLeaderboard(guild, user, note) {
   const s = lb.settings(guild.id);
   const embed = screen({
-    section: 'Voice leaderboard', title: 'Voice leaderboard and rewards', state: (s.rewards || s.post.frequency !== 'off') ? 'on' : 'off', note,
+    section: 'Voice leaderboard', title: 'Voice leaderboard', state: (s.rewards || s.post.frequency !== 'off') ? 'on' : 'off', note,
     intro: 'The leaderboard is always available from the voice panel and /leaderboard. Time in the AFK channel is not counted. Role rewards are optional.',
     fields: [
       ['Scheduled post', s.post.frequency === 'off' ? 'Off' : `${lb.FREQUENCIES[s.post.frequency].label} in ${chan(s.post.channelId)}`],

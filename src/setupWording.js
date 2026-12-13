@@ -18,7 +18,7 @@ const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const mine = (guildId, key) => !!messages.serverText(guildId, key);
 /** The page a message is worded from, so Back returns there. */
-const originOf = (key) => key.startsWith('verify.') ? ['verifylook', 'Back to Look and wording'] : key.startsWith('checkpoint.') ? ['checkpoint:look', 'Back'] : key.startsWith('onboarding.') ? ['onboarding:more', 'Back'] : ['home', 'Back'];
+const originOf = (key) => key.startsWith('verify.') ? ['verifylook', 'Back to Look and wording'] : key.startsWith('checkpoint.') ? ['checkpoint:look', 'Back'] : ['home', 'Back'];
 
 function viewMessage(guild, key, note) {
   const m = messages.get(key);
@@ -45,7 +45,6 @@ function modal(guild, key) {
 /** Messages that are already posted in a channel change in place when their wording changes. */
 async function refreshPosted(guild, key) {
   if (key === 'verify.prompt') await require('./verification').updatePrompt(guild).catch(() => {});
-  if (key === 'onboarding.prompt') await require('./onboarding').updatePrompt(guild).catch(() => {});
 }
 
 /** The wording page is only ever opened from a button, never from the menu. */

@@ -13,7 +13,7 @@ const DELEGATES = [
   () => require('../src/communityButtons').handleInteraction, // giveaway entry and suggestion votes
   () => require('../src/tempVoiceRoom').handle,          // the card in a Join to create room
   () => require('../src/verification').handleInteraction, // verify button, human check, "Why?"
-  () => require('../src/onboarding').handleInteraction,   // the Get started steps
+  () => require('../src/discordOnboarding').handleInteraction, // old Get started buttons still posted in some servers (ob:)
   () => require('../src/checkpoint').handleComponent,     // the count button on the Check Point warning
   () => require('../src/applications').handle,           // application panel buttons, forms, review buttons and the direct message steps (ap:)
   () => require('../src/messageBuilder').handle,         // role and reply buttons on messages from the builder (mb:)
@@ -116,6 +116,14 @@ async function handle(interaction, client) {
     }
 
     if (!interaction.isButton()) return;
+
+    if (interaction.customId.startsWith('lb:') && interaction.guild) {
+      const [, kind, arg] = interaction.customId.split(':'), lb = require('../src/leaderboard');
+      await interaction.deferUpdate();
+      if (kind === 'kind' && arg === 'voice') return interaction.editReply(await lb.view(interaction.guild, 'all', interaction.user.id));
+      if (!lb.levelsOn(interaction.guild.id)) return interaction.editReply({ content: 'Levels are not switched on in this server.', embeds: [], components: [] });
+      return interaction.editReply(await lb.levelsView(interaction.guild, interaction.user.id, kind === 'lvl' ? Number(arg) : 0));
+    }
 
     if (interaction.customId.startsWith('patch:') && await require('../src/patchReader').handle(interaction)) return;
 

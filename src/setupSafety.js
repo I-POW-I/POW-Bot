@@ -24,7 +24,7 @@ async function viewNuke(guild, user, note) {
   const hasAdmin = !!guild.members.me?.permissions.has('Administrator'), fullInvite = hasAdmin ? [] : require('./invites').buttons(guild.id, ['full']);
   const missingRoles = s.enabled && !guild.members.me.permissions.has('ManageRoles');
   const embed = screen({
-    section: 'Anti-nuke', title: 'Anti-nuke and snapshots', state: s.enabled ? (missingRoles ? 'setup' : 'on') : 'off',
+    section: 'Anti-nuke', title: 'Anti-nuke', state: s.enabled ? (missingRoles ? 'setup' : 'on') : 'off',
     note: missingRoles ? noteBad('I need Manage Roles, Kick Members and Ban Members to respond.') : note,
     intro: 'Stops one person with powerful permissions from deleting or banning their way through the server. The server owner and trusted people are never touched.',
     fields: [
@@ -33,7 +33,7 @@ async function viewNuke(guild, user, note) {
       ['Trusted people', s.trusted.length ? s.trusted.map(id => `<@${id}>`).join(' ') : 'None'],
       ['Limits', limits || 'None'],
       ['Snapshots', `${s.snapshots ? `Saved every ${s.snapshotHours} hours` : 'Not saved on a schedule'} · ${snaps.length} kept${snaps[0] ? `, newest ${when(snaps[0].at)}` : ''}`],
-      ['At the first sign of an attack', s.snapFirst ? 'A snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'Off, nothing extra is saved'],
+      ['When an attack starts', s.snapFirst ? 'A snapshot is taken as soon as someone deletes a channel or role, scheduled ones pause for 45 minutes, and what is put back comes from before the attack' : 'Off, nothing extra is saved'],
       ['Lockdown', locked ? 'On. Press the button to end it.' : 'Off'],
     ],
     footer: hasAdmin ? 'I have Administrator here, so lockdown and putting things back always work.' : 'The Full protection invite gives me Administrator, so lockdown and putting things back always work.',
@@ -41,7 +41,7 @@ async function viewNuke(guild, user, note) {
   return { embeds: [embed], components: [
     row(new StringSelectMenuBuilder().setCustomId('setup:antinuke:resp').setPlaceholder('What happens when a limit is passed?').addOptions(Object.entries(nuke.RESPONSES).map(([value, r]) => ({ label: r.label, value, description: r.desc, default: s.response === value })))),
     row(new UserSelectMenuBuilder().setCustomId('setup:antinuke:trust').setPlaceholder('Trusted people (never acted on)').setMinValues(0).setMaxValues(10).setDefaultUsers(s.trusted.slice(0, 10))),
-    row(button('setup:antinuke:lvl', s.level === 'full' ? 'Level: Full' : 'Level: Basic'), button('setup:antinuke:rst', `Put back deleted: ${onOff(s.restore)}`), button('setup:antinuke:lim', 'Edit limits'), button('setup:antinuke:first', `Snapshot at first sign: ${onOff(s.snapFirst)}`), button('setup:antinuke:snap', s.snapshots ? 'Scheduled snapshots on' : 'Scheduled snapshots off', s.snapshots ? ButtonStyle.Success : ButtonStyle.Secondary)),
+    row(button('setup:antinuke:lvl', s.level === 'full' ? 'Level: Full' : 'Level: Basic'), button('setup:antinuke:rst', `Put back deleted: ${onOff(s.restore)}`), button('setup:antinuke:lim', 'Edit limits'), button('setup:antinuke:first', `Save a copy when an attack starts: ${onOff(s.snapFirst)}`), button('setup:antinuke:snap', s.snapshots ? 'Scheduled snapshots on' : 'Scheduled snapshots off', s.snapshots ? ButtonStyle.Success : ButtonStyle.Secondary)),
     bar({ toggle: { id: 'setup:antinuke:tg', on: s.enabled }, extra: [button('setup:antinuke:now', 'Take a snapshot now'), button('setup:antinuke:lock', locked ? 'End lockdown' : 'Panic lockdown', locked ? ButtonStyle.Success : ButtonStyle.Danger), button('setup:wording:go:antinuke.alert', 'Alert wording…')], back: ['home', 'Back to setup'] }),
     ...(fullInvite.length ? [row(...fullInvite)] : []),
   ] };
@@ -50,7 +50,7 @@ async function viewNuke(guild, user, note) {
 function viewDigest(guild, user, note) {
   const s = health.settings(guild.id), ok = s.channelId && guild.channels.cache.has(s.channelId);
   const embed = screen({
-    section: 'Staff digest', title: 'Weekly staff digest', state: !s.on ? 'off' : (ok ? 'on' : 'setup'), note: [note, !ok ? 'Pick a channel to switch it on.' : null].filter(Boolean).join('\n\n') || null,
+    section: 'Staff digest', title: 'Staff digest', state: !s.on ? 'off' : (ok ? 'on' : 'setup'), note: [note, !ok ? 'Pick a channel to switch it on.' : null].filter(Boolean).join('\n\n') || null,
     intro: 'Once a week, the last seven days in numbers: joins and leaves, verifications, moderation actions and the busiest voice hour. Pick a private staff channel.',
     fields: [['Channel', chan(s.channelId)], ['Sent', `${DAYS[s.day]} at ${String(s.hour).padStart(2, '0')}:00 (the server's time zone from /setup > Display)`]],
   });

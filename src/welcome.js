@@ -138,8 +138,8 @@ async function onJoin(member) {
 const WHEN = {
   join:       { label: 'Straight away', desc: 'The moment they join. This skips Discord\'s rules screening, so do not use it with that.' },
   rules:      { label: 'After they accept the rules', desc: 'Once they agree in Discord\'s rules screening (Safety Setup > DM and Spam Protection)' },
-  onboarding: { label: 'After they finish onboarding', desc: 'Once they finish Discord\'s onboarding questions. Needs onboarding to be switched on in Server Settings' },
-  both:       { label: 'After rules and onboarding', desc: 'Both of the above' },
+  onboarding: { label: 'After they finish Discord\'s onboarding', desc: 'Once they finish Discord\'s onboarding questions. Needs onboarding to be switched on in Server Settings' },
+  both:       { label: 'After rules and Discord\'s onboarding', desc: 'Both of the above' },
   verified:   { label: 'After they pass verification', desc: 'Once they pass this server\'s verification. Needs Verification to be set up' },
 };
 const whenOf = (c) => (WHEN[c.welcomeRoleWhen] ? c.welcomeRoleWhen : 'join');

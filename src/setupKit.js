@@ -117,7 +117,7 @@ function withSection(interaction, view) {
 
 /** Answer a setup interaction by editing the screen in place (or opening it fresh from a command). */
 async function respond(interaction, view) {
-  view = withSection(interaction, view);
+  view = require('./channelMakers').augment(withSection(interaction, view), interaction.guild);   // "Make #name for me" next to a channel picker
   if (interaction.deferred || interaction.replied) return interaction.editReply(view);
   if (interaction.isFromMessage?.() || interaction.isMessageComponent?.()) return interaction.update(view);
   return interaction.reply({ ...view, flags: ephemeral });

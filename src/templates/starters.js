@@ -63,6 +63,7 @@ const STAFF_ROLES = [
 
 const STARTERS = {
   gaming: {
+    category: 'Gaming',
     name: 'Gaming community',
     description: 'A server for playing together: looking-for-group, clips, game chat and voice rooms for every squad.',
     data: build({
@@ -97,6 +98,7 @@ const STARTERS = {
   },
 
   creator: {
+    category: 'Creator',
     name: 'Creator community',
     description: 'For a streamer, YouTuber or artist and their audience: going-live posts, a place to share work, and a team area.',
     data: build({
@@ -130,6 +132,7 @@ const STARTERS = {
   },
 
   support: {
+    category: 'Support',
     name: 'Support community',
     description: 'For a product, project or club that helps its people: an FAQ, a help channel, bug reports and feature ideas.',
     data: build({
@@ -161,6 +164,7 @@ const STARTERS = {
   },
 
   study: {
+    category: 'Study',
     name: 'Study group',
     description: 'A calm server for studying together: subject help, resources, quiet study rooms and a place for breaks.',
     data: build({
@@ -192,6 +196,7 @@ const STARTERS = {
   },
 
   friends: {
+    category: 'Friends',
     name: 'Small friends server',
     description: 'A simple server for a group of friends: chat, photos, plans and a few voice rooms. Nothing you do not need.',
     data: build({
@@ -210,8 +215,130 @@ const STARTERS = {
       ],
     }),
   },
+  roleplay: {
+    category: 'Roleplay',
+    name: 'Roleplay server',
+    description: 'For storytelling together: lore and rules, character sheets, in-character places to play and an out-of-character corner.',
+    data: build({
+      roles: [
+        { name: 'Newcomer', colour: 0x95A5A6 },
+        { name: 'Player', colour: 0x2ECC71, hoist: true },
+        { name: 'Veteran', colour: 0xE67E22, hoist: true },
+        { name: 'Storyteller', colour: 0x9B59B6, hoist: true, mentionable: true, perms: 'host' },
+        ...STAFF_ROLES,
+      ],
+      categories: [
+        { name: 'INFO', channels: [...COMMON_INFO, { name: 'lore-and-world', topic: 'The world, its history and its rules of play.', readOnly: true }, { name: 'character-sheets', topic: 'Post your character here for approval.' }] },
+        { name: 'OUT OF CHARACTER', channels: [
+          { name: 'ooc-chat', topic: 'Talk as yourself, not your character.' }, { name: 'plot-ideas', topic: 'Ideas for stories and events.' }, { name: 'looking-for-scenes', topic: 'Find someone to play with.' }, { name: 'off-topic' },
+        ] },
+        { name: 'IN CHARACTER', channels: [
+          { name: 'town-square', topic: 'The heart of the story. Stay in character.' }, { name: 'tavern' }, { name: 'marketplace' }, { name: 'the-wilds', topic: 'Beyond the town walls.' },
+        ] },
+        { name: 'VOICE', channels: [{ name: 'Campfire', kind: 'voice' }, { name: 'Table 1', kind: 'voice', limit: 8 }, { name: 'Table 2', kind: 'voice', limit: 8 }] },
+        { name: 'STORYTELLERS', only: ['Storyteller', 'Moderator', 'Admin'], channels: [{ name: 'story-planning' }, { name: 'character-approvals' }, { name: 'mod-log' }] },
+      ],
+    }),
+  },
+
+  clan: {
+    category: 'Clan or team',
+    name: 'Clan or team',
+    description: 'For a competitive team or clan: recruitment, scrims and results, strategy, and a private area for officers.',
+    data: build({
+      roles: [
+        { name: 'Recruit', colour: 0x95A5A6 },
+        { name: 'Member', colour: 0x3498DB, hoist: true },
+        { name: 'Veteran', colour: 0xE67E22, hoist: true },
+        { name: 'Officer', colour: 0x2ECC71, hoist: true, mentionable: true, perms: 'mod' },
+        { name: 'Leader', colour: 0xF1C40F, hoist: true, perms: 'admin' },
+      ],
+      categories: [
+        { name: 'INFO', channels: [...COMMON_INFO, { name: 'clan-rules-and-ranks', topic: 'How ranks work and what is expected.', readOnly: true }] },
+        { name: 'RECRUITMENT', channels: [{ name: 'apply-here', topic: 'Tell us who you are and what you play.' }, { name: 'trial-feedback' }] },
+        { name: 'CLAN', channels: [
+          { name: 'general' }, { name: 'strategy', topic: 'Plans, callouts and tactics.' }, { name: 'scrims-and-matches', topic: 'Schedules and who is playing.' }, { name: 'results', topic: 'Scores and highlights.' }, { name: 'clips' },
+        ] },
+        { name: 'VOICE', channels: [{ name: 'Lobby', kind: 'voice' }, { name: 'Squad A', kind: 'voice', limit: 5 }, { name: 'Squad B', kind: 'voice', limit: 5 }, { name: 'Scrim Room', kind: 'voice' }] },
+        { name: 'OFFICERS', only: ['Officer', 'Leader'], channels: [{ name: 'officer-chat' }, { name: 'recruitment-notes' }, { name: 'mod-log' }, { name: 'Officer Room', kind: 'voice' }] },
+      ],
+    }),
+  },
+
+  development: {
+    category: 'Development',
+    name: 'Development project',
+    description: 'For an open source project or a small dev team: releases, help and bug reports, code talk and a maintainers area.',
+    data: build({
+      roles: [
+        { name: 'Member', colour: 0x95A5A6 },
+        { name: 'Contributor', colour: 0x2ECC71, hoist: true },
+        { name: 'Beta Tester', colour: 0x1ABC9C },
+        { name: 'Maintainer', colour: 0x3498DB, hoist: true, mentionable: true, perms: 'mod' },
+        ...STAFF_ROLES,
+      ],
+      categories: [
+        { name: 'INFO', channels: [...COMMON_INFO, { name: 'releases', topic: 'New versions and what changed.', readOnly: true }, { name: 'roadmap', topic: 'What is planned next.', readOnly: true }] },
+        { name: 'HELP', channels: [
+          { name: 'help', topic: 'Ask how to use it. Say what you tried.', slow: 15 }, { name: 'bug-reports', topic: 'What happened, what you expected, and how to repeat it.', slow: 30 }, { name: 'feature-requests', topic: 'One idea per message.', slow: 30 },
+        ] },
+        { name: 'DEVELOPMENT', channels: [
+          { name: 'dev-talk', topic: 'Architecture, code and reviews.' }, { name: 'pull-requests' }, { name: 'ideas-and-rfcs' }, { name: 'ci-and-builds' },
+        ] },
+        { name: 'COMMUNITY', channels: [{ name: 'general' }, { name: 'showcase', topic: 'Show what you built with it.' }, { name: 'off-topic' }] },
+        { name: 'VOICE', channels: [{ name: 'Hangout', kind: 'voice' }, { name: 'Pair Programming', kind: 'voice', limit: 4 }] },
+        { name: 'MAINTAINERS', only: ['Maintainer', 'Moderator', 'Admin'], channels: [{ name: 'maintainers' }, { name: 'security', topic: 'Private reports and fixes.' }, { name: 'mod-log' }] },
+      ],
+    }),
+  },
+
+  business: {
+    category: 'Community',
+    name: 'Business or brand',
+    description: 'For a shop, studio or brand and its customers: announcements and offers, order support, feedback and a team area.',
+    data: build({
+      roles: [
+        { name: 'Customer', colour: 0x95A5A6 },
+        { name: 'VIP', colour: 0xF1C40F, hoist: true },
+        { name: 'Partner', colour: 0x1ABC9C, hoist: true },
+        { name: 'Support Team', colour: 0x3498DB, hoist: true, mentionable: true, perms: 'mod' },
+        ...STAFF_ROLES,
+      ],
+      categories: [
+        { name: 'INFO', channels: [...COMMON_INFO, { name: 'offers-and-news', topic: 'New products, sales and events.', readOnly: true }, { name: 'faq', topic: 'Quick answers about orders, shipping and returns.', readOnly: true }] },
+        { name: 'SUPPORT', channels: [{ name: 'order-support', topic: 'Questions about an order. Never post payment details here.', slow: 30 }, { name: 'product-help', slow: 15 }, { name: 'feedback', topic: 'What do you like, and what should we change?' }] },
+        { name: 'COMMUNITY', channels: [{ name: 'general' }, { name: 'show-and-tell', topic: 'Photos of what you made or got.' }, { name: 'giveaways', readOnly: true }, { name: 'off-topic' }] },
+        { name: 'VOICE', channels: [{ name: 'Customer Chat', kind: 'voice' }, { name: 'Community Hangout', kind: 'voice' }] },
+        { name: 'TEAM', only: ['Support Team', 'Moderator', 'Admin'], channels: [{ name: 'team-chat' }, { name: 'orders-and-issues' }, { name: 'mod-log' }] },
+      ],
+    }),
+  },
+
+  fans: {
+    category: 'Community',
+    name: 'Fan community',
+    description: 'For fans of a show, game, band or creator: discussion, theories, fan art and events, with spoiler channels kept apart.',
+    data: build({
+      roles: [
+        { name: 'Fan', colour: 0x95A5A6 },
+        { name: 'Super Fan', colour: 0xE91E63, hoist: true },
+        { name: 'Artist', colour: 0x9B59B6, hoist: true },
+        { name: 'Event Host', colour: 0xF1C40F, hoist: true, mentionable: true, perms: 'host' },
+        ...STAFF_ROLES,
+      ],
+      categories: [
+        { name: 'INFO', channels: [...COMMON_INFO, { name: 'news-and-updates', topic: 'Official news and releases.', readOnly: true }] },
+        { name: 'THE FANDOM', channels: [
+          { name: 'general-discussion' }, { name: 'theories', topic: 'Predictions and what-ifs.' }, { name: 'spoilers', topic: 'Spoilers allowed here, and only here.' }, { name: 'memes' }, { name: 'recommendations' },
+        ] },
+        { name: 'CREATIONS', channels: [{ name: 'fan-art' }, { name: 'fan-fiction' }, { name: 'cosplay' }, { name: 'music-and-edits' }] },
+        { name: 'EVENTS', channels: [{ name: 'watch-parties', topic: 'Plans for watching together.' }, { name: 'trivia' }, { name: 'Watch Party', kind: 'voice' }, { name: 'Fan Lounge', kind: 'voice' }] },
+        { name: 'STAFF', only: ['Moderator', 'Admin'], channels: [{ name: 'staff-chat' }, { name: 'mod-log' }] },
+      ],
+    }),
+  },
 };
 
-const ORDER = ['gaming', 'creator', 'support', 'study', 'friends'];
+const ORDER = ['gaming', 'creator', 'support', 'study', 'friends', 'roleplay', 'clan', 'development', 'business', 'fans'];
 
 module.exports = { STARTERS, ORDER, build };

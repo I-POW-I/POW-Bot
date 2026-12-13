@@ -43,7 +43,7 @@ function viewTempVoice(guild, user, note) {
     channelSelect('setup:tempvoice:hub', 'Choose the hub voice channel', s.hubId, [ChannelType.GuildVoice]),
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:name').setPlaceholder(own ? 'Room name: your own' : 'Room name').addOptions(tv.NAMES.map(([v, label]) => ({ label, value: v, default: v === s.name })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:tempvoice:limit').setPlaceholder('Starting limit').addOptions(tv.LIMITS.map(n => ({ label: n ? `${n} people` : 'No limit', value: String(n), default: n === s.limit })))),
-    row(button('own', 'Write my own name…'), button('words', 'Blocked words…'), button('chat', `Chat: ${tv.CHAT[s.chat]}`), button('cd', `Wait: ${s.cooldown ? `${s.cooldown}s` : 'none'}`), button('am', `AutoMod words: ${s.useAutomod ? 'on' : 'off'}`)),
+    row(button('own', 'Write my own name…'), button('words', 'Blocked words…'), button('chat', `Chat: ${tv.CHAT[s.chat]}`), button('cd', `Wait: ${s.cooldown ? `${s.cooldown}s` : 'none'}`), button('am', `Block bad words in room names: ${s.useAutomod ? 'on' : 'off'}`)),
     bar({ reset: 'setup:tempvoice:reset', help: 'tempvoice', extra: [button('make', 'Create a hub channel for me', ButtonStyle.Primary), button('off', 'Turn off', ButtonStyle.Danger, !s.hubId), ...(require('./channelStep').hasMade(guild, 'tempvoice') ? [button('rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : [])], back: ['home', 'Back to setup'] }),
   ] };
 }

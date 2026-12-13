@@ -14,6 +14,10 @@ module.exports = {
     require('../src/checkpoint').handleMessage(message).catch(err => log('WARN', 'Security Check Point error', { err }));
     require('../src/automod').handleMessage(message).catch(err => log('WARN', 'AutoMod error', { err }));
     require('../src/customReplies').handleMessage(message).catch(err => log('WARN', 'Custom reply error', { err }));
+    require('../src/levels').onMessage(message).catch(err => log('WARN', 'Levels error', { err }));
+    require('../src/counting').onMessage(message).catch(err => log('WARN', 'Counting error', { err }));
+    require('../src/afk').onMessage(message).catch(err => log('WARN', 'AFK error', { err }));
+    try { require('../src/sticky').onMessage(message); } catch (err) { log('WARN', 'Sticky message error', { err }); }
     try { await require('../src/activity').recordMessage(message); } catch { /* counting is best-effort */ }
     try { await store.record(message); }
     catch (err) { log('WARN', 'Could not store a message for the delete log', { err }); }

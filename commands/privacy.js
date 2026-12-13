@@ -8,7 +8,7 @@ const n = (v) => v.toLocaleString('en-GB');
 
 async function viewHome(userId) {
   const hidden = await require('../src/voiceStates').isHidden(userId);
-  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.states || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes || d.rsvps || d.timers || d.tickets || d.applications || d.invites);
+  const d = await retention.userData(userId), empty = !(d.voice || d.streams || d.states || d.events || d.messages || d.counts || d.birthdays || d.entries || d.suggestions || d.votes || d.rsvps || d.timers || d.tickets || d.applications || d.invites || d.levels || d.reminders || d.afk);
   const embed = new EmbedBuilder().setColor(BLUE).setTitle('🔒 Your data').setDescription([
     'This is everything the bot has stored about you across all servers it shares with you.',
     '',
@@ -42,6 +42,10 @@ async function viewHome(userId) {
     '*The applications you sent and your answers. Kept until you delete them here or the bot leaves the server.*',
     `**Invite records:** ${n(d.invites)}`,
     '*Only in servers that use invite tracking: which invite link you joined with, when, and who made it. If you leave, the record is deleted a year later. If you made links, the people who joined with them stay counted, without your name.*',
+    `**Levels:** ${n(d.levels)}`,
+    '*Only in servers that turned on levels: your xp, how many messages you sent (a number, never what you wrote) and your time in voice. Kept until you delete it here or the bot leaves the server.*',
+    `**Reminders and AFK notes:** ${n(d.reminders)} reminders, ${n(d.afk)} AFK`,
+    '*What you asked /remind to tell you, and the note you set with /afk. Each is removed once it has done its job.*',
     '',
     '**Not listed here:** moderation cases about you. They are the server\'s own record, so ask that server\'s staff.',
   ].join('\n'));

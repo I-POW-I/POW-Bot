@@ -48,7 +48,7 @@ function check(guild) {
     tips.push('**Set up for me** makes a private Logs category with those channels. Only administrators and the roles you pick can read them.');
   } else {
     const missing = RECOMMENDED.filter(k => !getLogChannel(guild.id, k) && !(k === 'protect' && getLogChannel(guild.id, 'modlog')));
-    if (missing.length) tips.push(`Not set yet: ${missing.map(k => `**${logs.LOG_TYPES.find(t => t.key === k).label}**`).join(', ')}. ${missing.includes('modlog') ? 'Without a Moderation log, bans and kicks are saved as cases but nobody sees them as they happen.' : ''}`.trim());
+    if (missing.length) tips.push(`Not set yet: ${missing.map(k => `**${logs.LOG_TYPES.find(t => t.key === k).label}**`).join(', ')}. ${missing.includes('modlog') ? 'Without a Moderation actions log, bans and kicks are saved as cases but nobody sees them as they happen.' : ''}`.trim());
     if (getLogChannel(guild.id, 'commands') && logs.enabled(guild.id, 'cmdButton')) tips.push('**Buttons pressed** is a very busy log. Most servers switch it off and keep **Commands used**.');
     if (getLogChannel(guild.id, 'messages')) tips.push('Message logs can only show a deleted or edited message if it was sent in the last 7 days.');
   }
