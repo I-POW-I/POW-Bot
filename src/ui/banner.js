@@ -1,6 +1,6 @@
 /**
- * The banner image for the Embed with fields and Container formats: a wide dark banner with a soft glow in the post's colour, a thin accent
- * line, a small label (usually the server's name) and the title in large type. Drawn here, so nothing is downloaded.
+ * The banner image for the Embed with fields and Container formats: a wide dark banner that takes on the post's colour towards the right,
+ * with a field of dots, a small label (usually the server's name) and the title in large type. Drawn here, so nothing is downloaded.
  */
 
 const { createCanvas } = require('@napi-rs/canvas');
@@ -30,47 +30,46 @@ function layout(ctx, title, maxW) {
   return { size, lines };
 }
 
+/** `a` moved towards `b` by `t` (0 to 1), as an [r, g, b] list. */
+const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+const css = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
 /** @returns {Buffer} a PNG */
 function make({ title, label, colour = 0x5865F2 }) {
   ensureFonts();
   const canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
+  const base = rgb(colour), ink = [11, 13, 22];
 
-  ctx.fillStyle = '#14151a'; ctx.fillRect(0, 0, W, H);
+  // dark on the left, the post's colour coming through towards the right
+  const bg = ctx.createLinearGradient(0, 0, W, 0);
+  bg.addColorStop(0, css(ink)); bg.addColorStop(1, css(mix(ink, base, 0.42)));
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
 
-  const glow = ctx.createRadialGradient(W * 0.12, H * 0.1, 10, W * 0.12, H * 0.1, W * 0.75);
-  glow.addColorStop(0, rgba(colour, 0.55)); glow.addColorStop(0.5, rgba(colour, 0.14)); glow.addColorStop(1, rgba(colour, 0));
-  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
-
-  const far = ctx.createRadialGradient(W * 0.98, H * 1.05, 10, W * 0.98, H * 1.05, W * 0.5);
-  far.addColorStop(0, rgba(colour, 0.28)); far.addColorStop(1, rgba(colour, 0));
-  ctx.fillStyle = far; ctx.fillRect(0, 0, W, H);
-
-  // a faint grid of dots, fading out to the right
-  for (let x = 28; x < W; x += 34) for (let y = 26; y < H; y += 34) {
-    ctx.fillStyle = `rgba(255,255,255,${Math.max(0, 0.06 * (1 - x / W))})`;
-    ctx.beginPath(); ctx.arc(x, y, 1.6, 0, Math.PI * 2); ctx.fill();
+  // a field of dots that grows from the middle to the right edge
+  for (let x = 13; x < W; x += 26) for (let y = 13; y < H; y += 26) {
+    const t = Math.max(0, (x - W * 0.45) / (W * 0.55)), r = t * 9;
+    if (r < 0.4) continue;
+    ctx.fillStyle = css(mix(base, [255, 255, 255], 0.15), 0.1 + t * 0.35);
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
   }
 
-  // accent bar on the left edge and a thin line along the bottom
-  ctx.fillStyle = rgba(colour, 1); ctx.fillRect(0, 0, 10, H);
-  const line = ctx.createLinearGradient(0, 0, W, 0); line.addColorStop(0, rgba(colour, 0.9)); line.addColorStop(1, rgba(colour, 0));
-  ctx.fillStyle = line; ctx.fillRect(0, H - 4, W, 4);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.5; ctx.strokeRect(18, 18, W - 36, H - 36);
 
   const text = plain(title) || 'Welcome', small = plain(label).toUpperCase().slice(0, 60);
-  const padX = 72, { size, lines } = layout(ctx, text, W - padX * 2);
-  const block = lines.length * size * 1.12, top = (H - block) / 2 + (small ? 18 : 0);
+  const padX = 64, { size, lines } = layout(ctx, text, W * 0.62);
+  // the label and the title are placed as one group, centred between the frame and the bar at the bottom
+  const labelH = small ? 21 + 34 : 0, caps = size * 0.73, group = labelH + caps + (lines.length - 1) * size * 1.12;
+  const areaTop = 40, areaH = H - 62 - 28 - areaTop, first = areaTop + (areaH - group) / 2 + labelH + caps;
 
   ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
   if (small) {
-    ctx.font = '700 22px Inter, sans-serif'; ctx.fillStyle = rgba(colour, 1);
-    let x = padX; for (const ch of small) { ctx.fillText(ch, x, top - size * 0.95); x += ctx.measureText(ch).width + 4; }
+    ctx.font = '700 21px Inter, sans-serif'; ctx.fillStyle = css(mix(base, [255, 255, 255], 0.5));
+    let x = padX; for (const ch of small) { ctx.fillText(ch, x, first - caps - 34); x += ctx.measureText(ch).width + 5; }
   }
-  ctx.font = `800 ${size}px Inter, sans-serif`;
-  lines.forEach((l, i) => {
-    const y = top + size * 0.82 + i * size * 1.12;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillText(l, padX + 3, y + 4);
-    ctx.fillStyle = '#ffffff'; ctx.fillText(l, padX, y);
-  });
+  ctx.font = `800 ${size}px Inter, sans-serif`; ctx.fillStyle = '#ffffff';
+  lines.forEach((l, i) => ctx.fillText(l, padX, first + i * size * 1.12));
+
+  ctx.fillStyle = css(base); ctx.fillRect(padX, H - 62, 90, 6);
   return canvas.toBuffer('image/png');
 }
 

@@ -179,7 +179,7 @@ function viewWho(guild, user, d, note, interaction) {
     '-# Only the owner and Administrators can hand out Apply, Share or Delete. Each row is its own entry under Who can do what > Setup: Templates, so a trusted moderator can have “Look and save” without “Apply”. The bot owner can raise the saved-template limit per server, up to 15.',
   ].filter(v => v !== null && v !== undefined).join('\n'));
   const mayFlip = interaction ? (interaction.memberPermissions?.has?.('Administrator') || interaction.user.id === guild.ownerId) : true;
-  return { embeds: [embed], components: [row(button('setup:templates:ownerdel', `Server owner only for deleting: ${ownerOnly ? 'on' : 'off'}`, ownerOnly ? ButtonStyle.Success : ButtonStyle.Secondary, !mayFlip), button('setup:control', 'Who can do what'), K.back('templates'))] };
+  return { embeds: [embed], components: [row(button('setup:templates:ownerdel', `${ownerOnly ? 'Turn off' : 'Turn on'} server owner only for deleting`, ownerOnly ? ButtonStyle.Secondary : ButtonStyle.Success, !mayFlip), button('setup:control', 'Who can do what'), K.back('templates'))] };
 }
 
 // ---------- doing things ----------

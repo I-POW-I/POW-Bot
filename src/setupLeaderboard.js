@@ -58,8 +58,8 @@ function viewLeaderboard(guild, user, note) {
       button('setup:leaderboard:auto', `Roles: ${s.autoRoles ? 'bot creates them' : 'I choose them'}`),
       button('setup:leaderboard:apply', 'Apply to members now', ButtonStyle.Primary, !s.rewards),
       button('setup:leaderboard:post', 'Scheduled post'),
-      button('setup:leaderboard:yearly', `Yearly reset: ${onOff(s.yearlyReset)}`, s.yearlyReset ? ButtonStyle.Success : ButtonStyle.Secondary),
-      button('setup:leaderboard:alone', `Ignore time alone: ${onOff(s.ignoreAlone)}`, s.ignoreAlone ? ButtonStyle.Success : ButtonStyle.Secondary)),
+      button('setup:leaderboard:yearly', `${s.yearlyReset ? 'Turn off' : 'Turn on'} yearly reset`, s.yearlyReset ? ButtonStyle.Secondary : ButtonStyle.Success),
+      button('setup:leaderboard:alone', `${s.ignoreAlone ? 'Turn off' : 'Turn on'} ignore time alone`, s.ignoreAlone ? ButtonStyle.Secondary : ButtonStyle.Success)),
   ];
   if (!s.autoRoles && s.tiers.length) {
     components.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('setup:leaderboard:tierpick').setPlaceholder('Choose the role for a tier')

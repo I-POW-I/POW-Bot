@@ -87,7 +87,7 @@ function viewMore(guild, user, note) {
       new ActionRowBuilder().addComponents(pick('setup:checkpoint:timeout', 'Timeout length', cp.TIMEOUTS, s.timeout, ms => `Timeout for ${duration(ms)}`)),
       new ActionRowBuilder().addComponents(pick('setup:checkpoint:window', 'Delete messages from the last…', cp.DELETE_WINDOWS, s.deleteWindow, ms => `Delete messages from the last ${duration(ms)}`)),
       new ActionRowBuilder().addComponents(
-        button('setup:checkpoint:dm', s.dm ? 'Message to member: on' : 'Message to member: off', s.dm ? ButtonStyle.Success : ButtonStyle.Secondary),
+        button('setup:checkpoint:dm', s.dm ? 'Turn off message to member' : 'Turn on message to member', s.dm ? ButtonStyle.Secondary : ButtonStyle.Success),
         backButton('checkpoint', 'Back')),
     ],
   };

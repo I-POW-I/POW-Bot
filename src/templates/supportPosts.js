@@ -65,13 +65,17 @@ const COMMAND_TEXT = {
   panel: 'Post or refresh one of the server\'s ticket panels in its own channel.',
   apply: 'Apply for a position a server has open (`/apply new`), or see your applications and what happened to them (`/apply mine`).',
   invites: 'How many people someone has invited, the leaderboard, and your own invite link so the people you bring are counted for you. Staff can also see how someone joined and fix the numbers by hand.',
+  rank: 'Your level card: level, rank in the server, xp, messages and time in voice. Needs Levels switched on in the server.',
+  remind: 'A note to yourself. `/remind me` sends it back in a private message or in the channel after the time you choose, from 10 seconds up to a year.',
+  afk: 'Set a short away note. People who mention you see it, and it comes off when you write again. Needs AFK notes switched on in the server.',
   serverhealth: 'A check-up: inactive members, unused roles, powerful roles, permission problems and staff activity.',
 };
 
-/** The command list channel is cut into four posts, each under Discord's 2000 characters. Commands in none of these go in the last two by who can use them. */
+/** The command list channel is cut into five posts, each under Discord's 2000 characters. Commands in none of these go in the last two by who can use them. */
 const COMMAND_GROUPS = {
   using: { title: 'Using the bot', intro: 'Anyone can use these, in any server the bot is in.', keys: ['help', 'demo', 'botinfo', 'changelog', 'serverinfo', 'privacy'] },
-  community: { title: 'For members', intro: 'Anyone can use these. Some only have something to show once a server has set the feature up.', keys: ['suggest', 'birthday', 'leaderboard', 'stats', 'invites', 'ticket', 'apply', 'streamers', 'free-games', 'game-updates', 'reply'] },
+  community: { title: 'For members', intro: 'Anyone can use these. Some only have something to show once a server has set the feature up.', keys: ['suggest', 'birthday', 'rank', 'leaderboard', 'stats', 'invites', 'remind', 'afk'] },
+  more: { title: 'Tickets, applications and alerts', intro: 'Anyone can use these. They only have something to show once a server has set the feature up.', keys: ['ticket', 'apply', 'streamers', 'free-games', 'game-updates', 'reply'] },
   moderation: { title: 'Moderation', intro: 'Staff only. These only show up for people with the right permissions.', keys: ['ban', 'softban', 'kick', 'timeout', 'untimeout', 'warn', 'unban', 'case', 'history', 'members', 'purge', 'lock', 'unlock', 'slowmode'] },
   tools: { title: 'Server tools', intro: 'Staff only. In your own server, Who can do what in the settings decides who gets which.', keys: ['setup', 'voice', 'event', 'giveaway', 'poll', 'suggestion', 'application', 'panel', 'raidmode', 'lockdown', 'snapshot', 'serverhealth'] },
 };
@@ -80,7 +84,7 @@ const COMMAND_GROUPS = {
 function commandGroupText(group) {
   const g = COMMAND_GROUPS[group], all = commandList(), byName = new Map(all.map(c => [c.name, c]));
   const placed = new Set(Object.values(COMMAND_GROUPS).flatMap(x => x.keys));
-  const extra = all.filter(c => !placed.has(c.name) && (group === 'community' ? c.everyone : group === 'tools' && !c.everyone));
+  const extra = all.filter(c => !placed.has(c.name) && (group === 'more' ? c.everyone : group === 'tools' && !c.everyone));
   const names = [...g.keys.filter(k => byName.has(k)), ...extra.map(c => c.name)];
   const lines = [`## Commands: ${g.title}`, g.intro, '', ...names.map(n => `\`/${n}\` ${COMMAND_TEXT[n] || byName.get(n).description.replace(/\.$/, '') + '.'}`)];
   let text = lines.join('\n');
@@ -128,21 +132,21 @@ const POSTS = [
       '',
       '## Where to go',
       '{ch:get-help} if something isn\'t working or you can\'t work it out',
+      '{ch:open-a-ticket} to talk to the team in private: help, a bug report or a partnership',
       '{ch:bug-reports} when you think you\'ve found a bug',
       '{ch:suggestions} for ideas',
       '{ch:try-the-bot} to play with the bot without setting anything up',
       '{ch:command-list} for what every command does',
       '{ch:faq} for the questions we get asked a lot',
+      '{ch:change-log} for what changed in each version',
       '{ch:roles} to pick the pings you want',
-      '',
-      'Leave {ch:do-not-post} alone. It\'s there to catch scam accounts, and posting in it gets you removed.',
     ].join('\n'),
   },
   {
     key: 'start.about', channel: 'start', label: 'Start here: what the bot does',
     text: [
       '## What the bot does',
-      'POW-Bot looks after a server so the owner doesn\'t have to do it all by hand. The main parts are moderation and logs, AutoMod and raid protection, welcome and leave posts, tickets and staff applications, invite tracking, giveaways, join-to-create voice rooms, suggestions, role menus, a message builder for your own posts, a voice leaderboard with rank roles, and alerts for streamers, game updates and free games.',
+      'POW-Bot looks after a server so the owner doesn\'t have to do everything by hand. It does moderation and logs, AutoMod and raid protection, welcome and leave posts, tickets and staff applications, invite tracking, levels, giveaways, role menus, voice stats and rank roles, and alerts for streamers, game updates and free games. There is a lot more in `/setup`.',
       '',
       'You set it all up with `/setup`, and nothing turns on until you say so. `/help` shows what it can do in your server.',
       '',
@@ -180,10 +184,13 @@ const POSTS = [
       'Start a post in {ch:bug-reports}. Say what you did, what you expected and what happened instead. Screenshots help.',
       '',
       '**Can it count who invited who?**',
-      'Yes. Turn on Invite tracking in `/setup`. It shows who brought each new member, keeps a leaderboard, and can hand out roles at set counts. Members get their own link from `/invites link`.',
+      'Yes. Turn on Invite tracking in `/setup`. It shows who brought each new member and keeps a leaderboard. Members get their own invite link from `/invites`.',
       '',
       '**Can members open tickets or apply for staff?**',
       'Yes, both. Set them up in `/setup` under Tickets and Applications, then post the panel. Everything is off until you switch it on.',
+      '',
+      '**How do I talk to staff in private?**',
+      'Open a ticket in {ch:open-a-ticket}. Pick private help, a private bug report or a partnership. If the question could help other people too, post it in {ch:get-help} so the answer stays public.',
       '',
       '**I\'ve got an idea.**',
       'Use `/suggest new` in {ch:suggestions} and people can vote on it.',

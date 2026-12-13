@@ -23,7 +23,7 @@ const owns = (page) => PAGES.includes(page);
 const SECTION = 'Invite tracking';
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const button = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
-const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+const toggle = (id, label, on) => button(id, `${on ? 'Turn off' : 'Turn on'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
 const clip = (t, n) => { const s = String(t ?? ''); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
 const eph = (payload) => ({ ...payload, flags: (payload.flags || 0) | MessageFlags.Ephemeral });
 const yes = (v) => (v ? 'Yes' : 'No');

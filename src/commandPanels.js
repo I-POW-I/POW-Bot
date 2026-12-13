@@ -117,7 +117,7 @@ const gw = {
     if (page === 'rules') {
       return { embeds: [frame('Giveaways: who can enter', AMBER, withNote(note, 'Pick roles, or press Numbers for voice time, account age, time in the server and messages sent. A role that skips the rules still cannot enter if it is also in the "not open to" list. Message counts start from when the bot began counting.'), field)],
         components: [roleMenu('pnl:gw:role', 'Only people with this role can enter (optional)', d.roleId, guild, 1), roleMenu('pnl:gw:deny', 'Roles that can NOT enter (optional)', d.denyRoleIds, guild), roleMenu('pnl:gw:bypass', 'Roles that skip the rules (optional)', d.bypassRoleIds, guild), roleMenu('pnl:gw:bonus', 'Roles with extra entries (optional)', d.bonusRoleIds, guild),
-          row(button('pnl:gw:rules', 'Numbers…'), button('pnl:gw:bonusb', d.bonusBoosters ? 'Boosters get extra entries: on' : 'Boosters get extra entries: off', d.bonusBoosters ? ButtonStyle.Success : ButtonStyle.Secondary), button('pnl:gw:bonusn', `Extra entries: ${d.bonusExtra || 1}`), back)] };
+          row(button('pnl:gw:rules', 'Numbers…'), button('pnl:gw:bonusb', d.bonusBoosters ? 'Turn off boosters get extra entries' : 'Turn on boosters get extra entries', d.bonusBoosters ? ButtonStyle.Secondary : ButtonStyle.Success), button('pnl:gw:bonusn', `Extra entries: ${d.bonusExtra || 1}`), back)] };
     }
     if (page === 'look') {
       const sample = { id: 0, guild_id: guild.id, status: 'running', prize: (d.prizesText || 'Your prize').split('\n')[0].replace(/\s*[x×]\s*\d+$/i, ''), winners: 1, ends_at: Date.now() + 86_400_000, host_id: i.user.id, req_role: d.roleId || null, req_voice_min: d.voiceMin || null, req_age_days: d.ageDays || null, opts: JSON.stringify(gws.cleanOpts({ ...optsFromDraft(d) })) };
@@ -129,7 +129,7 @@ const gw = {
     }
     if (page === 'extras') {
       return { embeds: [frame('Giveaways: winners and extras', AMBER, withNote(note, 'A minimum number of entrants, a time for winners to claim (someone else is picked if they do not), roles for winners and a message to each winner.'), field)],
-        components: [roleMenu('pnl:gw:winroles', 'Roles given to winners (optional)', d.winRoleIds, guild), row(button('pnl:gw:minimum', 'Minimum entrants…'), button('pnl:gw:claimtime', 'Time to claim…'), button('pnl:gw:dm', `Message winners: ${d.dm ? 'on' : 'off'}`, d.dm ? ButtonStyle.Success : ButtonStyle.Secondary), back)] };
+        components: [roleMenu('pnl:gw:winroles', 'Roles given to winners (optional)', d.winRoleIds, guild), row(button('pnl:gw:minimum', 'Minimum entrants…'), button('pnl:gw:claimtime', 'Time to claim…'), button('pnl:gw:dm', `${d.dm ? 'Turn off' : 'Turn on'} message winners`, d.dm ? ButtonStyle.Secondary : ButtonStyle.Success), back)] };
     }
     if (page === 'templates') {
       const tpls = await gws.templates(guild.id), opt = (t) => ({ label: clip(t.name, 100), value: String(t.id) });
@@ -392,7 +392,7 @@ const ev = {
   async view(i, d, note) {
     const evs = require('./serverEvents'), guild = i.guild, page = EV_PAGES.includes(d.page) ? d.page : 'main';
     const field = [{ name: 'The next event you plan', value: clip(this.summary(d, guild, evs), 1000) }], back = button('pnl:ev:page:main', 'Back');
-    const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+    const toggle = (id, label, on) => button(id, `${on ? 'Turn off' : 'Turn on'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
     if (page === 'post') {
       const post = d.post ?? evs.settings(guild.id).rsvp;
       const chan = new ChannelSelectMenuBuilder().setCustomId('pnl:ev:postch').setPlaceholder('Post the RSVP message in… (default: the events channel, or here)').setChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement).setMinValues(0).setMaxValues(1);

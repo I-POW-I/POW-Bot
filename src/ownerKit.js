@@ -37,7 +37,7 @@ function viewHome(guild, note) {
     fields: [
       ['0. Tidy up', 'Renames old roles and channels to the new names (keeping their messages) and deletes the ones that are no longer wanted. Shows the list first'],
       ['1. Roles and channels', 'Shows what matches, what you edited and what is missing. You choose per item: keep mine, use new or skip. Only add mode and the Member role are in here too'],
-      ['2. Set up the bot', 'All 51 log events to their 16 channels, welcome posts, join-to-create, suggestions, rank roles, role headings'],
+      ['2. Set up the bot', 'All 51 log events to their 16 channels, welcome posts, join-to-create, suggestions, tickets, rank roles, role headings'],
       ['3. Posts', `${posted} of ${POSTS.length} are posted. Reword any of them and the message changes in place`],
       ['4. Discord settings', 'Onboarding questions, rules channel, verification level'],
     ] });
@@ -67,9 +67,9 @@ const TIDY = {
   deleteRoles: ['verified'],
   renameChannels: [   // [old name, new name, kind]: renamed in place, so the messages stay
     ['rules', kit.NAMES.rules, 'text'], ['faq', kit.NAMES.faq, 'text'], ['announcements', kit.NAMES.announcements, 'news'], ['statusupdates', kit.NAMES.status, 'news'],
-    ['suggestions', kit.NAMES.suggestions, 'text'], ['commands', kit.NAMES.tryit, 'text'], ['roles', kit.NAMES.roles, 'text'], ['newpeople', kit.NAMES.welcome, 'text'], ['giveaways', kit.NAMES.giveaways, 'text'], ['general', kit.NAMES.chat, 'text'],
+    ['suggestions', kit.NAMES.suggestions, 'text'], ['commands', kit.NAMES.tryit, 'text'], ['roles', kit.NAMES.roles, 'text'], ['newpeople', kit.NAMES.welcome, 'text'], ['giveaways', kit.NAMES.giveaways, 'text'], ['general', kit.NAMES.chat, 'text'], ['changelog', kit.NAMES.changelog, 'news'],
   ],
-  deleteChannels: ['verify', 'changelog', 'featurerequests'],                 // any kind
+  deleteChannels: ['verify', 'featurerequests'],                 // any kind
   deleteOldText: ['gethelp', 'bugreports', 'bugsreports'],                    // only the plain text ones: the new ones are forums
   deleteCategories: ['verify', 'verification'],                               // only when nothing is left in them
 };
@@ -152,6 +152,7 @@ function viewSetupConfirm() {
     '• welcome posts to 〉new-people',
     '• join-to-create using 〉Create Channel',
     '• suggestions in 〉suggestions',
+    '• tickets: Private help, Bug report and Partnership, the panel in 〉open-a-ticket, new tickets in the TICKETS category and the logs and transcripts in LOGS. A kind or panel you already changed is kept',
     '• the **Bot Perms** role as a bot manager role (every feature allowed)',
     '• voice rank roles (5, 25 and 100 hours) as Newcomer, Regular and Veteran',
     '• role headings: members get the ────── lines for the roles they hold, and lose them again',
@@ -160,6 +161,51 @@ function viewSetupConfirm() {
     '',
     'Log, welcome, join-to-create, suggestion and rank settings you had before are replaced. The log and welcome ones can be put back with Undo in /setup > Templates.',
   ].join('\n'))], components: [row(btn('owner:kit_setup_go', 'Do it', ButtonStyle.Success), back())] };
+}
+
+/**
+ * Tickets for the support server: three private kinds, a panel in 〉open-a-ticket, new tickets in the TICKETS category and logs and
+ * transcripts in the LOGS category. Only fills in what is missing, so a kind, a panel or a channel the owner changed stays as they left it.
+ */
+async function seedTickets(guild) {
+  const T_ = require('./tickets'), st = T_.settings(guild.id);
+  const panelCh = textChannel(guild, kit.NAMES.tickets), logCh = textChannel(guild, kit.NAMES.ticketLogs), trCh = textChannel(guild, kit.NAMES.ticketTranscripts);
+  const openCat = guild.channels.cache.find(c => c.type === T.GuildCategory && c.name === kit.NAMES.ticketCategory);
+  const miss = [];
+  if (!panelCh) miss.push(kit.NAMES.tickets);
+  if (!logCh) miss.push(kit.NAMES.ticketLogs);
+  if (!trCh) miss.push(kit.NAMES.ticketTranscripts);
+  if (!openCat) miss.push(kit.NAMES.ticketCategory);
+  const roleIds = (names) => names.map(n => roleOf(guild, n)?.id).filter(Boolean);
+  const have = (id) => id && guild.channels.cache.has(id);
+
+  const patch = { on: true, mode: 'channels', closeStyle: 'archive' };
+  if (!st.staffRoleIds.length) patch.staffRoleIds = roleIds(kit.TICKET_STAFF);
+  if (!have(st.openCategoryId) && openCat) patch.openCategoryId = openCat.id;
+  if (!have(st.logChannelId) && logCh) patch.logChannelId = logCh.id;
+  if (!have(st.transcriptChannelId) && trCh) patch.transcriptChannelId = trCh.id;
+
+  let categories = st.categories;
+  for (const k of kit.TICKET_KINDS) {
+    if (categories.some(c => c.label === k.label)) continue;
+    categories = [...categories, { key: T_.newKey(categories, k.label), label: k.label, emoji: k.emoji, desc: k.desc, hours: '', forms: k.forms, open: true, staffRoleIds: roleIds(k.staff), welcome: { ...k.welcome } }];
+  }
+  patch.categories = categories;
+
+  let panel = st.panels.find(p => p.id === 'panel') || st.panels[0];
+  if (!panel) {
+    const buttons = kit.TICKET_KINDS.map(k => ({ category: categories.find(c => c.label === k.label).key, colour: k.colour }));
+    panel = { id: 'panel', channelId: panelCh?.id || null, messageId: null, format: 'container', layout: 'clean', title: kit.TICKET_PANEL.title, text: kit.TICKET_PANEL.text, buttons };
+    patch.panels = [...st.panels, panel];
+  } else if (!have(panel.channelId) && panelCh) patch.panels = st.panels.map(p => (p === panel ? { ...p, channelId: panelCh.id } : p));
+  T_.save(guild.id, patch);
+
+  let posted = 'The panel was not posted.';
+  if (panelCh) {
+    const r = await T_.postPanel(guild, panel.id).catch(err => ({ ok: false, text: err.message }));
+    posted = r.ok ? 'The ticket panel is posted in 〉open-a-ticket.' : `The ticket panel was not posted: ${r.text}`;
+  }
+  return { text: `Tickets set up (${kit.TICKET_KINDS.map(k => k.label).join(', ')}). ${posted}`, miss };
 }
 
 async function setup(guild, by) {
@@ -184,6 +230,8 @@ async function setup(guild, by) {
   if (headers.length) patch.roleHeaders = headers; else miss.push('the heading roles');
 
   setGuildConfig(guild.id, patch);
+  const tk = await seedTickets(guild).catch(err => ({ text: `Tickets could not be set up: ${clip(err.message || 'unknown error', 120)}`, miss: [] }));
+  out.push(tk.text); miss.push(...(tk.miss || []));
   out.push(`Join-to-create${hub ? '' : ' (skipped)'}, suggestions${sug ? '' : ' (skipped)'}, bot managers role${perms ? '' : ' (skipped)'}, rank roles${patch.leaderboard ? '' : ' (skipped)'} and role headings${patch.roleHeaders ? '' : ' (skipped)'} saved.`);
 
   if (patch.roleHeaders) {
@@ -476,4 +524,4 @@ async function handle(interaction, client) {
   return false;
 }
 
-module.exports = { viewHome, handle, _spec: onboardingSpec, _settingsBlock: settingsBlock, _tidyPlan: tidyPlan };
+module.exports = { viewHome, handle, _spec: onboardingSpec, _settingsBlock: settingsBlock, _tidyPlan: tidyPlan, _seedTickets: seedTickets };

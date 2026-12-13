@@ -47,7 +47,7 @@ async function viewMain(guild, user, note) {
     channelSelect('setup:birthdays:chn', 'Which channel for birthday posts?', s.channelId),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:who').setPlaceholder('Who can add a birthday for someone else?').addOptions(Object.entries(b.WHO).map(([value, label]) => ({ label: label.slice(0, 100), value, default: s.who === value })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:birthdays:hour').setPlaceholder('What time should the post go out?').addOptions(Array.from({ length: 24 }, (_, h) => ({ label: hourText(h), value: String(h), default: s.hour === h })))),
-    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone'), button('setup:birthdays:ag', `Show ages: ${onOff(s.showAge)}`)),
+    row(button('setup:birthdays:mk', 'Make the channel for me', ButtonStyle.Primary, !!s.channelId), button('setup:birthdays:ps', 'The post…', ButtonStyle.Primary), button('setup:birthdays:rl', 'Birthday role…'), button('setup:birthdays:tz', 'Time zone'), button('setup:birthdays:ag', `${s.showAge ? 'Turn off' : 'Turn on'} show ages`)),
     bar({ toggle: { id: 'setup:birthdays:tg', on: s.enabled }, preview: 'setup:birthdays:pv', help: 'birthdays', extra: require('./channelStep').hasMade(guild, 'birthdays') ? [button('setup:birthdays:rmmade', 'Remove the channel I made', ButtonStyle.Danger)] : [], back: ['home', 'Back to setup'] }),
   ] };
 }
@@ -64,7 +64,7 @@ function viewPost(guild, note) {
   const styleMenu = new StringSelectMenuBuilder().setCustomId('setup:birthdays:sty').setPlaceholder(o.card ? 'Image style' : 'Image style (pick a format with the image to use it)').setDisabled(!o.card).addOptions(Object.entries(cards.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc, default: o.style === value })));
   return { embeds: [new EmbedBuilder().setColor(BLUE).setTitle('The birthday post').setDescription(lines.filter(v => v != null).join('\n'))], components: [
     row(formatMenu), row(styleMenu),
-    row(button('setup:birthdays:ct', 'Edit message & image'), button('setup:birthdays:et', 'Edit embed', ButtonStyle.Secondary, !hasEmbed), button('setup:birthdays:shp', `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card), button('setup:birthdays:ava', `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, o.format !== 'embed')),
+    row(button('setup:birthdays:ct', 'Edit message & image'), button('setup:birthdays:et', 'Edit embed', ButtonStyle.Secondary, !hasEmbed), button('setup:birthdays:shp', `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card), button('setup:birthdays:ava', `${o.avatar ? 'Turn off' : 'Turn on'} embed avatar`, ButtonStyle.Secondary, o.format !== 'embed')),
     row(button('setup:birthdays:pv:p', 'Preview', ButtonStyle.Success), button('setup:birthdays:rs', 'Reset to defaults', ButtonStyle.Danger), backButton('birthdays', 'Back')),
   ] };
 }
@@ -98,7 +98,7 @@ function viewRole(guild, note) {
     'The bot gives this role when it posts a birthday and takes it back 24 hours later. Use it for a coloured name or a perk for the day.', '',
     `**Role:** ${role(c.birthdayRoleId)}`, `**Gives the role:** ${onOff(s.roleOn)}`,
     !guild.members.me.permissions.has('ManageRoles') ? '\n⚠️ I need the **Manage Roles** permission, and my role has to sit above the birthday role.' : null].filter(v => v != null && v !== undefined).join('\n'));
-  return { embeds: [embed], components: [roleSelect('setup:birthdays:role', 'Pick the birthday role', c.birthdayRoleId), row(button('setup:birthdays:rt', s.roleOn ? 'Role on' : 'Role off', s.roleOn ? ButtonStyle.Success : ButtonStyle.Secondary, !c.birthdayRoleId), backButton('birthdays', 'Back'))] };
+  return { embeds: [embed], components: [roleSelect('setup:birthdays:role', 'Pick the birthday role', c.birthdayRoleId), row(button('setup:birthdays:rt', s.roleOn ? 'Turn off the role' : 'Turn on the role', s.roleOn ? ButtonStyle.Secondary : ButtonStyle.Success, !c.birthdayRoleId), backButton('birthdays', 'Back'))] };
 }
 
 const VIEWS = { birthdays: (guild, user, note) => viewMain(guild, user, note) };

@@ -46,7 +46,7 @@ async function viewWrapped(guild, user, note) {
   return {
     embeds: [embed],
     components: [
-      row(btn('setup:wrapped:auto', `December post: ${onOff(s.autoPost)}`, s.autoPost ? ButtonStyle.Success : ButtonStyle.Secondary),
+      row(btn('setup:wrapped:auto', `${s.autoPost ? 'Turn off' : 'Turn on'} december post`, s.autoPost ? ButtonStyle.Secondary : ButtonStyle.Success),
         btn('setup:wrapped:now', 'Post now', ButtonStyle.Primary, !s.channelId), ...(ann ? [ann] : []), btn('setup:wrapped:erase', 'Erase counts', ButtonStyle.Danger, !stored)),
       channelSelect('setup:wrapped:chan', 'Channel for the December post', s.channelId),
       row(new StringSelectMenuBuilder().setCustomId('setup:wrapped:day').setPlaceholder('Day in December').addOptions(dayOptions)),

@@ -59,7 +59,7 @@ const chanPick = (id, placeholder, current, types = [ChannelType.GuildText, Chan
   return row(m);
 };
 const input = (id, label, style, value, max, placeholder = '', required = false) => row(new TextInputBuilder().setCustomId(id).setLabel(clip(label, 45)).setStyle(style).setRequired(required).setMaxLength(max).setPlaceholder(clip(placeholder, 100)).setValue(String(value || '').slice(0, max)));
-const toggle = (id, label, on) => button(id, `${label}: ${on ? 'on' : 'off'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+const toggle = (id, label, on) => button(id, `${on ? 'Turn off' : 'Turn on'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
 const hours = (h) => (h >= 24 && h % 24 === 0 ? `${h / 24} day${h === 24 ? '' : 's'}` : `${h} hour${h === 1 ? '' : 's'}`);
 const mins = (m) => (m >= 60 && m % 60 === 0 ? `${m / 60} hour${m === 60 ? '' : 's'}` : `${m} minutes`);
 const label = (p) => `${p.emoji ? `${p.emoji} ` : ''}${p.label}`;
@@ -209,7 +209,7 @@ function viewLook(guild, id, note) {
     menu(`setup:applications:llay:${id}`, 'Layout', pickable.map(value => ({ label: A.LAYOUTS[value].label, value, description: A.LAYOUTS[value].desc, default: layout === value }))),
     menu(`setup:applications:lrow:${id}`, 'How the buttons are arranged', [{ label: 'One row', value: 'one', default: rows === 'one' }, { label: 'Two rows', value: 'two', default: rows === 'two' }, { label: 'One under another', value: 'stack', default: rows === 'stack' }]),
     menu(`setup:applications:lcol:${id}`, 'Colour', Object.keys(looks.COLOURS).map(value => ({ label: value[0].toUpperCase() + value.slice(1), value, default: Number.isInteger(panel.colour) ? looks.COLOURS[value] === panel.colour : value === 'blue' }))),
-    bar({ preview: `setup:applications:qpv:${id}`, back: [`applications:panels:${id}`, 'Back'], extra: [button(`setup:applications:lbn:${id}`, `Banner: ${panel.banner ? 'on' : 'off'}`, panel.banner ? ButtonStyle.Success : ButtonStyle.Secondary)] }),
+    bar({ preview: `setup:applications:qpv:${id}`, back: [`applications:panels:${id}`, 'Back'], extra: [button(`setup:applications:lbn:${id}`, `${panel.banner ? 'Turn off' : 'Turn on'} banner`, panel.banner ? ButtonStyle.Secondary : ButtonStyle.Success)] }),
   ] };
 }
 
@@ -234,7 +234,7 @@ function viewReview(guild, arg, note) {
     menu('setup:applications:rfmt', 'How the review post looks', Object.entries(looks.STYLES).filter(([v]) => v !== 'fields').map(([value, l]) => ({ label: l, value, description: looks.STYLE_HELP[value].slice(0, 100), default: (looks.norm(st.format) || 'container') === value }))),
     menu('setup:applications:rsel', 'Which button?', keys.map(k => ({ label: `${A.REVIEW[k].label}${A.buttonLook(st, k).on ? '' : ' (off)'}`, value: k, default: sel === k }))),
     menu(`setup:applications:rcol:${sel}`, 'Colour', COLOUR_OPTS.map(o => ({ ...o, default: look.style === o.value }))),
-    row(button(`setup:applications:ron:${sel}`, look.on ? 'Shown' : 'Hidden', look.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:applications:rnm:${sel}`, 'Name and emoji'), button(`setup:applications:rrs:${sel}`, 'Reset this button'), toggle('setup:applications:rst', 'Stats', st.stats)),
+    row(button(`setup:applications:ron:${sel}`, look.on ? 'Hide this button' : 'Show this button', look.on ? ButtonStyle.Secondary : ButtonStyle.Success), button(`setup:applications:rnm:${sel}`, 'Name and emoji'), button(`setup:applications:rrs:${sel}`, 'Reset this button'), toggle('setup:applications:rst', 'Stats', st.stats)),
     bar({ preview: 'setup:applications:rpv', back: ['applications', 'Back'] }),
   ] };
 }

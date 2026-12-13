@@ -106,7 +106,7 @@ function viewDraft(guild, user, note) {
     row(d.editing ? btn('setup:roles:dsave', 'Save changes', ButtonStyle.Success, !d.roleIds.length) : btn('setup:roles:dpost', 'Post menu', ButtonStyle.Success, !d.roleIds.length || !d.channelId),
       btn('setup:roles:dlook', `Format: ${looks.STYLES[d.style] || looks.STYLES.embed}`), btn('setup:roles:dbtn', `Buttons: ${menus.BUTTON_STYLES[d.buttonColour]?.label || 'Grey'}`, menus.BUTTON_STYLES[d.buttonColour]?.style ?? ButtonStyle.Secondary, d.type !== 'buttons'), btn('setup:roles:dbanner', `Banner image: ${d.banner ? 'on' : 'off'}`, ButtonStyle.Secondary, !['fields', 'container'].includes(d.style)), btn('setup:roles:dcancel', 'Cancel', ButtonStyle.Danger)),
     row(btn('setup:roles:dexp', d.expireMin ? `Roles run out: ${duration(d.expireMin * 60_000)}` : 'Timed roles…'), btn('setup:roles:dsort', `Order: ${menus.SORTS[d.sort]}`, ButtonStyle.Secondary, d.type === 'reactions'),
-      btn('setup:roles:dclear', `Clear my roles: ${d.clearButton ? 'on' : 'off'}`, d.clearButton ? ButtonStyle.Success : ButtonStyle.Secondary, d.type === 'reactions' || d.mode === 'add'), ...(cap > PAGE ? [btn('setup:roles:dpg', `Role page ${page + 1} of ${pages}`)] : [])),
+      btn('setup:roles:dclear', `${d.clearButton ? 'Turn off' : 'Turn on'} clear my roles`, d.clearButton ? ButtonStyle.Secondary : ButtonStyle.Success, d.type === 'reactions' || d.mode === 'add'), ...(cap > PAGE ? [btn('setup:roles:dpg', `Role page ${page + 1} of ${pages}`)] : [])),
   ] };
 }
 

@@ -106,7 +106,7 @@ function viewRewards(guild, user, note, page = 0) {
   const rows = [row(add)];
   if (shown.length) rows.push(row(new StringSelectMenuBuilder().setCustomId('setup:levels:rewdel').setPlaceholder('Remove a level role…').addOptions(shown.map(r => ({ label: clip(`Level ${r.level}: ${guild.roles.cache.get(r.roleId)?.name || 'deleted role'}`, 100), value: `${r.level}.${r.roleId}` })))));
   rows.push(row(button(`setup:levels:rew:${page - 1}`, '◀', ButtonStyle.Secondary, page === 0), button(`setup:levels:rew:${page + 1}`, '▶', ButtonStyle.Secondary, page >= pages - 1),
-    button('setup:levels:rewstack', `Keep earlier roles: ${s.stack ? 'on' : 'off'}`, s.stack ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:levels:rewsync', 'Give roles now', ButtonStyle.Primary, !s.rewards.length)));
+    button('setup:levels:rewstack', `${s.stack ? 'Turn off' : 'Turn on'} keep earlier roles`, s.stack ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:levels:rewsync', 'Give roles now', ButtonStyle.Primary, !s.rewards.length)));
   rows.push(row(back()));
   return { embeds: [embed], components: rows };
 }

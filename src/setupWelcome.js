@@ -100,8 +100,8 @@ function viewPost(guild, type, note) {
       new ActionRowBuilder().addComponents(
         button(`setup:welcome:ct:${L}`, 'Edit message & image'), button(`setup:welcome:et:${L}`, 'Edit embed', ButtonStyle.Secondary, !hasEmbed),
         button(`setup:welcome:shp:${L}`, `Avatar: ${o.shape === 'circle' ? 'circle' : 'rounded'}`, ButtonStyle.Secondary, !o.card),
-        button(`setup:welcome:bnr:${L}`, `Banner: ${onOff(o.banner)}`, ButtonStyle.Secondary, !o.card),
-        button(`setup:welcome:ava:${L}`, `Embed avatar: ${onOff(o.avatar)}`, ButtonStyle.Secondary, !(o.format === 'embed'))),
+        button(`setup:welcome:bnr:${L}`, `${o.banner ? 'Turn off' : 'Turn on'} banner`, ButtonStyle.Secondary, !o.card),
+        button(`setup:welcome:ava:${L}`, `${o.avatar ? 'Turn off' : 'Turn on'} embed avatar`, ButtonStyle.Secondary, !(o.format === 'embed'))),
       bar({ toggle: { id: `setup:welcome:pt:${L}`, on: postOn }, preview: `setup:welcome:pv:${L}`, reset: `setup:welcome:rs:${L}`, help: 'welcome', back: ['welcome', 'Back'] }),
     ],
   };

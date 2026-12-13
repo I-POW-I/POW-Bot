@@ -27,7 +27,7 @@ const button = (id, label, style = ButtonStyle.Secondary, disabled = false) =>
   new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const select = (id, placeholder, options) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).addOptions(options));
-const toggle = (id, label, on, disabled = false) => button(id, `${label}: ${onOff(on)}`, on ? ButtonStyle.Success : ButtonStyle.Secondary, disabled);
+const toggle = (id, label, on, disabled = false) => button(id, `${on ? 'Turn off' : 'Turn on'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success, disabled);
 const lines = (text) => String(text || '').split(/[\n,]/).map(v => v.trim()).filter(Boolean).slice(0, 60);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 

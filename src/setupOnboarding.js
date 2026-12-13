@@ -133,7 +133,7 @@ function viewQuestion(guild, user, qid, note) {
   const rows = [];
   if (q.options.length) rows.push(row(new StringSelectMenuBuilder().setCustomId(`setup:onboarding:apick:${q.id}`).setPlaceholder('Pick an answer to edit…')
     .addOptions(q.options.slice(0, 25).map(o => ({ label: clip(o.title || '(no title)', 100), value: o.id, description: clip([o.roleIds.length ? ob.plural(o.roleIds.length, 'role') : null, o.channelIds.length ? ob.plural(o.channelIds.length, 'channel') : null].filter(Boolean).join(' · ') || 'Gives nothing yet', 100) })))));
-  const sw = (flag, label, on) => button(`setup:onboarding:qf:${q.id}.${flag}`, `${label}: ${onOff(on)}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+  const sw = (flag, label, on) => button(`setup:onboarding:qf:${q.id}.${flag}`, `${on ? 'Turn off' : 'Turn on'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
   rows.push(row(sw('single', 'One choice', q.singleSelect), sw('required', 'Required', q.required), sw('shown', 'Show in onboarding', q.inOnboarding), button(`setup:onboarding:qt:${q.id}`, 'Rename…', ButtonStyle.Primary)));
   const i = d.work.prompts.findIndex(p => p.id === q.id);
   rows.push(row(

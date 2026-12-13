@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.31.0
+
+Setup pages now say where a feature logs to, every on/off button says what pressing it does, post banners have a new look, and the support server kit sets up tickets. Nothing here needs a change in the Developer Portal.
+
+- **"Logs to" on the feature pages.** Verification, Raid protection, AutoMod, Anti-nuke, Security Check Point, Invite tracking, Tickets, Applications and Auto roles each show which channel their log goes to, with where to change it ("Change it in Logs > Verification") or "No channel yet" when there is none.
+- **Every switch button says what it does.** The last buttons that showed their state ("Threads: off", "Show ages: on") or only changed colour now read "Turn on" or "Turn off" with the feature's name, green when pressing turns something on. This covers Tickets, Applications, Invite tracking, Protection, Logs, Levels, Alerts, Onboarding, Templates, Role menus, Birthdays, Check Point, Leaderboard, Community, Wrapped, Safety and Welcome & leave, and the command panels.
+- **New banner image.** The banner on role menus, posts and other embeds with fields or containers is drawn in a new look: dark on the left, the post's colour coming through towards the right, with a field of dots. The label and the title are centred as one block. Posts keep their own colour.
+- **Support server kit (bot owner only).** A new TICKETS category, `〉open-a-ticket` for the panel, and `〉ticket-logs` and `〉ticket-transcripts` under LOGS. **Set up the bot** now also sets up tickets: Private help, Bug report and Partnership, each with its own questions, welcome text and staff (partnership tickets only go to Owner, Management and Admin), closed tickets locked and kept, and the panel posted. A kind or panel you have changed is kept; one you deleted is added again. The kit also has a `〉change-log` channel (Tidy up renames an old change-log channel instead of deleting it), the command list includes `/rank`, `/remind` and `/afk`, and the welcome post points to the ticket panel and no longer mentions a channel the kit does not make.
+- The Discord settings lines are read-only and fail safe: if Discord does not give the bot the information, the page shows without the line.
+
 ## 5.30.0
 
 The last of the setup audit, and the Verified role can now be accepted with a confirm.

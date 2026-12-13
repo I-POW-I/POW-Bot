@@ -87,24 +87,63 @@ async function all(guild) {
   return out;
 }
 
-/** Pages whose main screen gets the line. Auto roles already shows Discord's onboarding line of its own. */
+/** Pages whose main screen gets the Discord line. Auto roles already shows Discord's onboarding line of its own. */
 const SHOWN_ON = new Set(['verify', 'welcome', 'logs', 'automod', 'raid', 'events', 'roles']);
 
-/** Add "Discord's own settings" to the main screen of a page (opened from the menu, or by Back). Other screens are left alone. */
+/**
+ * Where a feature's own log goes: [log type shown in Logs, or null, own channel id, or null].
+ * A feature with a log type is changed in Logs. One with its own channel is changed on its own page.
+ */
+const LOGGED = {
+  verify:     (g) => ['verify', null],
+  raid:       (g) => ['protect', null],
+  automod:    (g) => ['protect', null],
+  antinuke:   (g) => ['protect', null],
+  checkpoint: (g) => [null, require('./checkpoint').settings(g.id).logChannelId || require('./logs').channelOf(g.id, 'botTrap')],
+  invites:    (g) => [null, require('./inviteTracker').settings(g.id).logChannelId],
+  tickets:    (g) => [null, require('./tickets').settings(g.id).logChannelId],
+  applications: (g) => [null, require('./applications').settings(g.id).logChannelId],
+  autorole:   (g) => [null, require('./guildConfig').getGuildConfig(g.id).autoLogChannelId],
+};
+
+/** "Logs to" for a feature page: the channel, or what is missing, and where to change it. null when the feature has no log of its own. */
+function logsLine(guild, page) {
+  try {
+    if (!LOGGED[page]) return null;
+    const { LOG_TYPES, channelOf } = require('./logs'), { getLogChannel } = require('./guildConfig');
+    const [type, own] = LOGGED[page](guild);
+    const ok = (id) => id && guild.channels.cache.has(id);
+    if (type) {
+      const id = getLogChannel(guild.id, type) || (type === 'protect' ? getLogChannel(guild.id, 'modlog') : null);
+      const label = LOG_TYPES.find(t => t.key === type)?.label || type;
+      return ok(id) ? `${chan(id)}. Change it in Logs > ${label}.` : `No channel yet. Choose one in Logs > ${label}.`;
+    }
+    return ok(own) ? `${chan(own)}. Change it on this page.` : 'No channel yet. Choose one on this page.';
+  } catch { return null; }
+}
+
+const addField = (first, field) => {
+  const data = first.data || first;
+  if ((data.fields || []).length >= 25 || (data.fields || []).some(f => f.name === field.name)) return;
+  if (JSON.stringify(data).length + field.value.length + field.name.length > 5500) return;   // an embed is capped at 6000 characters
+  if (first.addFields) first.addFields(field); else data.fields = [...(data.fields || []), field];
+};
+
+/** Add "Discord's own settings" and "Logs to" to the main screen of a page (opened from the menu, or by Back). Other screens are left alone. */
 async function inject(interaction, view) {
   try {
     const [, page, action] = String(interaction.customId || '').split(':');
     const target = page === 'home' ? (action === 'go' ? interaction.values?.[0] : null) : (action ? null : page);
-    if (!target || !SHOWN_ON.has(target) || !interaction.guild) return view;
+    if (!target || !interaction.guild) return view;
     const first = view?.embeds?.[0]; if (!first) return view;
-    const data = first.data || first;
-    if ((data.fields || []).length >= 25 || (data.fields || []).some(f => f.name === 'Discord\'s own settings')) return view;
-    const text = await lineFor(interaction.guild, target); if (!text) return view;
-    if (JSON.stringify(data).length + text.length > 5500) return view;   // an embed is capped at 6000 characters
-    const field = { name: 'Discord\'s own settings', value: text.slice(0, 1024), inline: false };
-    if (first.addFields) first.addFields(field); else data.fields = [...(data.fields || []), field];
+    const logs = logsLine(interaction.guild, target);
+    if (logs) addField(first, { name: 'Logs to', value: logs.slice(0, 1024), inline: false });
+    if (SHOWN_ON.has(target)) {
+      const text = await lineFor(interaction.guild, target);
+      if (text) addField(first, { name: 'Discord\'s own settings', value: text.slice(0, 1024), inline: false });
+    }
   } catch { /* the page is shown without it */ }
   return view;
 }
 
-module.exports = { lineFor, all, inject, TITLES };
+module.exports = { lineFor, logsLine, all, inject, TITLES };

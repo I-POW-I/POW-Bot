@@ -67,22 +67,22 @@ async function viewSuggest(guild, user, note, sub = null) {
     `**Approve by itself at:** ${s.autoUp ? `${s.autoUp} votes for` : 'off'}`, `**Deny by itself at:** ${s.autoDown && s.votes === 'both' ? `${s.autoDown} votes against` : 'off'}${s.votes === 'up' && s.autoDown ? ' (needs down votes on)' : ''}`,
     `**Anonymous suggestions:** ${onOff(s.anon)} (staff can still see who wrote them)`])],
   components: [optRoleSelect('setup:suggest:rl', 'Only this role may post (leave empty for everyone)', s.roleId), optRoleSelect('setup:suggest:vrl', 'Only this role may vote (leave empty for everyone)', s.voteRoleId),
-    row(button('setup:suggest:lim', 'Waiting time and limit…'), button('setup:suggest:aut', 'Auto approve / deny…'), button('setup:suggest:anon', `Anonymous: ${onOff(s.anon)}`, s.anon ? ButtonStyle.Success : ButtonStyle.Secondary)), row(backToSuggest)] };
+    row(button('setup:suggest:lim', 'Waiting time and limit…'), button('setup:suggest:aut', 'Auto approve / deny…'), button('setup:suggest:anon', `${s.anon ? 'Turn off' : 'Turn on'} anonymous`, s.anon ? ButtonStyle.Secondary : ButtonStyle.Success)), row(backToSuggest)] };
   if (sub === 'look') {
     const sample = { id: 12, guild_id: guild.id, title: 'Movie night channel', text: 'A place to plan movie nights and vote on what to watch.', status: 'open', author_id: user.id, anon: 0, created_at: Date.now() }, votes = { up: 5, down: 2 };
     const preview = sg.rows(sample, votes, s).map(r => { r.components.forEach(c => c.setDisabled(true)); return r; });
     return { embeds: [embedOf('Suggestions: look', [note, 'This is how a suggestion will look (the buttons below the preview do not work).']), await sg.embed(sample, votes, s)],
-      components: [...preview, row(button('setup:suggest:btn', 'Button wording…'), button('setup:suggest:col', s.colour != null ? 'Colour…' : 'Colour (default)…'), button('setup:suggest:cnt', `Counts on buttons: ${onOff(s.counts)}`), button('setup:suggest:hide', `Hide counts until decided: ${onOff(s.hide)}`)), row(backToSuggest)] };
+      components: [...preview, row(button('setup:suggest:btn', 'Button wording…'), button('setup:suggest:col', s.colour != null ? 'Colour…' : 'Colour (default)…'), button('setup:suggest:cnt', `${s.counts ? 'Turn off' : 'Turn on'} counts on buttons`), button('setup:suggest:hide', `${s.hide ? 'Turn off' : 'Turn on'} hide counts until decided`)), row(backToSuggest)] };
   }
   if (sub === 'staff') return { embeds: [embedOf('Suggestions: staff and channels', [note, 'With **Staff look first** on, every suggestion goes to a staff channel and is only posted once someone presses **Post it**. Staff can **Reject** it with a reason.', '',
     `**Staff look first:** ${s.review ? 'on' : s.reviewChannelId ? 'off' : 'off. Pick a review channel first.'}`, `**Review channel:** ${chan(s.reviewChannelId)}`, `**Decisions are also posted in:** ${chan(s.decisionChannelId)}`, `**Role pinged on a new suggestion:** ${roleOf(s.pingRoleId)}`])],
   components: [optChannelSelect('setup:suggest:rvch', 'Staff review channel (keep it private to staff)', s.reviewChannelId), optChannelSelect('setup:suggest:dch', 'Also post decisions in this channel', s.decisionChannelId), optRoleSelect('setup:suggest:prl', 'Role to ping on a new suggestion', s.pingRoleId),
-    row(button('setup:suggest:rvon', s.review ? 'Staff look first: on' : 'Staff look first: off', s.review ? ButtonStyle.Success : ButtonStyle.Secondary, !s.reviewChannelId), backToSuggest)] };
+    row(button('setup:suggest:rvon', s.review ? 'Turn off staff look first' : 'Turn on staff look first', s.review ? ButtonStyle.Secondary : ButtonStyle.Success, !s.reviewChannelId), backToSuggest)] };
   return { embeds: [screen({ section: 'Suggestions', title: 'Suggestions', state: !s.on ? 'off' : (s.channelId ? 'on' : 'setup'), note,
     intro: 'Members post ideas with /suggest new and everyone votes with the buttons. Staff decide with the Manage button on each post (or /suggestion).',
     fields: [['Channel', chan(s.channelId)], ['Votes', s.votes === 'both' ? 'Up and down' : 'Upvote only'], ['Discussion thread on each one', onOff(s.threads)], ['Tell the author when staff decide', onOff(s.dm)], ['Staff look first', onOff(s.review)], ['Decisions channel', chan(s.decisionChannelId)]] })],
   components: [channelSelect('setup:suggest:chn', 'Which channel for suggestions?', s.channelId),
-    row(button('setup:suggest:th', `Threads: ${onOff(s.threads)}`), button('setup:suggest:dm', `Tell author: ${onOff(s.dm)}`), button('setup:suggest:vt', s.votes === 'both' ? 'Votes: up and down' : 'Votes: up only')),
+    row(button('setup:suggest:th', `${s.threads ? 'Turn off' : 'Turn on'} threads`), button('setup:suggest:dm', `${s.dm ? 'Turn off' : 'Turn on'} tell author`), button('setup:suggest:vt', s.votes === 'both' ? 'Votes: up and down' : 'Votes: up only')),
     row(button('setup:suggest:pg:rules', 'Rules and limits…'), button('setup:suggest:pg:look', 'Look…'), button('setup:suggest:pg:staff', 'Staff and channels…')),
     bar({ toggle: { id: 'setup:suggest:tg', on: s.on }, help: 'suggest', back: ['home', 'Back to setup'] })] };
 }
@@ -166,7 +166,7 @@ function viewStatchan(guild, user, note, selected = null) {
 function viewEvents(guild, user, note) {
   const ev = se.settings(guild.id), n = Object.keys(se.plans(guild.id)).length;
   return { embeds: [embedOf('Events', [note, 'Plan events with `/event` (voice, stage or somewhere else). Each event can get an RSVP post with **Going**, **Maybe** and **Can\'t go** buttons, a people limit with a waiting list, role pings and a role for those who are going. The bot reminds people before the start and makes the next one when it repeats.', '', `**RSVP posts and reminders go to:** ${chan(ev.channelId)} (if none is chosen, the channel where \`/event\` is used)`, `**RSVP post on new events:** ${onOff(ev.rsvp)} (can be changed for each event in \`/event\`)`, `**Planned with the bot:** ${n} of ${se.MAX}`])],
-    components: [channelSelect('setup:events:chn', 'Channel for event posts and reminders', ev.channelId), row(...(ev.channelId ? [button('setup:events:clr', 'No events channel', ButtonStyle.Secondary)] : []), button('setup:events:rsvp', `RSVP post on new events: ${onOff(ev.rsvp)}`, ev.rsvp ? ButtonStyle.Success : ButtonStyle.Secondary)), bar({ help: 'events', back: ['community', 'Back to community'] })] };
+    components: [channelSelect('setup:events:chn', 'Channel for event posts and reminders', ev.channelId), row(...(ev.channelId ? [button('setup:events:clr', 'No events channel', ButtonStyle.Secondary)] : []), button('setup:events:rsvp', `${ev.rsvp ? 'Turn off' : 'Turn on'} rSVP post on new events`, ev.rsvp ? ButtonStyle.Secondary : ButtonStyle.Success)), bar({ help: 'events', back: ['community', 'Back to community'] })] };
 }
 
 kit.helpFor('community', 'Pick a tool from the menu. Giveaways need no setup: use /giveaway.\n\nEach tool has its own page with its own On/Off, a Help button and a Back button.');

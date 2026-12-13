@@ -146,7 +146,7 @@ function viewChannels(guild, user, d, note) {
   const components = [row(new StringSelectMenuBuilder().setCustomId('setup:templates:bcat').setPlaceholder('Category…').addOptions(catOpts))];
   if (slice.length) components.push(row(new StringSelectMenuBuilder().setCustomId('setup:templates:bcpick').setPlaceholder('Tick the channels to include…').setMinValues(0).setMaxValues(slice.length)
     .addOptions(slice.map(c => ({ label: clip(`${MARK[c.type] || '#'}${c.name}`, 100), value: c.id, description: c.overwrites.some(o => o.id === '@everyone' && (BigInt(o.deny) & 1024n)) ? 'Hidden from most members' : undefined, default: on(c) })))));
-  components.push(row(button('setup:templates:bcall', 'Tick category'), button('setup:templates:bcnone', 'Untick category'), button('setup:templates:bacc', `Who can see it: ${b.access ? 'on' : 'off'}`, b.access ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:templates:bsum', 'Done', ButtonStyle.Primary)));
+  components.push(row(button('setup:templates:bcall', 'Tick category'), button('setup:templates:bcnone', 'Untick category'), button('setup:templates:bacc', `${b.access ? 'Turn off' : 'Turn on'} who can see it`, b.access ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:templates:bsum', 'Done', ButtonStyle.Primary)));
   if (pages > 1 || kpages > 1) components.push(row(
     pages > 1 ? button(`setup:templates:bcpage:${b.catPage - 1}`, 'Earlier categories', ButtonStyle.Secondary, b.catPage === 0) : null,
     pages > 1 ? button(`setup:templates:bcpage:${b.catPage + 1}`, 'More categories', ButtonStyle.Secondary, b.catPage >= pages - 1) : null,

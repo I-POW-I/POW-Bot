@@ -185,7 +185,7 @@ function viewType(guild, user, type, note) {
     ...(type !== 'server' && logs.FILTERED.has(type) ? [button('setup:logs:ig', 'Ignore lists…')] : []),
     backButton('logs', 'Back')));
   if (events.length) rows.push(row(button(`setup:logs:info:${type}`, 'What each kind does', ButtonStyle.Primary), ...(events.length > 1 ? [button(`setup:logs:rt:${type}`, 'Own channel per kind…')] : []),
-    ...(type === 'modlog' ? [button('setup:logs:mdm', `Tell members: ${require('./moderation').settings(guild.id).dm ? 'on' : 'off'}`, require('./moderation').settings(guild.id).dm ? ButtonStyle.Success : ButtonStyle.Secondary)] : [])));
+    ...(type === 'modlog' ? [button('setup:logs:mdm', `${require('./moderation').settings(guild.id).dm ? 'Turn off' : 'Turn on'} tell members`, require('./moderation').settings(guild.id).dm ? ButtonStyle.Secondary : ButtonStyle.Success)] : [])));
   return { embeds: [frame(t.label, lines.filter(Boolean).join('\n\n'), fields)], components: rows };
 }
 
@@ -211,7 +211,7 @@ function viewIgnore(guild, user, note) {
       { name: 'Other bots\' deleted messages', value: `${onOff(c.logBotMessages === true)}${c.logBotMessages === true ? ' · pick a bot above to leave just that one out' : ''}`, inline: false },
     ])],
     components: [row(ch), row(ro), row(us),
-      row(button('setup:logs:bots:messages', `Other bots' deleted messages: ${onOff(c.logBotMessages === true)}`), button('setup:logs:igx:messages', 'Clear all ignores', ButtonStyle.Danger, !(channels.length + roles.length + users.length)), backButton('logs:more', 'Back'))],
+      row(button('setup:logs:bots:messages', `${c.logBotMessages === true ? 'Turn off' : 'Turn on'} other bots' deleted messages`), button('setup:logs:igx:messages', 'Clear all ignores', ButtonStyle.Danger, !(channels.length + roles.length + users.length)), backButton('logs:more', 'Back'))],
   };
 }
 
@@ -248,7 +248,7 @@ function viewWho(guild, user, note) {
   const off = logs.whoOff(guild.id), own = logs.includesOwn(guild.id);
   const fields = [...logs.WHO.map(w => ({ name: w.label, value: `${off.has(w.key) ? '⬜ Left out' : '✅ Recorded'}\n-# ${w.desc}`, inline: true })),
     { name: 'This bot', value: `${own ? '✅ Recorded' : '⬜ Left out'}\n-# Changes POW-Bot makes itself, like stat channel names and temporary voice channels`, inline: true }];
-  const toggle = (key, label, on) => button(`setup:logs:whot:${key}`, `${label}: ${on ? 'recorded' : 'left out'}`, on ? ButtonStyle.Success : ButtonStyle.Secondary);
+  const toggle = (key, label, on) => button(`setup:logs:whot:${key}`, `${on ? 'Leave out' : 'Record'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
   return {
     embeds: [frame('Who it records', [lockNote(guild, user), note, 'Choose whose actions end up in the logs. Switch someone off and their actions are left out of the voice, message, leave, server change and command logs.'].filter(Boolean).join('\n\n'), fields)],
     components: [row(...logs.WHO.map(w => toggle(w.key, w.label, !off.has(w.key))), toggle('self', 'This bot', own)), row(button('setup:logs:ig', 'Ignore lists…'), backButton('logs:more', 'Back'))],

@@ -115,6 +115,7 @@ const CATEGORIES = [
     { name: `${A}faq`, topic: 'Quick answers to what people ask us most. Not here? Ask in get-help.', readOnly: true },
     { name: `${A}command-list`, topic: 'Every command the bot has and what it does. Staff commands only show up for people with the right permissions.', readOnly: true },
     { name: `${A}announcements`, kind: 'news', topic: 'Releases, changes and anything big. Grab the Announcements role in roles if you want a ping.', readOnly: true },
+    { name: `${A}change-log`, kind: 'news', topic: 'What changed in each version of the bot, newest first. Releases with something big also get a post in announcements.', readOnly: true },
     { name: `${A}status-updates`, kind: 'news', topic: 'If the bot is down or acting weird, you will hear it here first.', readOnly: true },
     { name: `${A}roles`, topic: 'Pick your own roles. Pings, giveaways, beta news and so on.', readOnly: true },
   ] },
@@ -123,9 +124,11 @@ const CATEGORIES = [
       topic: 'Stuck on something? Start a post with a clear title, say what you tried and what happened, and pick a tag. One problem per post, please. We answer when we can, so no need to ping anyone.' },
     { name: `${A}bug-reports`, kind: 'forum', tags: FORUM_BUGS,
       topic: 'Something broken? Tell us what you did, what you expected and what actually happened. Screenshots help a lot. Have a quick look through the open posts first so we do not get the same report twice.' },
+    { name: `${A}open-a-ticket`, topic: 'Need to talk to us privately? Press a button to open a ticket: private help, a private bug report or a partnership. Only you and the team can see it.', readOnly: true },
     { name: `${A}suggestions`, topic: 'Got an idea for the bot? Use /suggest new and people can vote on it. One idea at a time.' },
     { name: `${A}try-the-bot`, topic: 'Try the bot without installing it. Use /demo and see what its alerts and posts would look like. Only you see the replies and nothing is saved.' },
   ] },
+  { name: cat('🎫', 'TICKETS'), only: STAFF, channels: [] },
   { name: cat('💬', 'COMMUNITY'), channels: [
     { name: `${A}chat`, topic: 'Hang out and talk about whatever you like.' },
     { name: `${A}new-people`, topic: 'The bot says hello to everyone who joins. Feel free to say hi too.' },
@@ -153,8 +156,36 @@ const CATEGORIES = [
     { name: `${A}trial-reviews`, topic: 'How the trial staff are getting on. Be honest and be fair.' },
     { name: `${A}bot-plans`, topic: 'What we are building next, and why.' },
   ] },
-  { name: cat('📜', 'LOGS'), only: MOD_UP, logs: true, channels: LOGS.map(l => ({ name: logName(l), topic: l.topic, readOnly: true })) },
+  { name: cat('📜', 'LOGS'), only: MOD_UP, logs: true, channels: [
+    ...LOGS.map(l => ({ name: logName(l), topic: l.topic, readOnly: true })),
+    { name: `${A}ticket-logs`, topic: 'Tickets opened, claimed, closed and rated. Not part of the 16 above: the ticket system posts here itself.', readOnly: true },
+    { name: `${A}ticket-transcripts`, topic: 'A saved copy of every ticket when it closes. These can hold private details, so only moderators and up can read them.', readOnly: true },
+  ] },
 ];
+
+/** The private tickets members can open. Staff for each are role names from ROLES. */
+const TICKET_STAFF = ['Owner', 'Management', 'Admin', 'Moderator', 'Trial Moderator', 'Support Team', 'Trial Support Team'];
+const TICKET_KINDS = [
+  {
+    label: 'Private help', emoji: '🔒', colour: 'blue', desc: 'Help with something you would rather not post in public.', staff: TICKET_STAFF,
+    forms: [[{ q: 'What do you need help with?', long: true }, { q: 'What have you already tried?', long: true }]],
+    welcome: { title: 'Private help', text: 'Thanks for opening a ticket. Someone from the support team will pick it up when they can. While you wait, add anything that helps: a screenshot, the command you used and what you expected to happen.' },
+  },
+  {
+    label: 'Bug report', emoji: '🐛', colour: 'grey', desc: 'Something is broken and you would rather tell us in private.', staff: TICKET_STAFF,
+    forms: [[{ q: 'What happened?', long: true }, { q: 'How can we make it happen again?', long: true }, { q: 'What did you expect to happen?', long: false }]],
+    welcome: { title: 'Bug report', text: 'Thanks for the report. The exact steps and a screenshot help us most. We will say here when it is fixed, or if we need more from you.' },
+  },
+  {
+    label: 'Partnership', emoji: '🤝', colour: 'grey', desc: 'Ask to work with us, for a server or a bot.', staff: ['Owner', 'Management', 'Admin'],
+    forms: [[{ q: 'What is your server or bot called?', long: false }, { q: 'Where can we see it? (a link)', long: false }, { q: 'What would you like to do together?', long: true }]],
+    welcome: { title: 'Partnership', text: 'Thanks for getting in touch. Management will read this and answer here.' },
+  },
+];
+const TICKET_PANEL = {
+  title: 'Open a ticket',
+  text: 'Press a button for the kind of ticket you need. Only you and the team can see it.\nIf your question could help other people too, ask it in the get-help or bug-reports forums instead, so the answer stays where others can find it.',
+};
 
 const KIND = { text: T.GuildText, voice: T.GuildVoice, news: T.GuildAnnouncement, forum: T.GuildForum };
 
@@ -202,7 +233,8 @@ function layout({ memberAccess = false } = {}) {
 const NAMES = {
   start: `${A}start-here`, rules: `${A}rules`, faq: `${A}faq`, announcements: `${A}announcements`, status: `${A}status-updates`, roles: `${A}roles`,
   help: `${A}get-help`, bugs: `${A}bug-reports`, suggestions: `${A}suggestions`, tryit: `${A}try-the-bot`, commands: `${A}command-list`,
-  chat: `${A}chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
+  tickets: `${A}open-a-ticket`, ticketLogs: `${A}ticket-logs`, ticketTranscripts: `${A}ticket-transcripts`, ticketCategory: cat('🎫', 'TICKETS'),
+  changelog: `${A}change-log`, chat: `${A}chat`, welcome: `${A}new-people`, giveaways: `${A}giveaways`, hub: `${A}Create Channel`, afk: `${A}AFK`,
 };
 
-module.exports = { ADDITIVE, ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };
+module.exports = { TICKET_STAFF, TICKET_KINDS, TICKET_PANEL, ADDITIVE, ROLES, HEADERS, VOICE_RANKS, LOGS, LOG_TYPE_HOME, NAMES, STAFF, MOD_UP, ADMIN_UP, MANAGEMENT, layout, logName };

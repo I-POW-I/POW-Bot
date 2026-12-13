@@ -233,7 +233,7 @@ function viewLook(guild, id, note) {
     menu(`setup:tickets:llay:${id}`, 'Layout', pickable.map(value => ({ label: T.LAYOUTS[value].label, value, description: T.LAYOUTS[value].desc, default: layout === value }))),
     menu(`setup:tickets:lrow:${id}`, 'How the buttons are arranged', [{ label: 'One row', value: 'one', default: rows === 'one' }, { label: 'Two rows', value: 'two', default: rows === 'two' }, { label: 'One under another', value: 'stack', default: rows === 'stack' }]),
     menu(`setup:tickets:lcol:${id}`, 'Colour', Object.keys(looks.COLOURS).map(value => ({ label: value[0].toUpperCase() + value.slice(1), value, default: Number.isInteger(panel.colour) ? looks.COLOURS[value] === panel.colour : value === 'blue' }))),
-    bar({ preview: `setup:tickets:ppv:${id}`, back: [`tickets:panels:${id}`, 'Back'], extra: [button(`setup:tickets:lbn:${id}`, `Banner: ${panel.banner ? 'on' : 'off'}`, panel.banner ? ButtonStyle.Success : ButtonStyle.Secondary)] }),
+    bar({ preview: `setup:tickets:ppv:${id}`, back: [`tickets:panels:${id}`, 'Back'], extra: [button(`setup:tickets:lbn:${id}`, `${panel.banner ? 'Turn off' : 'Turn on'} banner`, panel.banner ? ButtonStyle.Secondary : ButtonStyle.Success)] }),
   ] };
 }
 
@@ -264,8 +264,8 @@ function viewEscalate(guild, note) {
     fields: [['Escalate button', on ? 'Shown in tickets' : 'Hidden, so only `/ticket escalate` works'], ['Hand the ticket back', e.unclaim ? 'Yes, it is free to claim again' : 'No, whoever claimed it keeps it'],
       ['Rename the ticket', e.rename ? `Yes, using the name pattern \`${st.namePattern}\`` : 'No'], ['Post the new kind\'s welcome', e.welcome ? 'Yes, its welcome title and text are posted after the escalation message' : 'No'], ['Message in the ticket', e.message ? short(e.message, 300) : 'The default: who escalated it, where to, and the reason'], ['Words you can use', `\`${ESCALATE_WORDS}\``]] });
   return { embeds: [embed], components: [
-    row(button('setup:tickets:esb', on ? 'Escalate button: shown' : 'Escalate button: hidden', on ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esu', e.unclaim ? 'Free it for others to claim: yes' : 'Free it for others to claim: no', e.unclaim ? ButtonStyle.Success : ButtonStyle.Secondary),
-      button('setup:tickets:esr', e.rename ? 'Rename the ticket: yes' : 'Rename the ticket: no', e.rename ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esw', e.welcome ? 'Post the new welcome: yes' : 'Post the new welcome: no', e.welcome ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:esm', 'Message wording')),
+    row(button('setup:tickets:esb', on ? 'Hide the Escalate button' : 'Show the Escalate button', on ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:esu', e.unclaim ? 'Turn off: free it for others to claim' : 'Turn on: free it for others to claim', e.unclaim ? ButtonStyle.Secondary : ButtonStyle.Success),
+      button('setup:tickets:esr', e.rename ? 'Turn off: rename the ticket' : 'Turn on: rename the ticket', e.rename ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:esw', e.welcome ? 'Turn off: post the new welcome' : 'Turn on: post the new welcome', e.welcome ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:esm', 'Message wording')),
     bar({ preview: 'setup:tickets:espv', back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -281,7 +281,7 @@ function viewBtns(guild, arg, note) {
   return { embeds: [embed], components: [
     menu('setup:tickets:bsel', 'Which button?', [...Object.entries(T.BUTTONS).map(([k, b]) => ({ label: `${b.label}${T.buttonLook(st, k).on ? '' : ' (off)'}`, value: `o-${k}`, description: 'In a ticket', default: sel === `o-${k}` })), ...Object.entries(T.CLOSED_BUTTONS).map(([k, b]) => ({ label: `${b.label}${T.buttonLook(st, k, true).on ? '' : ' (off)'}`, value: `c-${k}`, description: 'After closing', default: sel === `c-${k}` }))]),
     menu(`setup:tickets:bcol:${sel}`, 'Colour', COLOUR_OPTS.map(o => ({ ...o, default: look.style === o.value }))),
-    row(button(`setup:tickets:bon:${sel}`, look.on ? 'Shown' : 'Hidden', look.on ? ButtonStyle.Success : ButtonStyle.Secondary), button(`setup:tickets:bnm:${sel}`, 'Name and emoji'), button(`setup:tickets:brs:${sel}`, 'Reset this button')),
+    row(button(`setup:tickets:bon:${sel}`, look.on ? 'Hide this button' : 'Show this button', look.on ? ButtonStyle.Secondary : ButtonStyle.Success), button(`setup:tickets:bnm:${sel}`, 'Name and emoji'), button(`setup:tickets:brs:${sel}`, 'Reset this button')),
     bar({ preview: 'setup:tickets:wpv', back: ['tickets:more', 'Back'] }),
   ] };
 }
@@ -309,7 +309,7 @@ function viewClosing(guild, note) {
   return { embeds: [embed], components: [
     menu('setup:tickets:cstyle', 'What happens when a ticket is closed?', Object.entries(T.CLOSE_STYLES).map(([value, c]) => ({ label: c.label, value, description: c.desc.slice(0, 100), default: st.closeStyle === value }))),
     deleteMenu('setup:tickets:cdel', st),
-    row(button('setup:tickets:cnf', `Ask first: ${st.closeConfirm ? 'on' : 'off'}`, st.closeConfirm ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:ccl', `Opener can close: ${st.creatorClose ? 'on' : 'off'}`, st.creatorClose ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:npm', 'Name pattern'), button('setup:tickets:chans', 'Channels')),
+    row(button('setup:tickets:cnf', `${st.closeConfirm ? 'Turn off' : 'Turn on'} ask first`, st.closeConfirm ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:ccl', `${st.creatorClose ? 'Turn off' : 'Turn on'} opener can close`, st.creatorClose ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:npm', 'Name pattern'), button('setup:tickets:chans', 'Channels')),
     bar({ back: ['tickets', 'Back'] }),
   ] };
 }
@@ -336,7 +336,7 @@ function viewTranscripts(guild, note) {
     menu('setup:tickets:tfmt', 'Transcript format', [...Object.entries(T.FORMATS).map(([value, f]) => ({ label: f.label, value, description: f.desc, default: tr.format === value })), { label: 'Off', value: 'off', description: 'No transcripts', default: tr.format === 'off' }]),
     menu('setup:tickets:tto', 'Where the transcript goes', [{ label: 'The log channel', value: 'log', default: tr.to === 'log' }, { label: 'The person who opened the ticket', value: 'dm', default: tr.to === 'dm' }, { label: 'Both', value: 'both', default: tr.to === 'both' }]),
     menu('setup:tickets:tdays', 'How long transcripts are kept', [7, 30, 60, 90, 180, 365].map(v => ({ label: `${v} days`, value: String(v), default: tr.days === v }))),
-    row(button('setup:tickets:tau', `Made on close: ${tr.auto ? 'on' : 'off'}`, tr.auto ? ButtonStyle.Success : ButtonStyle.Secondary), button('setup:tickets:rat', `Rating: ${st.rating ? 'on' : 'off'}`, st.rating ? ButtonStyle.Success : ButtonStyle.Secondary)),
+    row(button('setup:tickets:tau', `${tr.auto ? 'Turn off' : 'Turn on'} made on close`, tr.auto ? ButtonStyle.Secondary : ButtonStyle.Success), button('setup:tickets:rat', `${st.rating ? 'Turn off' : 'Turn on'} rating`, st.rating ? ButtonStyle.Secondary : ButtonStyle.Success)),
     bar({ back: ['tickets:more', 'Back'] }),
   ] };
 }

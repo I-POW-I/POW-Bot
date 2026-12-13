@@ -390,7 +390,7 @@ async function viewFree(guild, note) {
     components: [
       channelSelect('setup:free:ch', 'Post free games in…', current?.channel_id, ALERT_CHANNELS),
       roleSelect('setup:free:role', 'Role to ping (optional)', current?.role_id, true),
-      new ActionRowBuilder().addComponents(...IDS.map(id => button(`setup:free:store:${id}`, `${STORES[id].short}: ${on.has(id) ? 'on' : 'off'}`, on.has(id) ? ButtonStyle.Success : ButtonStyle.Secondary, !current))),
+      new ActionRowBuilder().addComponents(...IDS.map(id => button(`setup:free:store:${id}`, `${on.has(id) ? 'Turn off' : 'Turn on'} ${STORES[id].short}`, on.has(id) ? ButtonStyle.Secondary : ButtonStyle.Success, !current))),
       bar({ extra: [button('setup:free:test', 'Send a test post', ButtonStyle.Primary, !current), button('setup:free:off', 'Turn all off', ButtonStyle.Danger, !current), kit.announcementButton('setup:free:annch', guild)].filter(Boolean), help: 'free' }),
     ],
   };
