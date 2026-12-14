@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.32.3
+
+5.32.2 stopped the freezes: in the 20 minutes after the restart there were none, where there had been 22 to 25 every 10 minutes. The per-server timings it wrote showed what a panel costs on Discloud: about 0.4 to 0.9 s to draw and 0.3 to 1 s to send. This release finishes the job for the places that still updated every server at once.
+
+- **Every panel update goes one server at a time.** Start-up, the heartbeat's rejoin, `/owner` and the voice panel still used the old call that started every server's panel together. They now share the same one-at-a-time pass. A change asked for while a pass is running gets exactly one more pass straight after.
+- **Start-up draws each panel once.** It used to draw them twice, once by the panel updater and once more all at the same time just before "Bot fully ready". The second one is gone.
+- **The slow-panel line only appears when something is wrong.** A normal panel takes about a second, so the line was written for every server every 30 minutes. It now needs 3 seconds in total or 1.5 seconds in one part.
+
 ## 5.32.2
 
 The freeze summary from 5.32.1 named the live voice panel update as the job running in 53 of the 54 freezes it counted in two 10-minute windows (1 to 2 seconds, about once or twice a minute). This release changes how that job works and adds a measurement, so the cause can be read from the console instead of guessed. Nothing here changes what members see.

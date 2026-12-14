@@ -12,7 +12,7 @@ const { duration } = require('./duration');
 
 const PRESENCE_INTERVAL  = 60 * 1000;
 const PAUSE_MS = 60;                                    // between two servers' panels
-const SLOW_TOTAL_MS = 1500, SLOW_PHASE_MS = 400;        // a panel update slower than this is written to the console, once per server every 30 minutes
+const SLOW_TOTAL_MS = 3000, SLOW_PHASE_MS = 1500;       // a panel update slower than this is written to the console, once per server every 30 minutes
 const slowLogged = new Map();
 
 /** Is this panel update slow enough to mention? t = { fetchMs, buildMs, drawMs, sendMs } */
@@ -46,22 +46,29 @@ const formatLive = (ms) => duration(ms, { seconds: true });
 
 function startStatusUpdater(client) {
   require('./presence').start(client);
-  // One server at a time, with a short pause after each panel that was drawn, so the bot can answer a click in between.
-  // Doing them all at once was the job running when the bot froze for 1 to 2 seconds every minute.
-  let busy = false;
-  const panelUpdate = async () => {
-    if (busy) return;
-    busy = true;
-    try {
-      for (const guild of [...client.guilds.cache.values()]) {
-        const done = await updateGuildPanel(client, guild);
-        if (done) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
-      }
-    } finally { busy = false; }
-  };
-  panelUpdate().catch(() => {});
-  require('./jobs').every('livePanel', PRESENCE_INTERVAL, panelUpdate);
+  runPanelPass(client).catch(() => {});
+  require('./jobs').every('livePanel', PRESENCE_INTERVAL, () => runPanelPass(client));
   log('INFO', 'Panel updater started (60s)');
+}
+
+// Every panel update goes through here: one server at a time, with a short pause after each panel that was drawn, so the bot
+// can answer a click in between. Doing them all at once was the job running when the bot froze for 1 to 2 seconds every minute.
+// While a pass is running, the minute timer just waits for it; a change somebody made (force) gets one more pass straight after.
+let running = null, again = false;
+function runPanelPass(client, force = false) {
+  if (running) { if (force) again = true; return running; }
+  running = (async () => {
+    try {
+      do {
+        again = false;
+        for (const guild of [...client.guilds.cache.values()]) {
+          const done = await updateGuildPanel(client, guild);
+          if (done) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
+        }
+      } while (again);
+    } finally { running = null; }
+  })();
+  return running;
 }
 
 /**
@@ -357,7 +364,7 @@ async function updateGuildPanel(client, guild) {
 }
 
 async function updatePanel(client) {
-  client.guilds.cache.forEach((guild) => { updateGuildPanel(client, guild); });
+  runPanelPass(client, true).catch(() => {});   // runs in the background, like before; the callers do not wait for every server
 }
 
 

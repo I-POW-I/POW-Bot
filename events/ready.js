@@ -2,7 +2,7 @@ const { Events } = require('discord.js');
 const { joinVoiceChannel } = require('@discordjs/voice');
 const { log }                     = require('../src/logger');
 const { startHeartbeat, attachDisconnectHandler } = require('../src/heartbeat');
-const { startStatusUpdater, updatePanel }         = require('../src/statusUpdater');
+const { startStatusUpdater }                      = require('../src/statusUpdater');
 const { getGuildConfig, getStats, setStats }      = require('../src/guildConfig');
 const store                                        = require('../src/connectionStore');
 const { attachSilencePlayer }                      = require('../src/audioPlayer');
@@ -97,8 +97,6 @@ module.exports = {
     startGamePoller(client);
     startFeedPoller(client);
     require('../src/raid').startTimer(client);        // ends raid mode when its time is up
-    await updatePanel(client);
-
     log('INFO', 'Bot fully ready');
     require('../src/ownerMonitor').onReady(client);   // startup notice, back-online report, digest + memory watch
     require('../src/leaderboard').start(client);            // voice reward roles for people who stay in voice for hours
