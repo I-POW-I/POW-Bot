@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.32.2
+
+The freeze summary from 5.32.1 named the live voice panel update as the job running in 53 of the 54 freezes it counted in two 10-minute windows (1 to 2 seconds, about once or twice a minute). This release changes how that job works and adds a measurement, so the cause can be read from the console instead of guessed. Nothing here changes what members see.
+
+- **One server's panel at a time.** The panel update used to start every server's panel at once. It now does one server, waits 60 ms, then the next, so the bot can answer a click in between. A server without a panel costs nothing. If the update from the last minute is still running, the next one waits instead of starting on top of it.
+- **Slow panel updates are named.** When one server's update takes 1.5 seconds in total, or 0.4 seconds in one part, the console gets a line with the server's name and the time for getting the message, working out the numbers, drawing the card and sending it. Each server is written at most once every 30 minutes.
+
 ## 5.32.1
 
 Follow-up to 5.32.0, from the first Discloud log after it went live. That log showed the bot freezing for 0.5 to 2 seconds about three times a minute, at the same seconds every minute, and nothing in the freeze history named the cause. Nothing here changes what members see.

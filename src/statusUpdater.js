@@ -11,6 +11,21 @@ const { getUserStats, formatMs }  = require('./database');
 const { duration } = require('./duration');
 
 const PRESENCE_INTERVAL  = 60 * 1000;
+const PAUSE_MS = 60;                                    // between two servers' panels
+const SLOW_TOTAL_MS = 1500, SLOW_PHASE_MS = 400;        // a panel update slower than this is written to the console, once per server every 30 minutes
+const slowLogged = new Map();
+
+/** Is this panel update slow enough to mention? t = { fetchMs, buildMs, drawMs, sendMs } */
+function isSlow(t) {
+  return t.fetchMs + t.buildMs + t.drawMs + t.sendMs >= SLOW_TOTAL_MS || Math.max(t.buildMs, t.drawMs, t.sendMs) >= SLOW_PHASE_MS;
+}
+function noteSlow(guild, t, now = Date.now()) {
+  if (!isSlow(t) || now - (slowLogged.get(guild.id) || 0) < 30 * 60_000) return false;
+  slowLogged.set(guild.id, now);
+  if (slowLogged.size > 200) slowLogged.delete(slowLogged.keys().next().value);
+  log('WARN', 'A voice panel update was slow', { tag: 'PANEL', guild: guild.name, getting: `${t.fetchMs} ms`, numbers: `${t.buildMs} ms`, drawing: `${t.drawMs} ms`, sending: `${t.sendMs} ms` });
+  return true;
+}
 
 const HEALTHY = [
   VoiceConnectionStatus.Ready,
@@ -31,8 +46,19 @@ const formatLive = (ms) => duration(ms, { seconds: true });
 
 function startStatusUpdater(client) {
   require('./presence').start(client);
-  // every server's panel at once, and waits for all of them, so the job's time is the real time it took (see jobs.js)
-  const panelUpdate = () => Promise.all([...client.guilds.cache.values()].map(guild => updateGuildPanel(client, guild)));
+  // One server at a time, with a short pause after each panel that was drawn, so the bot can answer a click in between.
+  // Doing them all at once was the job running when the bot froze for 1 to 2 seconds every minute.
+  let busy = false;
+  const panelUpdate = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const guild of [...client.guilds.cache.values()]) {
+        const done = await updateGuildPanel(client, guild);
+        if (done) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
+      }
+    } finally { busy = false; }
+  };
   panelUpdate().catch(() => {});
   require('./jobs').every('livePanel', PRESENCE_INTERVAL, panelUpdate);
   log('INFO', 'Panel updater started (60s)');
@@ -289,13 +315,23 @@ async function updateGuildPanel(client, guild) {
   if (!config || !config.panelChannelId || !config.panelMessageId) return;
 
   try {
+    const t0 = Date.now();
     const channel = await client.channels.fetch(config.panelChannelId);
     if (!channel || !channel.isTextBased()) return;
 
     const message = await channel.messages.fetch(config.panelMessageId);
     if (!message) return;
+    const t1 = Date.now();
 
     const payload = await buildPanelMessage(guild);
+    const drawn = require('./ui/panelCard').lastRender().n, t2 = Date.now();
+    // what the update cost, split into getting the message, working out the numbers, drawing the card and sending it
+    const finish = () => {
+      const t3 = Date.now(), card = require('./ui/panelCard').lastRender(), draw = card.n > drawn ? card.ms : 0;
+      const t = { fetchMs: t1 - t0, buildMs: t2 - t1, drawMs: draw, sendMs: Math.max(0, t3 - t2 - draw) };
+      noteSlow(guild, t);
+      return t;
+    };
     const repostMs = (Number(config.panelRepostMinutes) || 0) * 60000;
     // a message cannot change between a container and a classic message, so a panel that is in the other look is posted again
     const layoutChanged = !!message.flags?.has?.(MessageFlags.IsComponentsV2) !== !!payload.flags;
@@ -305,9 +341,10 @@ async function updateGuildPanel(client, guild) {
       setGuildConfig(guild.id, { panelMessageId: fresh.id });
       if (config.panelPin && !repostMs) await fresh.pin().catch(() => {});
       await message.delete().catch(() => {});
-      return;
+      return finish();
     }
     await message.edit(payload);
+    return finish();
   } catch (err) {
     // The channel (10003) or the message (10008) was deleted in Discord. Forget it, so the bot stops trying every minute; /setup > Voice panel shows "Not posted" and can post it again.
     if (err?.code === 10003 || err?.code === 10008) {
@@ -326,6 +363,8 @@ async function updatePanel(client) {
 
 module.exports = {
   startStatusUpdater,
+  isSlow,
+  noteSlow,
   updatePanel,
   updateGuildPanel,
   buildPanelEmbed,

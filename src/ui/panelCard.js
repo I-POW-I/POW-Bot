@@ -129,9 +129,13 @@ async function renderPanel(data, opts = {}) {
 }
 
 const shown = (w, h) => Math.min(1, 550 / w, 400 / h);
+const last = { n: 0, ms: 0 };   // how many panels were drawn and how long the latest took (read by the panel updater to find slow servers)
 async function renderPanelBest(data, opts = {}) {
+  const t = Date.now();
   const dry = await renderPanel(data, { ...opts, dry: true });
-  return { ...(await renderPanel(data, opts)), scale: shown(dry.width, dry.height) };
+  const out = { ...(await renderPanel(data, opts)), scale: shown(dry.width, dry.height) };
+  last.n++; last.ms = Date.now() - t;
+  return out;
 }
 
-module.exports = { renderPanel, renderPanelBest };
+module.exports = { renderPanel, renderPanelBest, lastRender: () => ({ ...last }) };
