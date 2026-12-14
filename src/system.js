@@ -54,11 +54,10 @@ async function refreshDiscloud() {
 function start() {
   if (timer || !discloud.isConfigured()) return;
   refreshDiscloud().catch(() => {});
-  timer = setInterval(() => refreshDiscloud().catch(() => {}), REFRESH_MS);
-  timer.unref?.();
+  timer = require('./jobs').every('hostStats', REFRESH_MS, () => refreshDiscloud().catch(() => {}));
 }
 
-function stop() { clearInterval(timer); timer = null; }
+function stop() { timer?.stop(); timer = null; }
 
 function getMemoryInfo() {
   const m = process.memoryUsage();

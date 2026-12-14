@@ -199,7 +199,7 @@ async function apply(client, { advance = true } = {}) {
 
 function schedule(client) {
   clearTimeout(timer);
-  timer = setTimeout(() => { apply(client).catch(() => {}); schedule(client); }, settings().rotateSeconds * 1000);
+  timer = setTimeout(() => { require('./jobs').runOnce('statusRotation', () => apply(client)); schedule(client); }, settings().rotateSeconds * 1000);
   timer.unref?.();
 }
 

@@ -16,6 +16,7 @@ const { log } = require('./logger');
 const OFFSETS = {
   tasks: 3, roleTimers: 9, autoposts: 15, serverEvents: 21, tickets: 27, applications: 33, raid: 39, giveaways: 12, verification: 45,
   statChannels: 24, birthdays: 36, staffDigest: 48, applicationReminders: 51, expiry: 57,
+  livePanel: 6, streamersKick: 18, streamersTwitch: 30, streamersYoutube: 42, hostStats: 1,
 };
 const spread = (name) => {
   if (OFFSETS[name] !== undefined) return OFFSETS[name];

@@ -1,5 +1,13 @@
 # Changelog
 
+## 5.32.1
+
+Follow-up to 5.32.0, from the first Discloud log after it went live. That log showed the bot freezing for 0.5 to 2 seconds about three times a minute, at the same seconds every minute, and nothing in the freeze history named the cause. Nothing here changes what members see.
+
+- **More jobs are named in the freeze history.** The live voice panel update (every 60 s), the Kick, Twitch and YouTube streamer checks and the Discloud host-stats refresh now start through the same job helper as the others (`src/jobs.js`). Each has its own second inside the minute, so they no longer fire together, and a freeze names the job that had just started. The status rotation is named too, but keeps its own timing because the owner sets its seconds.
+- **The console is quieter.** A freeze of 3 seconds or more is still written at once. Shorter ones are counted and written as one line every 10 minutes (how many, the longest, which jobs were running most often). Every freeze still goes into /owner > Health > Freeze history.
+- The Kick picture code already asks like a browser and falls back to a picture relay, so it was left alone. The one 403 in the log was a single failed attempt, and the post showed its picture.
+
 ## 5.32.0
 
 Verification can take the code in a direct message or in the channel, invite tracking has two new checks against fake invites, the owner panel has ready-made posts for every release, and a slow button no longer ends in "This interaction failed". Nothing here needs a change in the Developer Portal.

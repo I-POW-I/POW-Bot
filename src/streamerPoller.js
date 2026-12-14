@@ -322,9 +322,11 @@ async function startStreamerPoller(client) {
   }
 
   const tick = (platform) => pollPlatform(client, platform).catch(err => log('WARN', `${NAMES[platform]} poll failed`, { err }));
-  setTimeout(() => { tick('kick'); setInterval(() => tick('kick'), INTERVALS.kick); }, 5000);
-  if (hasTwitch)  setTimeout(() => { tick('twitch'); setInterval(() => tick('twitch'), INTERVALS.twitch); }, 10000);
-  if (hasYoutube) setTimeout(() => { tick('youtube'); setInterval(() => tick('youtube'), INTERVALS.youtube); }, 15000);
+  const jobs = require('./jobs');
+  setTimeout(() => tick('kick'), 5000);
+  jobs.every('streamersKick', INTERVALS.kick, () => tick('kick'));
+  if (hasTwitch)  { setTimeout(() => tick('twitch'), 10000); jobs.every('streamersTwitch', INTERVALS.twitch, () => tick('twitch')); }
+  if (hasYoutube) { setTimeout(() => tick('youtube'), 15000); jobs.every('streamersYoutube', INTERVALS.youtube, () => tick('youtube')); }
 }
 
 module.exports = { startStreamerPoller, handleEventSubSignal, pollPlatform, checkSubscription, freshPicture, buildLiveEmbed, buildWatchButton };

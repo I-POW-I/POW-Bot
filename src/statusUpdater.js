@@ -31,9 +31,10 @@ const formatLive = (ms) => duration(ms, { seconds: true });
 
 function startStatusUpdater(client) {
   require('./presence').start(client);
-  const panelUpdate = async () => { await updatePanel(client); };
-  panelUpdate();
-  setInterval(panelUpdate, PRESENCE_INTERVAL);
+  // every server's panel at once, and waits for all of them, so the job's time is the real time it took (see jobs.js)
+  const panelUpdate = () => Promise.all([...client.guilds.cache.values()].map(guild => updateGuildPanel(client, guild)));
+  panelUpdate().catch(() => {});
+  require('./jobs').every('livePanel', PRESENCE_INTERVAL, panelUpdate);
   log('INFO', 'Panel updater started (60s)');
 }
 
