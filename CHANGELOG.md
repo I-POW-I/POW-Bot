@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.32.4
+
+After 5.32.3 the console still got a "voice panel update was slow" line about ten times an hour. Every one was the same thing: sending the panel to Discord took 1.5 to 2.3 seconds while the numbers took about 10 ms and the drawing under 1 s. Sending is a wait on Discord and does not hold the bot up (there were no freeze lines in the same 80 minutes), so it should not be written as a problem.
+
+- **The slow-panel line only counts the bot's own work.** It is written when the numbers or the drawing take 1.5 seconds. Getting the message and sending it only count when one of them takes 10 seconds. Still once per server every 30 minutes.
+
 ## 5.32.3
 
 5.32.2 stopped the freezes: in the 20 minutes after the restart there were none, where there had been 22 to 25 every 10 minutes. The per-server timings it wrote showed what a panel costs on Discloud: about 0.4 to 0.9 s to draw and 0.3 to 1 s to send. This release finishes the job for the places that still updated every server at once.

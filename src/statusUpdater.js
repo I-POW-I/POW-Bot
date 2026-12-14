@@ -12,12 +12,14 @@ const { duration } = require('./duration');
 
 const PRESENCE_INTERVAL  = 60 * 1000;
 const PAUSE_MS = 60;                                    // between two servers' panels
-const SLOW_TOTAL_MS = 3000, SLOW_PHASE_MS = 1500;       // a panel update slower than this is written to the console, once per server every 30 minutes
+// A panel update is written to the console once per server every 30 minutes when the bot's own work (the numbers and drawing the card)
+// takes 1.5 s or more. Getting the message and sending it are waits on Discord that do not hold the bot up, so they only count when extreme.
+const SLOW_WORK_MS = 1500, SLOW_WAIT_MS = 10_000;
 const slowLogged = new Map();
 
 /** Is this panel update slow enough to mention? t = { fetchMs, buildMs, drawMs, sendMs } */
 function isSlow(t) {
-  return t.fetchMs + t.buildMs + t.drawMs + t.sendMs >= SLOW_TOTAL_MS || Math.max(t.buildMs, t.drawMs, t.sendMs) >= SLOW_PHASE_MS;
+  return Math.max(t.buildMs, t.drawMs) >= SLOW_WORK_MS || Math.max(t.fetchMs, t.sendMs) >= SLOW_WAIT_MS;
 }
 function noteSlow(guild, t, now = Date.now()) {
   if (!isSlow(t) || now - (slowLogged.get(guild.id) || 0) < 30 * 60_000) return false;
