@@ -243,7 +243,7 @@ async function tick(client, now = Date.now()) {
   return n;
 }
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 60_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('serverEvents', 60_000, () => tick(client)); };
 
 const say = (guild, key, vars = {}) => messages.plain(key, guild.id, vars);
 

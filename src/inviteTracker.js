@@ -17,30 +17,33 @@ const BLUE = 0x5865F2, GREEN = 0x57F287, AMBER = 0xFEE75C, GREY = 0x95A5A6;
 const MAX_TIERS = 8, TOP = 10;
 const PERIODS = { all: { label: 'All time', ms: null }, week: { label: 'Last 7 days', ms: 7 * DAY }, month: { label: 'Last 30 days', ms: 30 * DAY } };
 const AGE_CHOICES = [0, 1, 3, 7, 14, 30], QUICK_CHOICES = [0, 1, 5, 10, 30, 60];
+const FARM_JOINS = [3, 5, 8, 10, 15], FARM_MINUTES = [5, 10, 30, 60];
 const KINDS = { invite: 'a link', vanity: 'the server\'s custom link', unknown: 'a link I could not tell' };
 const eph = MessageFlags.Ephemeral;
 
 const DEFAULTS = {
   on: false, logChannelId: null, logJoins: true, logLeaves: false,
-  minAgeDays: 3, quickLeaveMin: 5, rejoin: true, leaversCount: false,
+  minAgeDays: 3, quickLeaveMin: 5, rejoin: true, rejoinAny: false, leaversCount: false,
+  burst: { on: false, joins: 5, minutes: 10 },
   rewards: { on: false, remove: true, tiers: [] }, links: { on: true, channelId: null },
 };
 
 function settings(guildId) {
-  const s = getGuildConfig(guildId).invites || {}, r = s.rewards || {}, l = s.links || {};
+  const s = getGuildConfig(guildId).invites || {}, r = s.rewards || {}, l = s.links || {}, b = s.burst || {};
   const num = (v, list, d) => (list.includes(Number(v)) ? Number(v) : d);
   return {
     on: !!s.on, logChannelId: s.logChannelId || null, logJoins: s.logJoins !== false, logLeaves: !!s.logLeaves,
     minAgeDays: s.minAgeDays === undefined ? DEFAULTS.minAgeDays : num(s.minAgeDays, AGE_CHOICES, DEFAULTS.minAgeDays),
     quickLeaveMin: s.quickLeaveMin === undefined ? DEFAULTS.quickLeaveMin : num(s.quickLeaveMin, QUICK_CHOICES, DEFAULTS.quickLeaveMin),
-    rejoin: s.rejoin !== false, leaversCount: !!s.leaversCount,
+    rejoin: s.rejoin !== false, rejoinAny: !!s.rejoinAny, leaversCount: !!s.leaversCount,
+    burst: { on: !!b.on, joins: num(b.joins, FARM_JOINS, DEFAULTS.burst.joins), minutes: num(b.minutes, FARM_MINUTES, DEFAULTS.burst.minutes) },
     rewards: { on: !!r.on, remove: r.remove !== false, tiers: (Array.isArray(r.tiers) ? r.tiers : []).filter(t => t && Number.isInteger(t.count) && t.count > 0 && t.roleId).sort((a, b) => a.count - b.count).slice(0, MAX_TIERS) },
     links: { on: l.on !== false, channelId: l.channelId || null },
   };
 }
 const save = (guildId, patch) => {
   const cur = settings(guildId);
-  setGuildConfig(guildId, { invites: { ...cur, ...patch, rewards: { ...cur.rewards, ...(patch.rewards || {}) }, links: { ...cur.links, ...(patch.links || {}) } } });
+  setGuildConfig(guildId, { invites: { ...cur, ...patch, rewards: { ...cur.rewards, ...(patch.rewards || {}) }, burst: { ...cur.burst, ...(patch.burst || {}) }, links: { ...cur.links, ...(patch.links || {}) } } });
 };
 const active = (guild) => require('./features').on('invites', guild.id) && settings(guild.id).on;
 
@@ -173,7 +176,38 @@ async function fakeReason(guild, member, s, inviterId) {
   const ageDays = (Date.now() - (member.user.createdTimestamp || Date.now())) / DAY;
   if (s.minAgeDays && ageDays < s.minAgeDays) return `the account is under ${s.minAgeDays} day${s.minAgeDays === 1 ? '' : 's'} old`;
   if (s.rejoin && await database.selectOne('SELECT 1 AS x FROM invite_joins WHERE guild_id = ? AND user_id = ? AND inviter_id = ? LIMIT 1', [guild.id, member.id, inviterId])) return 'they were invited by the same person before';
+  if (s.rejoinAny && await database.selectOne('SELECT 1 AS x FROM invite_joins WHERE guild_id = ? AND user_id = ? AND inviter_id IS NOT NULL LIMIT 1', [guild.id, member.id])) return 'they joined this server through an invite before';
   return null;
+}
+
+const farmAlerts = new Map();   // `${guild}:${inviter}` → when staff were last told, so a burst is reported once
+expiry.track('invites.farmAlerts', farmAlerts, { stale: expiry.olderThan(2 * 60 * MIN) });
+
+/** How old an account is, worked out from its id. */
+function accountAge(id) {
+  const days = (Date.now() - (Number(BigInt(id) >> 22n) + 1420070400000)) / DAY;
+  if (days < 1) { const h = Math.max(1, Math.floor(days * 24)); return `${h} hour${h === 1 ? '' : 's'}`; }
+  const d = Math.floor(days); return `${d} day${d === 1 ? '' : 's'}`;
+}
+
+/** The alert staff get when one inviter brings in many members in a short time. `rows` are that inviter's joins in the window. */
+function farmEmbed(inviterId, rows, s) {
+  const shown = rows.slice(0, 10).map(r => `<@${r.user_id}> · account ${accountAge(r.user_id)} old${r.left_at ? ' · left' : ''}${Number(r.fake) ? ' · not counted' : ''}`);
+  if (rows.length > shown.length) shown.push(`…and ${rows.length - shown.length} more`);
+  return new EmbedBuilder().setColor(AMBER).setAuthor({ name: 'Invites · Possible farming' })
+    .setDescription(`${who(inviterId)} brought in **${rows.length}** members in ${s.burst.minutes} minutes. The limit you set is ${s.burst.joins}.\nThis can be a link that took off, or accounts made to boost invites. Nothing was changed: the joins count unless another rule marks them.`)
+    .addFields({ name: 'Joined', value: shown.join('\n').slice(0, 1024) }).setTimestamp();
+}
+
+/** After a join: tell staff when the inviter went over the limit. Once for each burst. */
+async function checkFarming(guild, s, inviterId) {
+  if (!s.burst.on || !s.logChannelId || !inviterId) return;
+  const key = `${guild.id}:${inviterId}`, window = s.burst.minutes * MIN;
+  if (Date.now() - (farmAlerts.get(key) || 0) < window) return;
+  const rows = await database.selectAll('SELECT user_id, joined_at, left_at, fake FROM invite_joins WHERE guild_id = ? AND inviter_id = ? AND joined_at > ? ORDER BY joined_at', [guild.id, inviterId, Date.now() - window]);
+  if (rows.length <= s.burst.joins) return;
+  farmAlerts.set(key, Date.now());
+  await logTo(guild, s, farmEmbed(inviterId, rows, s));
 }
 
 function onJoin(member) {
@@ -191,6 +225,7 @@ function onJoin(member) {
     recent.set(`${guild.id}:${member.id}`, { at: Date.now(), inviterId: hit.inviterId || null, total, kind: hit.kind, fake: !!reason });
     if (hit.inviterId && !reason) applyRewards(guild, hit.inviterId).catch(() => {});
     if (s.logChannelId && s.logJoins) await logJoin(guild, s, member, hit, reason, total);
+    await checkFarming(guild, s, hit.inviterId || null).catch(err => log('WARN', 'Invite farming check failed', { err }));
   });
 }
 
@@ -343,6 +378,6 @@ async function handle(interaction) {
 }
 
 module.exports = {
-  PERIODS, AGE_CHOICES, QUICK_CHOICES, MAX_TIERS, DEFAULTS, settings, save, active, warm, warmAll, onInviteCreate, onInviteDelete, onJoin, onLeave,
-  counts, ranking, whoInvited, totalOf, adjust, reset, personalLink, showCard, board, whoCard, recentFor, applyRewards, confirmRow, handle, joinEmbed, cache, bursts,
+  PERIODS, AGE_CHOICES, QUICK_CHOICES, FARM_JOINS, FARM_MINUTES, MAX_TIERS, DEFAULTS, settings, save, active, warm, warmAll, onInviteCreate, onInviteDelete, onJoin, onLeave,
+  counts, ranking, whoInvited, totalOf, adjust, reset, personalLink, showCard, board, whoCard, recentFor, applyRewards, confirmRow, handle, joinEmbed, farmEmbed, cache, bursts, _farmAlerts: farmAlerts,
 };

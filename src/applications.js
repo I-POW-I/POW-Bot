@@ -825,10 +825,8 @@ async function remindSweep(client) {
 }
 
 function startTicker(client) {
-  const t = setInterval(() => sweep(client).catch(err => log('WARN', 'Application sweep failed', { err })), 60_000);
-  t.unref?.();
-  const r = setInterval(() => remindSweep(client).catch(err => log('WARN', 'Application reminders failed', { err })), 10 * 60_000);
-  r.unref?.();
+  require('./jobs').every('applications', 60_000, () => sweep(client));
+  require('./jobs').every('applicationReminders', 10 * 60_000, () => remindSweep(client));
 }
 
 module.exports = {

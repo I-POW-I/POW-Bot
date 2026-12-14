@@ -74,6 +74,6 @@ async function tick(client, now = Date.now()) {
   return n;
 }
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 5 * 60_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('statChannels', 5 * 60_000, () => tick(client)); };
 
 module.exports = { canRename, MAX, EVERY_MS, STATS, STYLES, templateOf, list, add, remove, nameFor, refresh, tick, start };

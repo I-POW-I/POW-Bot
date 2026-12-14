@@ -294,7 +294,7 @@ async function tidy(guild, snap, idMap, { sync, order, reason, skip = null, addi
       if (adds) want |= role.permissions.bitfield;
       if (!admin) want = (want & mine) | (role.permissions.bitfield & ~mine);
       const patch = {};
-      if (!adds && (role.color ?? role.colour) !== r.colour) patch.color = r.colour;
+      if (!adds && (role.color ?? role.colour) !== r.colour) patch.colors = { primaryColor: r.colour };
       if (!adds && role.hoist !== r.hoist) patch.hoist = r.hoist;
       if (!adds && role.mentionable !== r.mentionable) patch.mentionable = r.mentionable;
       if (role.permissions.bitfield !== want) patch.permissions = want;
@@ -323,14 +323,18 @@ async function tidy(guild, snap, idMap, { sync, order, reason, skip = null, addi
 
   if (order && !additive) {
     const cats = snap.channels.filter(c => c.type === T.GuildCategory && !skipped(c.id)).sort((a, b) => a.position - b.position);
-    const list = [];
+    const list = [], moves = [];
     cats.forEach((cat, i) => {
       const id = real(cat.id); if (!guild.channels.cache.has(id)) return;
       list.push({ channel: id, position: i });
       snap.channels.filter(c => c.parent === cat.id && !skipped(c.id)).sort((a, b) => a.position - b.position).forEach((c, j) => {
-        const cid = real(c.id); if (guild.channels.cache.has(cid)) list.push({ channel: cid, position: j, parent: id, lockPermissions: false });
+        const cid = real(c.id), now = guild.channels.cache.get(cid); if (!now) return;
+        list.push({ channel: cid, position: j });
+        // Discord changes only one channel's category per request, so a channel in the wrong category is moved on its own first
+        if ((now.parentId ?? null) !== id) moves.push({ channel: cid, position: j, parent: id, lockPermissions: false, name: c.name });
       });
     });
+    for (const m of moves) { const { name, ...move } = m; await attempt(`the category of ${name}`, () => guild.channels.setPositions([move])); }
     if (list.length) await attempt('the channel order', () => guild.channels.setPositions(list));
 
     // the roles in the layout sit in its order, directly under the bot's own role. Anything at or above the bot cannot be moved.
@@ -361,7 +365,7 @@ async function apply(guild, raw, { by = null, label = 'a template', sync = false
 
     for (const r of plan.snap.roles.filter(x => !x.have).sort((a, b) => b.position - a.position)) {
       try {
-        const role = await guild.roles.create({ name: r.name, color: r.colour, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason });
+        const role = await guild.roles.create({ name: r.name, colors: { primaryColor: r.colour }, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason });
         newIds.set(r.id, role.id); made.roles++;
       } catch (err) { made.failed++; log('WARN', 'Template: could not make a role', { tag: 'TEMPLATES', guild: guild.name, err }); }
     }

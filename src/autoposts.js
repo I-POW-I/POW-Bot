@@ -66,6 +66,6 @@ async function runDue(client, now = Date.now()) {
   return n;
 }
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => runDue(client).catch(() => {}), 60_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('autoposts', 60_000, () => runDue(client)); };
 
 module.exports = { MAX, KINDS, DAYS, nextRun, all, get, create, remove, setPaused, payload, send, runDue, start };

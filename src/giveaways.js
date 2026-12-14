@@ -415,7 +415,7 @@ async function tick(client, now = Date.now()) {
   return n;
 }
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 30_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('giveaways', 30_000, () => tick(client)); };
 
 module.exports = {
   MAX_RUNNING, MAX_WINNERS, MIN_MS, MAX_MS, MAX_TEMPLATES, MAX_ROUNDS, MAX_BONUS, REPEAT_MIN_MS, REPEAT_MAX_MS, STYLES,

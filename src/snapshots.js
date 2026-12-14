@@ -65,7 +65,7 @@ function missing(guild, snap) {
 async function restore(guild, snap, { roles = true, channels = true, reason = 'Restored from a snapshot' } = {}) {
   const gone = missing(guild, snap), made = { roles: 0, channels: 0, failed: 0 }, map = new Map();
   if (roles) for (const r of gone.roles.sort((a, b) => a.position - b.position)) {
-    try { const n = await guild.roles.create({ name: r.name, color: r.colour, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason }); map.set(r.id, n.id); made.roles++; }
+    try { const n = await guild.roles.create({ name: r.name, colors: { primaryColor: r.colour }, hoist: r.hoist, mentionable: r.mentionable, permissions: BigInt(r.permissions), reason }); map.set(r.id, n.id); made.roles++; }
     catch (err) { made.failed++; log('WARN', 'Snapshot: could not restore a role', { guild: guild.name, err }); }
   }
   const idOf = (id) => map.get(id) || id;

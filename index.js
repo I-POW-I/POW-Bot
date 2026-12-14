@@ -78,6 +78,7 @@ let shuttingDown = false;
 async function shutdown(reason, code = 0) {
   if (shuttingDown) return;
   shuttingDown = true;
+  try { require('./src/restartLog').noteStop(reason); } catch (_) {}   // so the next start can say why it started
   try { require('./src/tickets').helpFlush(); } catch (_) {}   // help counts waiting to be saved
   try { await flushDatabase(); } catch (_) {}
   try { await alerts.notifyShutdown(reason); } catch (_) {}

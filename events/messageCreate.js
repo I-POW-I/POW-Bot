@@ -9,7 +9,8 @@ module.exports = {
   once: false,
 
   async execute(message) {
-    if (!message.guild) return;   // direct messages (applications by DM) are read by their own collector, never by the server tools below
+    if (!message.guild) { require('../src/verification').onDirectMessage(message); return; }   // a direct message: only a verification code is read here (applications by DM have their own collector); never the server tools below
+    if (require('../src/verification').onChannelMessage(message)) return;   // a verification code typed in the channel is taken by verification and goes nowhere else
     require('../src/tickets').noteMessage(message).catch(err => log('WARN', 'Ticket message note failed', { err }));
     require('../src/checkpoint').handleMessage(message).catch(err => log('WARN', 'Security Check Point error', { err }));
     require('../src/automod').handleMessage(message).catch(err => log('WARN', 'AutoMod error', { err }));

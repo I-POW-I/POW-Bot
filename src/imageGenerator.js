@@ -193,7 +193,7 @@ async function generateCard(type, displayName, avatarUrl, memberCount, opts = {}
   drawPanel(ctx, opts.style, accent, type === 'leave');
   const hasBanner = opts.bannerUrl ? await drawBanner(ctx, opts.bannerUrl) : false;   // over the panel, so a missing banner leaves the chosen style
   await drawFront(ctx, type, displayName, avatarUrl, opts, hasBanner);
-  return canvas.toBuffer('image/png');
+  return canvas.encode('png');   // not toBuffer: that one stops the whole bot while the picture is made
 }
 
 const ANIMATION = { maxFrames: 50, maxMs: 8000, maxBytes: 7.5 * 1024 * 1024, maxSourcePixels: 1_000_000 };

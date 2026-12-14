@@ -51,7 +51,7 @@ If a server turns on the Security Check Point, anyone who posts in its trap chan
 
 ## What the bot does not store
 
-Email addresses, IP addresses, locations, direct messages, voice audio, or message text from servers that have not turned on message logs. Message counting never stores what a message says. The "people online" stat channel uses Discord's presence information only to count members who are not offline. The count is shown in the channel name. Who is online, and what they are doing, is not stored. The bot stays silent in voice channels and never records audio.
+Email addresses, IP addresses, locations, direct messages, voice audio, or message text from servers that have not turned on message logs. Message counting never stores what a message says. When a server lets members type their verification code in a direct message or in a channel, the bot only checks the code. It does not keep it, and a code typed in a channel is deleted. The "people online" stat channel uses Discord's presence information only to count members who are not offline. The count is shown in the channel name. Who is online, and what they are doing, is not stored. The bot stays silent in voice channels and never records audio.
 
 ## Backups
 

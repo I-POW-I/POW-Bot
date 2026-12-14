@@ -66,7 +66,7 @@ const LABELS = {
   uiStyle: 'Images or embeds', accent: 'Accent colour', messageOverrides: 'Reworded messages',
   logChannels: 'Log channels', logRoutes: 'Where each log goes', logOff: 'Logs switched off', logIncludeOwn: 'Include this bot\'s own changes', logBotMessages: 'Log other bots\' deleted messages', logWhoOff: 'Who-did-it lookups off',
   logIgnoreChannelIds: 'Channels left out of logs', logIgnoreRoleIds: 'Roles left out of logs', logIgnoreUserIds: 'People left out of logs',
-  verifyMode: 'Verification method', verifyRoleId: 'Verified role', unverifiedRoleId: 'Unverified role', verifyChannelId: 'Verification channel', verifyMessageId: 'Verification message',
+  verifyMode: 'Verification method', verifyEntry: 'Where the code is typed', verifyRoleId: 'Verified role', unverifiedRoleId: 'Unverified role', verifyChannelId: 'Verification channel', verifyMessageId: 'Verification message',
   verifyMinAccountDays: 'Minimum account age (days)', verifyKickMinutes: 'Remove unverified after (minutes)', verifyDmOnJoin: 'Message new members to verify', verifyStaffButtons: 'Approve and Kick buttons on the staff log',
   welcomeEnabled: 'Welcome posts', leaveEnabled: 'Leave posts', welcomeChannelId: 'Welcome channel', leaveChannelId: 'Leave channel', welcomeRoleWhen: 'When new members get their roles', autoBotRoleIds: 'Roles given to new bots', autoDelayMin: 'Minutes to wait before giving auto roles', autoMinAgeDays: 'Account age needed for auto roles', autoAgeMode: 'Auto roles for accounts that are too new', autoRejoin: 'Auto roles for members who come back', autoLogChannelId: 'Auto roles log channel', welcomeDm: 'Welcome message to the member', welcomeRoleIds: 'Roles given on join',
   automod: 'AutoMod', raid: 'Raid protection', checkpoint: 'Security check point', moderation: 'Moderation', nukeEnabled: 'Anti-nuke', snapshotsOn: 'Server snapshots', snapshotHours: 'Snapshot spacing (hours)',
@@ -84,6 +84,7 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 const REFRESH_CHOICES = { 0: 'edit in place every minute', 5: 'post again every 5 minutes', 15: 'post again every 15 minutes', 60: 'post again every hour' };
 const WHO_CHOICES = { anyone: 'Anyone can add one for a friend', staff: 'Only staff can add for others', self: 'Members only add their own' };
 const VERIFY_CHOICES = { button: 'One-click button', captcha: 'Human check' };
+const VERIFY_ENTRY_CHOICES = { form: 'In a form window', dm: 'In a direct message', channel: 'In the verification channel' };
 const hourText = (h) => `${String(h).padStart(2, '0')}:00`;
 
 /**
@@ -100,7 +101,7 @@ const FIELDS = {
   suggestOn: { type: 'bool', def: false }, suggestThreads: { type: 'bool', def: false }, suggestDm: { type: 'bool', def: true }, repliesOn: { type: 'bool', def: false },
   digestOn: { type: 'bool', def: false }, problemNotify: { type: 'bool', def: true }, verifyDmOnJoin: { type: 'bool', def: false }, verifyStaffButtons: { type: 'bool', def: false }, logBotMessages: { type: 'bool', def: false },
   panelRepostMinutes: { type: 'choice', choices: REFRESH_CHOICES, def: 0, number: true },
-  verifyMode: { type: 'choice', choices: VERIFY_CHOICES, def: 'button' }, birthdayWho: { type: 'choice', choices: WHO_CHOICES, def: 'anyone' },
+  verifyMode: { type: 'choice', choices: VERIFY_CHOICES, def: 'button' }, verifyEntry: { type: 'choice', choices: VERIFY_ENTRY_CHOICES, def: 'form' }, birthdayWho: { type: 'choice', choices: WHO_CHOICES, def: 'anyone' },
   digestDay: { type: 'choice', choices: Object.fromEntries(DAY_NAMES.map((d, i) => [i, d])), def: 1, number: true },
   digestHour: { type: 'number', min: 0, max: 23, def: 9, unit: 'o\'clock' }, birthdayHour: { type: 'number', min: 0, max: 23, def: 9, unit: 'o\'clock' },
   verifyMinAccountDays: { type: 'number', min: 0, max: 365, def: 0, unit: 'days (0 = off)' },

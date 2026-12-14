@@ -45,6 +45,6 @@ async function tick(client, now = Date.now()) {
 }
 
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 60_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('roleTimers', 60_000, () => tick(client)); };
 
 module.exports = { set, cancel, cancelSource, forGuild, tick, start };

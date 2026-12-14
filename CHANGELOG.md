@@ -1,5 +1,64 @@
 # Changelog
 
+## 5.32.0
+
+Verification can take the code in a direct message or in the channel, invite tracking has two new checks against fake invites, the owner panel has ready-made posts for every release, and a slow button no longer ends in "This interaction failed". Nothing here needs a change in the Developer Portal.
+
+**Verification**
+
+- **Choose where the code is typed.** /setup > Verification > Method and rules has a new menu for the human check: **In a form window** (what it did before, and still the default), **In a direct message** or **In the verification channel**. With a direct message, the bot sends the picture to the member's DMs and they type the 5 characters back there. If their DMs are closed, they get the form and a line saying why. In the channel, the picture stays in the private message and they type the code as a normal message; the bot deletes it right away. Anything that is not 5 letters or numbers is treated as normal chat and costs no attempt. A wrong code gives a new picture and counts as an attempt, three wrong codes lock the member out for 10 minutes, exactly as with the form.
+- **The channel needs to allow it.** Members who are not verified must be able to write in the channel, and the bot needs Manage Messages there to delete what they type. /setup checks both when you choose it and says what to change. A member who cannot write there gets the form.
+- **Refresh the posted message.** The main Verification page has a new button that updates the posted message in place, or posts it again in the same channel when it was deleted. The look and the wording already updated the message by themselves; this covers the rest.
+
+**Invite tracking**
+
+- **Coming back through any link counts once.** A member who joined through an invite before, left and came back through someone else's link, no longer counts again for the new inviter. Before, only coming back through the same person's link was caught. It shows as "not counted: they joined this server through an invite before". A join the bot could not place does not count as an earlier one. Off until a server turns it on, under /setup > Invite tracking > What counts.
+- **Farming alert.** /setup > Invite tracking > Farming alert posts in the invite log when one inviter brings in more than a number of members within a time you choose (more than 3, 5, 8, 10 or 15 joins, in 5, 10, 30 or 60 minutes). It lists the accounts and how old they are, once for each burst. It changes nothing: a link that took off and a batch of made-up accounts look the same from here, so the joins still count unless another rule marks them. It needs an invite log channel, and the page says so when there is none. Off until a server turns it on.
+
+**Release notes in /owner**
+
+- **Announcements > Release notes.** A ready-made post for every release, written for members, with the full CHANGELOG entry one tap away (long ones come as a file). Pick one, change how it is posted (boxes, list, text or plain), edit the words, then choose the servers and channels like any other announcement. Each release is ticked once it reached a server, and the list shows which one is next. If you posted one yourself, tick it by hand.
+- **Catching up.** 5.16 to 5.31 are three posts (5.16 to 5.19, 5.20 to 5.25, 5.26 to 5.31). From here every update is one post.
+- **The support server posts in its change-log channel** when it has no announcement channel set.
+- `npm run check` now fails when the version in package.json has no release notes, so one cannot be forgotten.
+
+**Owner panel: finding what is slow**
+
+- **Freeze history.** /owner > Health has a new Freeze history screen. Every time the bot could not answer for half a second or more is saved (the last 30), with how long it lasted, what it was answering and which background job had just run. Before, the longest freeze was reset every time Health was opened, so it was gone before it could be looked at. Health also warns when there was a freeze of 1 second or more in the last day (start-up freezes do not count).
+- **Restart history.** Every start is saved with its reason: asked for by the bot (a scheduled task, a restart from /owner, the memory watch), stopped by Discloud (a restart, a stop or a deploy), killed for using too much RAM, a crash, or the first start. Discloud's own exit code is shown when it has one.
+- **Slowest commands and buttons.** A new Health screen lists the commands, buttons and forms that take longest on average, with the worst time. A kind needs at least 3 answers to be listed.
+- **The 60-second jobs no longer all run at the same second.** Every repeating job (tasks, role timers, autoposts, server events, tickets, applications, raid, giveaways, verification sweeper, stat channels, birthdays, staff digest, application reminders) now starts through one small helper (`src/jobs.js`) that gives each its own second inside the minute, catches its errors and remembers when it last ran and how long it took. The freeze history names the jobs that were running during a freeze, so it can show whether they are the cause. The in-memory expiry sweep was left as it was.
+- **Rank cards and generated images no longer block the bot.** The two image makers that can take long now encode the picture off the main thread. The banner and the captcha image are small, so they were left as they were.
+- **Health shows more.** Host CPU, disk and network (from Discloud), the Discloud plan and when it ends, and a warning when the last backup is more than 8 days old (backups run weekly, so "5 days ago" is normal) or when the plan ends within 7 days.
+
+**Owner panel: Discloud**
+
+- **New Discloud section** (bot owner only, never bot admins). It shows whether the bot is online, memory, CPU, disk, network, when it started and last restarted, whether Discloud killed it for RAM, the plan and how much RAM is left on it.
+- **Controls, each with a confirm screen:** restart, stop, change RAM (100 MB up to what the plan has), link to Discloud's own code backup, snapshots (list, take one, get a download link) and the database (state, RAM, back up now, backups with download links, logs, start, restart, stop). The database password is never shown.
+- **Terminal.** Type a command, check it on a confirm screen and it runs in the bot's container through Discloud. Bot owner only, never from a scheduled task, output cut to fit and scrubbed of tokens and the database address, every command written to Recent changes, and a red warning on commands that can delete or kill things. There is no file editing, package install or delete.
+- **Variables** lists the environment variables the bot needs and which are set, by name only. Values are never shown.
+- **Deploy tracker.** The live version, how long it has been running, what the release contains, whether its release post was sent, how many releases have not been posted and the last 3 starts.
+- The bot stop button warns that only Discloud can start it again. There is no Start button for the bot, because a stopped bot cannot answer a click.
+
+**Owner panel: servers**
+
+- **Server report.** A page per server with missing permissions, Discord refusals, recent errors, posted messages that have a problem, what the server used in the last 30 days and the latest changes made to it.
+- **Posted messages.** Every message the bot has posted for a server (verification, voice panel, ticket panels, application panels, Message builder posts and role menus), whether it still exists and whether it is the bot's. Update one, or update every post that is still there. Looking needs the Support ability, updating needs Server actions.
+- **The server list** shows how many problems each server has and can be sorted by members, problems, newest or name.
+- **Per-server feature usage** is counted (command and button areas only, no content or members) and kept as long as the usage retention you chose.
+
+**Slow answers**
+
+- **A slow button waits instead of failing.** When a /setup or /owner button has not been answered after 2 seconds, the bot tells Discord it is working on it (Discord then allows 15 minutes) and the page appears when it is ready. A form cannot be opened that late, so those still end as "too slow" in the log, as before.
+- **The log says why.** A click that reached the bot more than 1.5 seconds late, or took that long to answer, is logged with how late it arrived, how long it took and the worst time the bot was frozen lately. That tells a busy bot from one waiting on Discord or the database.
+- **The Discord settings lines wait at most 1.2 seconds** on the pages that show them, so a slow answer from Discord cannot hold a page up.
+
+**Fixes**
+
+- **Support server kit: channels in the wrong category.** Discord accepts only one category change in each request, so the whole reorder failed with error 40009. The kit now moves each channel on its own, then puts them in order.
+- **The kit's Order switch is off by default.** Turn it on in the review to put categories and channels in the kit's order and move channels into the kit's category.
+- **Role colours.** Roles are changed with Discord's current colour setting, so the log no longer warns that "color" is deprecated.
+
 ## 5.31.2
 
 One fix, for every button that answers with a message only you can see.

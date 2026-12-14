@@ -41,6 +41,12 @@ for (const file of files(ROOT)) {
   if (dir === 'events' && (!mod?.name || typeof mod.execute !== 'function')) fail(file, 'an event needs `name` and `execute`');
 }
 
+// every version has its post in src/releaseNotes.js (it is what /owner > Announcements > Release notes sends)
+try {
+  const version = require('../package.json').version;
+  if (!require('../src/releaseNotes').all().some(r => r.covers.includes(version))) failures.push(`src/releaseNotes.js: no release notes for ${version}. Add an entry at the top (see the file's header).`);
+} catch (err) { failures.push(`src/releaseNotes.js: ${err.message.split('\n')[0]}`); }
+
 for (const name of ['BOT_TOKEN', 'CLIENT_ID']) if (!process.env[name]) console.log(`note: ${name} is not set here. That is fine for this check; the host provides it.`);
 
 if (failures.length) {

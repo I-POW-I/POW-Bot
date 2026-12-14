@@ -63,12 +63,16 @@ async function closeLogs(guild, userId, status, exceptMessageId = null) {
   }
 }
 
+/** Where a member types the code of the human check: in a form window, in a direct message, or as a message in the channel. */
+const ENTRIES = ['form', 'dm', 'channel'];
+
 function settings(guildId) {
   const c = getGuildConfig(guildId);
   return {
     roleId:           c.verifyRoleId || null,
     unverifiedRoleId: c.unverifiedRoleId || null,
     mode:             c.verifyMode === 'captcha' ? 'captcha' : 'button',   // existing servers keep the one-click button
+    entry:            ENTRIES.includes(c.verifyEntry) ? c.verifyEntry : 'form',   // where the code is typed (the human check only)
     minAgeDays:       Number(c.verifyMinAccountDays) || 0,
     kickMinutes:      Number(c.verifyKickMinutes) || 0,
     dmOnJoin:         !!c.verifyDmOnJoin,
@@ -274,16 +278,23 @@ function sweepSessions() {
   for (const [k, t] of lockouts) if (t < now) lockouts.delete(k);
 }
 
-function captchaMessage(guildId, session, note) {
+const ENTRY_NOTES = {
+  channel: 'Type the 5 characters **as a message in this channel**. I delete your message right after.',
+  dm:      'Type the 5 characters **here, as a message to me**.',
+};
+
+/** The picture and the buttons. `entry` is where this copy is shown: form (the private message with the buttons), channel (the same, but the code is typed as a message) or dm. */
+function captchaMessage(guildId, session, note, entry = 'form') {
   const file = new AttachmentBuilder(session.image, { name: 'captcha.png' }), look = messages.render('verify.codeAsk', guildId, {});
   const embed = new EmbedBuilder()
     .setColor(settings(guildId).colour)
     .setTitle(look.title)
-    .setDescription([note, look.description].filter(Boolean).join('\n\n'))
+    .setDescription([note, look.description, ENTRY_NOTES[entry]].filter(Boolean).join('\n\n'))
     .setImage('attachment://captcha.png')
     .setFooter({ text: `Attempt ${session.attempts + 1} of ${MAX_ATTEMPTS} · expires in 5 minutes` });
+  if (entry === 'dm') return { embeds: [embed], files: [file] };
   const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`verify:enter:${guildId}:${session.nonce}`).setLabel('Enter code').setStyle(ButtonStyle.Primary),
+    ...(entry === 'form' ? [new ButtonBuilder().setCustomId(`verify:enter:${guildId}:${session.nonce}`).setLabel('Enter code').setStyle(ButtonStyle.Primary)] : []),
     new ButtonBuilder().setCustomId(`verify:start:${guildId}`).setLabel('New image').setStyle(ButtonStyle.Secondary),
   );
   return { embeds: [embed], components: [row], files: [file], attachments: [] };
@@ -292,7 +303,8 @@ function captchaMessage(guildId, session, note) {
 function newSession(guildId, userId, previous) {
   sweepSessions();
   const { code, buffer } = makeCaptcha();
-  const session = { code, image: buffer, nonce: crypto.randomBytes(4).toString('hex'), expires: Date.now() + CAPTCHA_TTL_MS, attempts: previous?.attempts || 0, startedAt: previous?.startedAt || Date.now() };
+  const session = { code, image: buffer, nonce: crypto.randomBytes(4).toString('hex'), expires: Date.now() + CAPTCHA_TTL_MS, attempts: previous?.attempts || 0, startedAt: previous?.startedAt || Date.now(),
+    entry: previous?.entry || 'form', interaction: previous?.interaction || null, channelId: previous?.channelId || null };   // how the code is typed carries over to a new picture
   sessions.set(sKey(guildId, userId), session);
   return session;
 }
@@ -431,7 +443,20 @@ async function handleStart(interaction, client, guildId) {
     }
 
     if (s.mode === 'captcha') {
-      const session = newSession(guild.id, member.id, sessions.get(key));
+      const before = sessions.get(key);
+      before?.dmMessage?.delete().catch(() => {});                       // the picture an earlier press sent by direct message is out of date now
+      const session = newSession(guild.id, member.id, before);
+      session.entry = 'form'; session.interaction = null; session.channelId = null; session.dmMessage = null;
+      // the code is typed in a direct message or in this channel when the server chose that, and in the form window when that cannot work
+      if (s.entry === 'dm') {
+        const sent = await member.user.send(captchaMessage(guild.id, session, null, 'dm')).catch(() => null);
+        if (sent) { session.entry = 'dm'; session.dmMessage = sent; return reply('I sent you a picture in a **direct message**. Type the 5 characters there, as a message to me.'); }
+        return interaction.editReply(captchaMessage(guild.id, session, '⚠️ I could not send you a direct message, so type the code here instead.'));
+      }
+      if (s.entry === 'channel' && interaction.channel?.permissionsFor?.(member)?.has(PermissionFlagsBits.SendMessages)) {
+        session.entry = 'channel'; session.interaction = interaction; session.channelId = interaction.channelId;
+        return interaction.editReply(captchaMessage(guild.id, session, null, 'channel'));
+      }
       return interaction.editReply(captchaMessage(guild.id, session));
     }
 
@@ -452,6 +477,40 @@ async function handleEnter(interaction, guildId, nonce) {
   return interaction.showModal(modal);
 }
 
+/**
+ * Judges a typed code, whichever way it was typed (form, direct message, channel). Counts the attempt and gives the next picture.
+ * -> { kind: 'expired' } | { kind: 'ok', res } | { kind: 'locked', until } | { kind: 'wrong', fresh, left }
+ */
+async function checkCode(guild, member, typed, nonce = null) {
+  const key = sKey(guild.id, member.id);
+  const session = sessions.get(key);
+  if (!session || (nonce && session.nonce !== nonce) || session.expires < Date.now()) return { kind: 'expired' };
+
+  if (typed === session.code) return { kind: 'ok', res: await complete({ guild, member, method: 'human check', attempts: session.attempts + 1, startedAt: session.startedAt }) };
+
+  session.attempts++;
+  if (session.attempts >= MAX_ATTEMPTS) {
+    sessions.delete(key);
+    const until = Date.now() + LOCKOUT_MS;
+    lockouts.set(key, until);
+    await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
+    log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
+    const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], ...(wantsButtons(settings(guild.id)) ? { components: [staffButtons(guild.id, member.id)] } : {}) }, 'verifyFail');
+    trackLog(guild.id, member.id, sent);
+    return { kind: 'locked', until };
+  }
+  return { kind: 'wrong', fresh: newSession(guild.id, member.id, session), left: MAX_ATTEMPTS - session.attempts };
+}
+
+const wrongNote = (left) => `That code was wrong. **${left}** ${left === 1 ? 'attempt' : 'attempts'} left.`;
+
+/** What a member is told for each result of checkCode (not for a wrong code: that gets a new picture). */
+function verdictText(guild, v) {
+  if (v.kind === 'expired') return messages.plain('verify.expired', guild.id, { server: guild.name });
+  if (v.kind === 'locked')  return messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(v.until) });
+  return v.res.ok ? messages.plain('verify.correct', guild.id, { server: guild.name }) : v.res.error;
+}
+
 async function handleModal(interaction, client, guildId, nonce) {
   if (interaction.isFromMessage()) await interaction.deferUpdate(); else await interaction.deferReply({ flags: ephemeral });
   const reply = (content) => interaction.editReply({ content, embeds: [], components: [], files: [], attachments: [] });
@@ -462,29 +521,77 @@ async function handleModal(interaction, client, guildId, nonce) {
   try {
     const { guild, member } = await resolveTarget(interaction, client, guildId);
     if (!guild || !member) return reply('I can\'t find you in that server.');
-    const key = sKey(guild.id, member.id);
-    const session = sessions.get(key);
-    if (!session || session.nonce !== nonce || session.expires < Date.now()) return reply(messages.plain('verify.expired', guild.id, { server: guild.name }));
-
-    const typed = interaction.fields.getTextInputValue('code').trim().toUpperCase();
-    if (typed === session.code) {
-      const res = await complete({ guild, member, method: 'human check', attempts: session.attempts + 1, startedAt: session.startedAt });
-      return reply(res.ok ? messages.plain('verify.correct', guild.id, { server: guild.name }) : res.error);
-    }
-
-    session.attempts++;
-    if (session.attempts >= MAX_ATTEMPTS) {
-      sessions.delete(key);
-      lockouts.set(key, Date.now() + LOCKOUT_MS);
-      await memberLog.record(guild.id, member.id, 'verify_fail', { attempts: session.attempts });
-      log('INFO', 'Verification failed (too many wrong codes)', { guild: guild.name, user: member.user.tag });
-      const sent = await postStaffLog(guild, { embeds: [messages.embedOf('staff.verifyFailed', guild.id, { user: `${member}`, count: MAX_ATTEMPTS })], ...(wantsButtons(settings(guild.id)) ? { components: [staffButtons(guild.id, member.id)] } : {}) }, 'verifyFail');
-      trackLog(guild.id, member.id, sent);
-      return reply(messages.plain('verify.noAttempts', guild.id, { server: guild.name, time: ts(Date.now() + LOCKOUT_MS) }));
-    }
-    const fresh = newSession(guild.id, member.id, session);
-    return interaction.editReply(captchaMessage(guild.id, fresh, `That code was wrong. **${MAX_ATTEMPTS - session.attempts}** ${MAX_ATTEMPTS - session.attempts === 1 ? 'attempt' : 'attempts'} left.`));
+    const v = await checkCode(guild, member, interaction.fields.getTextInputValue('code').trim().toUpperCase(), nonce);
+    if (v.kind === 'wrong') return interaction.editReply(captchaMessage(guild.id, v.fresh, wrongNote(v.left)));
+    return reply(verdictText(guild, v));
   } finally { busy.delete(lock); }
+}
+
+/** Tell the member the result where they typed the code: in the private message (channel) or in the direct message. */
+async function answerTyped(session, message, payload) {
+  try {
+    if (session.entry === 'channel') await session.interaction.editReply({ content: null, embeds: [], components: [], files: [], attachments: [], ...(typeof payload === 'string' ? { content: payload } : payload) });
+    else await message.channel.send(payload);
+  } catch (err) { log('DEBUG', 'Could not answer a typed verification code', { err }); }
+}
+
+/** A member typed something while a human check waits for a code. `where` is 'channel' or 'dm'. */
+async function takeTypedCode(message, guild, session, where) {
+  const typed = message.content.trim().toUpperCase();
+  const lock = sKey(guild.id, message.author.id);
+  if (busy.has(lock)) return;
+  busy.add(lock);
+  try {
+    if (where === 'channel') message.delete().catch(() => {});          // the code does not stay in the channel
+    const member = await guild.members.fetch(message.author.id).catch(() => null);
+    if (!member) return;
+    const v = await checkCode(guild, member, typed);
+    if (v.kind === 'wrong') {
+      if (where === 'dm') {                                              // a new picture by direct message, and the old one is taken away
+        session.dmMessage?.delete().catch(() => {});
+        v.fresh.dmMessage = await message.channel.send(captchaMessage(guild.id, v.fresh, wrongNote(v.left), 'dm')).catch(() => null);
+        return;
+      }
+      return await answerTyped(session, message, captchaMessage(guild.id, v.fresh, wrongNote(v.left), where));
+    }
+    await answerTyped(session, message, verdictText(guild, v));
+  } finally { busy.delete(lock); }
+}
+
+/** Called for every server message. True when it was the code someone is typing for the human check (so the other tools leave it alone). */
+function onChannelMessage(message) {
+  if (!sessions.size || message.author?.bot || !message.guild) return false;
+  const session = sessions.get(sKey(message.guild.id, message.author.id));
+  if (!session || session.entry !== 'channel' || session.channelId !== message.channelId) return false;
+  if (!/^[A-Za-z0-9]{5}$/.test(message.content.trim())) return false;   // anything else is normal chat and is not counted as an attempt
+  takeTypedCode(message, message.guild, session, 'channel').catch(err => log('WARN', 'Verification code in a channel failed', { err }));
+  return true;
+}
+
+/** Called for every direct message to the bot. Answers the member who is typing a code for a server that chose direct messages. */
+function onDirectMessage(message) {
+  if (!sessions.size || message.author?.bot || message.guild) return false;
+  if (!/^[A-Za-z0-9]{5}$/.test(message.content.trim())) return false;
+  for (const [key, session] of sessions) {
+    if (session.entry !== 'dm' || !key.endsWith(`:${message.author.id}`)) continue;
+    const guild = message.client.guilds.cache.get(key.split(':')[0]);
+    if (!guild) continue;
+    takeTypedCode(message, guild, session, 'dm').catch(err => log('WARN', 'Verification code by direct message failed', { err }));
+    return true;
+  }
+  return false;
+}
+
+/** What stops "type it in the channel" from working: members who cannot write there, or a bot that cannot delete what they wrote. */
+function entryProblems(guild) {
+  const s = settings(guild.id); if (s.mode !== 'captcha' || s.entry !== 'channel') return [];
+  const ch = s.channelId ? guild.channels.cache.get(s.channelId) : null;
+  if (!ch) return ['The verification message is not posted yet, so there is no channel to type in.'];
+  const out = [], send = PermissionFlagsBits.SendMessages;
+  const unverified = s.unverifiedRoleId ? ch.permissionOverwrites?.cache.get(s.unverifiedRoleId) : null;
+  if (!ch.permissionsFor(guild.roles.everyone)?.has(send) || unverified?.deny.has(send)) out.push(`Members who are not verified cannot send messages in ${ch}. Allow **Send Messages** there for ${s.unverifiedRoleId ? 'the unverified role' : '@everyone'}, or the code cannot be typed (they get the form instead).`);
+  if (!ch.permissionsFor(guild.members.me)?.has(PermissionFlagsBits.ManageMessages)) out.push(`I cannot delete messages in ${ch} (I need **Manage Messages**), so the codes members type stay visible there.`);
+  return out;
 }
 
 function handleWhy(interaction, guildId) {
@@ -605,13 +712,12 @@ async function sweep(client) {
 let sweeper = null;
 function startSweeper(client) {
   if (sweeper) return;
-  sweeper = setInterval(() => sweep(client).catch(err => log('WARN', 'Verification sweep failed', { err })), SWEEP_EVERY_MS);
-  sweeper.unref?.();
+  sweeper = require('./jobs').every('verification', SWEEP_EVERY_MS, () => sweep(client));
 }
-function stopSweeper() { clearInterval(sweeper); sweeper = null; }
+function stopSweeper() { sweeper?.stop(); sweeper = null; }
 
 module.exports = {
-  settings, confirmedRisky, changeRole, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
+  settings, ENTRIES, entryProblems, onChannelMessage, onDirectMessage, confirmedRisky, changeRole, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
   onMemberJoin, onMemberLeave, handleInteraction, sweep, startSweeper, stopSweeper,
   _sessions: sessions, _lockouts: lockouts,
 };

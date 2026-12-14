@@ -67,13 +67,13 @@ function reset() { globalConfig.update(s => { s.access = { caps: {} }; }); }
 const NEEDS = [
   [/^owner:srv_(act|len)/, 'server_actions'], [/^owner:x_(srv|export|erase)/, 'server_actions'],
   [/^owner:lg_/, 'logsettings'], [/^owner:msg_/, 'messages'],
-  [/^owner:sp_/, 'support'], [/^owner:x_health/, 'health'], [/^owner:x_(stats|errors|ret)/, 'usage'], [/^owner:x_/, 'tools'],
+  [/^owner:rp_(upd|updall):/, 'server_actions'], [/^owner:rp_/, 'support'], [/^owner:sp_/, 'support'], [/^owner:x_health/, 'health'], [/^owner:x_(stats|errors|ret)/, 'usage'], [/^owner:x_/, 'tools'],
   [/^owner:au_/, 'audit_export'], [/^owner:mb_/, 'erase_member'], [/^owner:ss_/, 'server_settings'],
   [/^owner:al_(test|mute|unmute)/, 'alerts'], [/^owner:al_/, 'alerts_edit'],
   [/^owner:ann_|^owner:announce/, 'announce'], [/^owner:blk_|^owner:ap_/, 'blocks'], [/^owner:lm_/, 'limits'], [/^owner:fx_/, 'control'], [/^owner:mt_|^owner:ft/, 'control'],
   [/^owner:st_/, 'status'], [/^owner:op_cmds/, 'commands'], [/^owner:op_backup/, 'backup'], [/^owner:db_/, 'database'],
   [/^owner:op_restart/, 'restart'], [/^owner:op_logs/, 'logs'], [/^owner:op_digest/, 'digest'],
-  [/^owner:acc_|^owner:tk_|^owner:tp_|^owner:fd_|^owner:kit_/, '__owner'],
+  [/^owner:acc_|^owner:tk_|^owner:tp_|^owner:fd_|^owner:kit_|^owner:dc_/, '__owner'],
 ];
 function needs(customId) { for (const [re, cap] of NEEDS) if (re.test(customId)) return cap; return null; }
 

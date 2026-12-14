@@ -201,10 +201,9 @@ async function tick(client, now = Date.now()) { let n = 0; for (const guild of c
 let timer = null;
 function start(client) {
   if (timer) return;
-  timer = setInterval(() => tick(client).catch(err => log('WARN', 'Birthday check failed', { err })), 5 * 60_000);
-  timer.unref?.();
+  timer = require('./jobs').every('birthdays', 5 * 60_000, () => tick(client));
   setTimeout(() => tick(client).catch(() => {}), 30_000).unref?.();
 }
-const stop = () => { clearInterval(timer); timer = null; };
+const stop = () => { timer?.stop(); timer = null; };
 
 module.exports = { MONTHS, WHO, WHY, NEEDS, DEFAULT_TZ, settings, save, SETTING_KEYS, validZone, validDate, validYear, isLeap, dateText, localParts, fallsOn, get, upsert, remove, setLocked, setZone, count, upcoming, mayChange, isStaff, buildPost, createChannel, channelOverwrites, CHANNEL_TOPIC, dueNow, runGuild, sweepRole, tick, start, stop, plain: (key, guildId, vars) => messages.plain(key, guildId, vars) };

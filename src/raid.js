@@ -130,7 +130,7 @@ async function expire(guild) {
 }
 function startTimer(client) {
   const tick = () => { for (const guild of client.guilds.cache.values()) expire(guild).catch(err => log('WARN', 'Raid protection: expiry check failed', { err })); };
-  setInterval(tick, MINUTE).unref?.();
+  require('./jobs').every('raid', MINUTE, tick);
   tick();
 }
 

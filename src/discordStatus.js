@@ -129,6 +129,14 @@ const addField = (first, field) => {
   if (first.addFields) first.addFields(field); else data.fields = [...(data.fields || []), field];
 };
 
+const STATUS_WAIT_MS = 1200;
+/** The answer of a promise, or null when it takes longer than `ms` (a failure also gives null). */
+function withinTime(promise, ms) {
+  let timer;
+  return Promise.race([Promise.resolve(promise).catch(() => null), new Promise(resolve => { timer = setTimeout(() => resolve(null), ms); timer.unref?.(); })])
+    .finally(() => clearTimeout(timer));
+}
+
 /** Add "Discord's own settings" and "Logs to" to the main screen of a page (opened from the menu, or by Back). Other screens are left alone. */
 async function inject(interaction, view) {
   try {
@@ -139,11 +147,11 @@ async function inject(interaction, view) {
     const logs = logsLine(interaction.guild, target);
     if (logs) addField(first, { name: 'Logs to', value: logs.slice(0, 1024), inline: false });
     if (SHOWN_ON.has(target)) {
-      const text = await lineFor(interaction.guild, target);
+      const text = await withinTime(lineFor(interaction.guild, target), STATUS_WAIT_MS);   // Discord can be slow: the page is shown without the line rather than late
       if (text) addField(first, { name: 'Discord\'s own settings', value: text.slice(0, 1024), inline: false });
     }
   } catch { /* the page is shown without it */ }
   return view;
 }
 
-module.exports = { lineFor, logsLine, all, inject, TITLES };
+module.exports = { lineFor, logsLine, all, inject, TITLES, _withinTime: withinTime };

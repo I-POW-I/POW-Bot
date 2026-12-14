@@ -279,6 +279,13 @@ async function onReady(client) {
   const cfg = globalConfig.get();
   const pending = cfg.pendingRestart;
   if (pending) globalConfig.update(s => { s.pendingRestart = null; });
+  try { require('./freezeLog').start(); } catch { /* the freeze log is a help, never a risk */ }
+  let killedFlag = false, exitCode = null;
+  if (discloud.isConfigured()) {
+    const early = await system.getSnapshot({ force: true }).catch(() => null);
+    killedFlag = !!early?.discloud?.ramKilled; exitCode = early?.discloud?.exitCode ?? null;
+  }
+  try { require('./restartLog').recordStart({ pending, ramKilled: killedFlag, exitCode }); } catch (err) { log('WARN', 'Could not write the restart history', { err }); }
 
   if (pending && Date.now() - pending.requestedAt < 30 * 60_000) {
     const snap = await system.getSnapshot({ force: true }).catch(() => null);

@@ -407,7 +407,7 @@ async function applyPlan(guild, raw, plan, { by = null, label = 'a template', de
     for (const it of now.roles.filter(x => x.verdict === 'rename')) {
       const role = guild.roles.cache.get(it.real); if (!role) { fail(`rename ${it.name}`, { message: 'it is gone' }); continue; }
       const patch = { name: it.name };
-      if (it.o.look) Object.assign(patch, { color: it._t.colour, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, role) });
+      if (it.o.look) Object.assign(patch, { colors: { primaryColor: it._t.colour }, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, role) });
       const was = { name: role.name, colour: role.color ?? role.colour ?? 0, hoist: role.hoist, mentionable: role.mentionable, permissions: String(role.permissions.bitfield) };
       try { await role.edit({ ...patch, reason }); out.renamed++; undo.renames.push({ k: 'role', id: role.id, from: was.name, to: it.name }); if (it.o.look) undo.changed.push({ k: 'role', id: role.id, was }); }
       catch (err) { fail(`rename ${role.name} to ${it.name}`, err); roleReal.delete(it.t); }
@@ -415,14 +415,14 @@ async function applyPlan(guild, raw, plan, { by = null, label = 'a template', de
     for (const it of now.roles.filter(x => x.verdict === 'update')) {
       const role = guild.roles.cache.get(it.real); if (!role) continue;
       const was = { name: role.name, colour: role.color ?? role.colour ?? 0, hoist: role.hoist, mentionable: role.mentionable, permissions: String(role.permissions.bitfield) };
-      try { await role.edit({ color: it._t.colour, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, role), reason }); out.replaced++; undo.changed.push({ k: 'role', id: role.id, was }); }
+      try { await role.edit({ colors: { primaryColor: it._t.colour }, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, role), reason }); out.replaced++; undo.changed.push({ k: 'role', id: role.id, was }); }
       catch (err) { fail(`change ${role.name}`, err); }
     }
     // new roles, highest first: Discord puts each new role at the bottom, so this keeps their order
     const madeRoles = now.roles.filter(x => x.verdict === 'create' || x.verdict === 'replace').sort((a, b) => b._t.position - a._t.position);
     for (const it of madeRoles) {
       try {
-        const role = await guild.roles.create({ name: it.name, color: it._t.colour, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, null), reason });
+        const role = await guild.roles.create({ name: it.name, colors: { primaryColor: it._t.colour }, hoist: it._t.hoist, mentionable: it._t.mentionable, permissions: wantedBits(guild, it._t, null), reason });
         roleReal.set(it.t, role.id); undo.created.roles.push(role.id);
         if (it.verdict === 'replace') out.replaced++; else out.created++;
       } catch (err) { fail(`make the role ${it.name}`, err); }
@@ -550,7 +550,7 @@ async function undoLayout(guild, { by = null } = {}) {
     if (snap) {
       for (const c of u.changed || []) {
         try {
-          if (c.k === 'role') { const role = guild.roles.cache.get(c.id); if (role && c.was) { await role.edit({ name: c.was.name, color: c.was.colour, hoist: c.was.hoist, mentionable: c.was.mentionable, permissions: BigInt(c.was.permissions), reason }); out.changed++; } }
+          if (c.k === 'role') { const role = guild.roles.cache.get(c.id); if (role && c.was) { await role.edit({ name: c.was.name, colors: { primaryColor: c.was.colour }, hoist: c.was.hoist, mentionable: c.was.mentionable, permissions: BigInt(c.was.permissions), reason }); out.changed++; } }
           else { const ch = guild.channels.cache.get(c.id), was = snap.channels.find(x => x.id === c.id); if (ch && was) { const patch = { permissionOverwrites: was.overwrites.filter(o => o.id === guild.id || o.type !== 0 || guild.roles.cache.has(o.id)).map(o => ({ id: o.id, type: o.type, allow: BigInt(o.allow), deny: BigInt(o.deny) })) }; if ('topic' in ch) patch.topic = was.topic || ''; if ('rateLimitPerUser' in ch) patch.rateLimitPerUser = was.slow || 0; if (patch.topic !== undefined && patch.topic !== (ch.topic || '') && waitFor(ch.id) > 0) delete patch.topic; await ch.edit({ ...patch, reason }); out.changed++; } }
         } catch (err) { failed.push({ what: 'change something back', why: why(err) }); }
       }

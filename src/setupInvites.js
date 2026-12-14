@@ -46,13 +46,14 @@ function viewMain(guild, user, note) {
     note: [note, !canRead ? noteBad('I need the **Manage Server** permission to see which link someone used. Use the update-permissions link from /setup > Permission check.') : null, st.on && canRead && !warm ? 'I read your invite links the first time someone joins.' : null].filter(Boolean).join('\n') || null,
     intro: 'Works out which invite link each new member used, so you know who brought them. Members see their numbers with /invites.',
     fields: [
-      ['Does not count', [st.minAgeDays ? `accounts under ${days(st.minAgeDays)} old` : null, st.quickLeaveMin ? `leaving within ${mins(st.quickLeaveMin)}` : null, st.rejoin ? 'coming back the same way' : null].filter(Boolean).join(', ') || 'Nothing is left out'],
+      ['Does not count', [st.minAgeDays ? `accounts under ${days(st.minAgeDays)} old` : null, st.quickLeaveMin ? `leaving within ${mins(st.quickLeaveMin)}` : null, st.rejoin ? 'coming back the same way' : null, st.rejoinAny ? 'coming back through any link' : null].filter(Boolean).join(', ') || 'Nothing is left out'],
+      ['Farming alert', st.burst.on ? `More than ${st.burst.joins} joins from one inviter in ${mins(st.burst.minutes)}${st.logChannelId ? '' : ' (needs a log channel)'}` : 'Off'],
       ['People who left', st.leaversCount ? 'Still count' : 'Do not count'], ['Rewards', st.rewards.on ? `${st.rewards.tiers.length} role${st.rewards.tiers.length === 1 ? '' : 's'}` : 'Off'],
       ['Personal links', st.links.on ? 'On' : 'Off'], ['Log', st.logChannelId ? `${chan(st.logChannelId)} (${[st.logJoins ? 'joins' : null, st.logLeaves ? 'leaves' : null].filter(Boolean).join(', ') || 'nothing chosen'})` : 'Off'],
     ],
   });
   return { embeds: [embed], components: [
-    row(button('setup:invites:rules', 'What counts', ButtonStyle.Primary), button('setup:invites:rewards', 'Rewards', ButtonStyle.Primary), button('setup:invites:links', 'Personal links'), button('setup:invites:log', 'Log')),
+    row(button('setup:invites:rules', 'What counts', ButtonStyle.Primary), button('setup:invites:rewards', 'Rewards', ButtonStyle.Primary), button('setup:invites:farm', 'Farming alert'), button('setup:invites:links', 'Personal links'), button('setup:invites:log', 'Log')),
     bar({ toggle: { id: 'setup:invites:tg', on: st.on }, preview: 'setup:invites:pv', reset: 'setup:invites:rs', extra: [button('setup:invites:rm', 'Remove feature', ButtonStyle.Danger)] }),
   ] };
 }
@@ -61,12 +62,25 @@ function viewRules(guild, note) {
   const st = tracker.settings(guild.id);
   const embed = screen({ section: SECTION, title: 'What counts', state: null, note, intro: 'A join that breaks a rule is shown as "not counted" and never adds to anyone\'s total.',
     fields: [['New accounts', st.minAgeDays ? `Under ${days(st.minAgeDays)} old: not counted` : 'Every account counts'], ['Leaving at once', st.quickLeaveMin ? `Gone within ${mins(st.quickLeaveMin)}: not counted` : 'Always counted'],
-      ['Coming back', st.rejoin ? 'Joining again with the same person\'s link counts once' : 'Counts every time'], ['People who left', st.leaversCount ? 'Still count towards the total' : 'Do not count towards the total']] });
+      ['Coming back', st.rejoin ? 'Joining again with the same person\'s link counts once' : 'Counts every time'], ['Coming back through another link', st.rejoinAny ? 'Someone who joined through an invite before does not count again, whoever invited them' : 'Counts for the new inviter'], ['People who left', st.leaversCount ? 'Still count towards the total' : 'Do not count towards the total']] });
   return { embeds: [embed], components: [
     menu('setup:invites:age', 'Accounts younger than this do not count', tracker.AGE_CHOICES.map(v => ({ label: v ? `Under ${days(v)} old` : 'Every account counts', value: String(v), default: st.minAgeDays === v }))),
     menu('setup:invites:quick', 'People who leave within this long do not count', tracker.QUICK_CHOICES.map(v => ({ label: v ? `Within ${mins(v)}` : 'Always count them', value: String(v), default: st.quickLeaveMin === v }))),
-    row(toggle('setup:invites:rj', 'Coming back counts once', st.rejoin), toggle('setup:invites:lv', 'People who left still count', st.leaversCount)),
+    row(toggle('setup:invites:rj', 'Coming back counts once', st.rejoin), toggle('setup:invites:rja', 'Coming back through any link counts once', st.rejoinAny), toggle('setup:invites:lv', 'People who left still count', st.leaversCount)),
     bar({ back: ['invites', 'Back'] }),
+  ] };
+}
+
+function viewFarm(guild, note) {
+  const st = tracker.settings(guild.id);
+  const embed = screen({ section: SECTION, title: 'Farming alert', state: st.burst.on ? 'on' : 'off',
+    note: [note, st.burst.on && !st.logChannelId ? noteBad('There is no invite log channel yet, so nobody would see the alert. Choose one under **Log**.') : null].filter(Boolean).join('\n') || null,
+    intro: 'Tells staff in the invite log when one inviter brings in a lot of members in a short time. It can be a link that took off, or accounts made to boost invites. The alert changes nothing: the joins still count.',
+    fields: [['Alert when', `More than ${st.burst.joins} joins from one inviter in ${mins(st.burst.minutes)}`], ['Where', st.logChannelId ? chan(st.logChannelId) : 'No invite log channel yet']] });
+  return { embeds: [embed], components: [
+    menu('setup:invites:fjoins', 'More than how many joins?', tracker.FARM_JOINS.map(v => ({ label: `More than ${v} joins`, value: String(v), default: st.burst.joins === v }))),
+    menu('setup:invites:fmin', 'In how long?', tracker.FARM_MINUTES.map(v => ({ label: `Within ${mins(v)}`, value: String(v), default: st.burst.minutes === v }))),
+    bar({ toggle: { id: 'setup:invites:fon', on: st.burst.on }, preview: 'setup:invites:pv', back: ['invites', 'Back'] }),
   ] };
 }
 
@@ -113,7 +127,7 @@ const VIEWS = { invites: (guild, user, note) => viewMain(guild, user, note) };
 
 function preview(guild, by) {
   const fake = { id: by.id, toString: () => `<@${by.id}>` };
-  return [tracker.joinEmbed(fake, { kind: 'invite', code: 'abc123', inviterId: by.id }, null, 12), tracker.joinEmbed(fake, { kind: 'invite', code: 'abc123', inviterId: by.id }, 'the account is under 3 days old', 12), tracker.joinEmbed(fake, { kind: 'vanity' }, null, 0)];
+  return [tracker.joinEmbed(fake, { kind: 'invite', code: 'abc123', inviterId: by.id }, null, 12), tracker.joinEmbed(fake, { kind: 'invite', code: 'abc123', inviterId: by.id }, 'the account is under 3 days old', 12), tracker.joinEmbed(fake, { kind: 'vanity' }, null, 0), tracker.farmEmbed(by.id, ['1', '2', '3', '4', '5', '6'].map((n, i) => ({ user_id: String(BigInt(by.id) + BigInt(i)), left_at: i === 5 ? 1 : null, fake: i === 4 ? 1 : 0 })), tracker.settings(guild.id))];
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
@@ -131,16 +145,24 @@ async function handle(interaction, { guild, by, action, arg }) {
     return main(noteGood(!now ? 'Invite tracking is on. Joins are placed from now on; earlier members stay "unknown".' : 'Invite tracking is off. Your settings and counts are kept.'));
   }
   if (action === 'rules') return show(viewRules(guild));
+  if (action === 'farm') return show(viewFarm(guild));
   if (action === 'rewards') return show(viewRewards(guild, null));
   if (action === 'links') return show(viewLinks(guild));
   if (action === 'log') return show(viewLog(guild));
-  if (action === 'rs') { await upd(); patch({ minAgeDays: tracker.DEFAULTS.minAgeDays, quickLeaveMin: tracker.DEFAULTS.quickLeaveMin, rejoin: true, leaversCount: false, logJoins: true, logLeaves: false, links: { on: true, channelId: null }, rewards: { on: false, remove: true } }); done('settings reset'); return main(noteGood('Back to the defaults. Your log channel and rewards were kept; the rewards are switched off.')); }
+  if (action === 'rs') { await upd(); patch({ minAgeDays: tracker.DEFAULTS.minAgeDays, quickLeaveMin: tracker.DEFAULTS.quickLeaveMin, rejoin: true, rejoinAny: false, burst: { on: false, joins: tracker.DEFAULTS.burst.joins, minutes: tracker.DEFAULTS.burst.minutes }, leaversCount: false, logJoins: true, logLeaves: false, links: { on: true, channelId: null }, rewards: { on: false, remove: true } }); done('settings reset'); return main(noteGood('Back to the defaults. Your log channel and rewards were kept; the rewards are switched off.')); }
   if (action === 'rm') return show(viewConfirm('Remove invite tracking?', 'setup:invites:rmy', 'This clears the invite settings, including your rewards and log channel. The counts already collected are kept, and tracking can be turned on again later. To just pause it, use the On/Off button instead.'));
   if (action === 'rmy') { await upd(); setGuildConfig(guild.id, { invites: null }); done('feature removed'); return main(noteGood('Invite tracking was removed from this server\'s setup.')); }
-  if (action === 'pv') return interaction.reply(eph({ content: '**Preview of the log lines.** Counted, not counted, and a custom link.', embeds: preview(guild, by) }));
+  if (action === 'pv') return interaction.reply(eph({ content: '**Preview of the log lines.** Counted, not counted, a custom link, and the farming alert.', embeds: preview(guild, by) }));
 
   // what counts
   if (action === 'age' || action === 'quick') { await upd(); const n = Number(interaction.values[0]); patch({ [action === 'age' ? 'minAgeDays' : 'quickLeaveMin']: n }); done(`rule ${action}`, String(n)); return show(viewRules(guild, noteGood('Saved. It applies to joins from now on.'))); }
+  if (action === 'rja') { await upd(); patch({ rejoinAny: !st().rejoinAny }); done('rule rejoinAny'); return show(viewRules(guild, noteGood(st().rejoinAny ? 'Saved. It applies to members who join from now on.' : 'Saved.'))); }
+  if (action === 'fon') { await upd(); patch({ burst: { on: !st().burst.on } }); done('farming alert toggled'); return show(viewFarm(guild)); }
+  if (action === 'fjoins' || action === 'fmin') {
+    await upd(); const n = Number(interaction.values[0]), choices = action === 'fjoins' ? tracker.FARM_JOINS : tracker.FARM_MINUTES;
+    if (!choices.includes(n)) return show(viewFarm(guild));
+    patch({ burst: { [action === 'fjoins' ? 'joins' : 'minutes']: n } }); done(`farming alert ${action}`, String(n)); return show(viewFarm(guild, noteGood('Saved.')));
+  }
   if (action === 'rj' || action === 'lv') { await upd(); const key = action === 'rj' ? 'rejoin' : 'leaversCount'; patch({ [key]: !st()[key] }); done(`rule ${key}`); return show(viewRules(guild, noteGood(action === 'lv' ? 'Saved. Totals change straight away.' : 'Saved.'))); }
 
   // rewards

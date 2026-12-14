@@ -222,6 +222,7 @@ module.exports = {
     // Everything below runs "inside" this label, so any log line or crash says what triggered it.
     await diagnostics.runWithContext(diagnostics.interactionContext(interaction, label), async () => {
       const started = Date.now();
+      const answered = require('../src/slowAnswers').begin(interaction, label);   // logs a slow answer, and acknowledges a slow /setup or /owner click
       try {
         await handle(interaction, client);
         if (interaction.isChatInputCommand()) require('../src/usageStats').record('timing', null, { ms: Date.now() - started });
@@ -239,7 +240,7 @@ module.exports = {
         }
         log('ERROR', `Unhandled error in ${label}`, { guild: interaction.guild?.name || 'DM', user: interaction.user?.tag, err });
         await replyFailure(interaction, err);
-      }
+      } finally { answered(); }
     });
   },
 };

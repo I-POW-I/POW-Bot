@@ -348,6 +348,8 @@ function viewRiskConfirm(guild, picked, names) {
     new ButtonBuilder().setCustomId('setup:verify').setLabel('Pick another role').setStyle(ButtonStyle.Secondary))] };
 }
 
+const ENTRY_LABELS = { form: 'The code is typed in a form window', dm: 'The code is typed in a direct message to the bot', channel: 'The code is typed as a message in the verification channel' };
+
 function viewVerify(guild, note) {
   const s = verification.settings(guild.id);
   const membersLog = getLogChannel(guild.id, 'verify');
@@ -355,7 +357,8 @@ function viewVerify(guild, note) {
     intro: 'Only what Discord shows about an account is used (age, badges, avatar). No emails, IPs or locations are collected.',
     fields: [
       ['Verified role', role(s.roleId)], ['Unverified role', `${role(s.unverifiedRoleId)} (given on join, removed when verified)`],
-      ['Method', s.mode === 'captcha' ? 'Human check (type the code in a picture)' : 'One-click button'],
+      ['Method', s.mode === 'captcha' ? `Human check (type the code in a picture)\n${ENTRY_LABELS[s.entry]}` : 'One-click button'],
+      ...(verification.entryProblems(guild).length ? [['⚠️ Code typed in the channel', verification.entryProblems(guild).join('\n')]] : []),
       ['Rules', `Minimum account age: ${s.minAgeDays ? `${s.minAgeDays} day(s)` : 'off'} · auto-remove unverified: ${s.kickMinutes ? `after ${s.kickMinutes} min` : 'off'}`],
       ['DM prompt on join', onOff(s.dmOnJoin)],
       ['Approve and Kick buttons on the staff log', `${s.staffButtons ? (s.roleId && s.messageId ? 'On' : 'On, but only shown once the role is chosen and the message is posted') : 'Off'}${s.minAgeDays && !s.staffButtons ? '\nA minimum account age is set but the buttons are off, so staff have to give the role by hand to a member who is turned away.' : ''}`],
@@ -375,7 +378,8 @@ function viewVerify(guild, note) {
         new ButtonBuilder().setCustomId('setup:verifylook').setLabel('Look and wording…').setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId('setup:verify:mkroles').setLabel('Make the roles for me').setStyle(ButtonStyle.Success).setDisabled(!!(s.roleId && s.unverifiedRoleId)),
       ),
-      bar({ extra: [new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId)], help: 'verify', back: ['home', 'Back'] }),
+      bar({ extra: [new ButtonBuilder().setCustomId('setup:verify:refresh').setLabel('Refresh the posted message').setStyle(ButtonStyle.Success).setDisabled(!s.channelId),
+                    new ButtonBuilder().setCustomId('setup:verify:reset').setLabel('Reset verification').setStyle(ButtonStyle.Danger).setDisabled(!s.roleId && !s.unverifiedRoleId && !s.messageId)], help: 'verify', back: ['home', 'Back'] }),
     ],
   };
 }
@@ -392,7 +396,7 @@ function viewAnnounce(guild, note) {
 }
 
 helpFor('panel', 'The live voice panel members use to make the bot join or leave and to look up voice stats. Pick a channel to post it there; an old panel is replaced.\n\nChange refresh decides whether it edits itself in place every minute or is deleted and posted again every few minutes. Buttons and look opens the button and style options.');
-helpFor('verify', 'Pick the role members get when verified and, if you like, an unverified role they get on join. Choose the method (one-click button or a human check), then post the verification message.\n\nRules sets a minimum account age and auto-removal of members who never verify. Staff buttons add Approve and Kick to the staff log. Reset verification puts everything back to nothing set, off.');
+helpFor('verify', 'Pick the role members get when verified and, if you like, an unverified role they get on join. Choose the method (one-click button or a human check), then post the verification message.\n\nMethod and rules also chooses where the human check code is typed: in a form window, in a direct message to the bot, or as a message in the verification channel (members need to be allowed to write there, and I delete what they type). If their DMs are closed, the form is used. It sets a minimum account age and auto-removal of members who never verify too. Refresh the posted message updates it in place, or posts it again if it was deleted. Staff buttons add Approve and Kick to the staff log. Reset verification puts everything back to nothing set, off.');
 helpFor('announce', 'Where bot news is posted: changelogs, maintenance notices and important updates. These are rare. If no channel is set, the bot falls back to the panel or system channel.\n\nReset to default clears the channel.');
 helpFor('check', 'Checks that I have what I need to do everything you have set up, and lists what to fix. Check again runs it again after you change something.\n\nOwner message decides whether the server owner is messaged (once a day per problem) when I am refused somewhere.');
 /** One screen listing what Discord's own settings already do on the pages where the bot overlaps with them. Read-only. */
@@ -430,9 +434,13 @@ function viewVerifyRules(guild, note) {
   const menu = (id, ph, items) => new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(items));
   return {
     embeds: [screen({ section: 'Verification', title: 'Method and rules', state: null, note, intro: 'How members prove they are real, the youngest account that may verify, and how long an unverified member can stay.',
-      fields: [['Method', s.mode === 'captcha' ? 'Human check: type the code in a picture' : 'One-click button'], ['Youngest account that may verify', ageLabel(s.minAgeDays)], ['Remove members who never verify after', kickLabel(s.kickMinutes)]] })],
+      fields: [['Method', s.mode === 'captcha' ? 'Human check: type the code in a picture' : 'One-click button'], ['Where the code is typed', s.mode === 'captcha' ? ENTRY_LABELS[s.entry] : 'Only used by the human check'], ...(verification.entryProblems(guild).length ? [['⚠️ Check this', verification.entryProblems(guild).join('\n')]] : []), ['Youngest account that may verify', ageLabel(s.minAgeDays)], ['Remove members who never verify after', kickLabel(s.kickMinutes)]] })],
     components: [
       menu('setup:verify:vmode', 'How do members verify?', [{ label: 'One-click button', value: 'button', description: 'Press a button to get the role', default: s.mode !== 'captcha' }, { label: 'Human check', value: 'captcha', description: 'Type the code shown in a picture', default: s.mode === 'captcha' }]),
+      menu('setup:verify:ventry', 'Where is the code typed? (human check)', [
+        { label: 'In a form window', value: 'form', description: 'They press Enter code and a window opens', default: s.entry === 'form' },
+        { label: 'In a direct message', value: 'dm', description: 'I send the picture to their DMs; the form is used if DMs are closed', default: s.entry === 'dm' },
+        { label: 'In the verification channel', value: 'channel', description: 'They type it as a message there; I delete it', default: s.entry === 'channel' }]),
       menu('setup:verify:vage', 'Youngest account that may verify', withNow(ageOpts, s.minAgeDays).map(d => ({ label: ageLabel(d), value: String(d), default: d === s.minAgeDays }))),
       menu('setup:verify:vkick', 'Remove members who never verify after…', withNow(kickOpts, s.kickMinutes).map(m => ({ label: kickLabel(m), value: String(m), default: m === s.kickMinutes }))),
       new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('setup:verify').setLabel('Back').setStyle(ButtonStyle.Secondary)),
@@ -544,7 +552,7 @@ async function handleInteraction(interaction, client) {
         const posted = await guild.channels.cache.get(s.channelId)?.messages?.fetch(s.messageId).catch(() => null);
         if (posted && posted.author?.id === client.user.id) removed = await posted.delete().then(() => true, () => false);
       }
-      setGuildConfig(guild.id, { verifyRoleId: null, unverifiedRoleId: null, verifyEnabledAt: null, verifyMode: null, verifyMinAccountDays: null, verifyKickMinutes: null, verifyDmOnJoin: null, raidThreshold: null, verifyStaffButtons: null, verifyChannelId: null, verifyMessageId: null, verifyButtonLabel: null, verifyButtonStyle: null, verifyColour: null });
+      setGuildConfig(guild.id, { verifyRoleId: null, unverifiedRoleId: null, verifyEnabledAt: null, verifyMode: null, verifyEntry: null, verifyMinAccountDays: null, verifyKickMinutes: null, verifyDmOnJoin: null, raidThreshold: null, verifyStaffButtons: null, verifyChannelId: null, verifyMessageId: null, verifyButtonLabel: null, verifyButtonStyle: null, verifyColour: null });
       done('verification reset to the defaults', removed ? 'verification message deleted' : undefined);
       return await show('verify', noteGood(`Verification is **off** and everything is back to the defaults.${removed ? ' The verification message was deleted.' : s.messageId ? ' The verification message was not found, so delete it by hand if it is still there.' : ''}${s.unverifiedRoleId ? ' Members who already have the old unverified role keep it until you remove it.' : ''}`)), true;
     }
@@ -559,6 +567,21 @@ async function handleInteraction(interaction, client) {
       return await show('verify', noteGood(`Verification message posted in ${channel}.`)), true;
     }
     if (action === 'rules') return await respond(interaction, viewVerifyRules(guild)), true;
+    if (action === 'ventry') {
+      await interaction.deferUpdate(); const v = interaction.values[0];
+      if (verification.ENTRIES.includes(v)) { setGuildConfig(guild.id, { verifyEntry: v }); done('verification code entry changed', v); }
+      const problems = verification.entryProblems(guild);
+      return await respond(interaction, viewVerifyRules(guild, problems.length ? noteBad(`Saved, but check this:\n${problems.join('\n')}`) : noteGood(s.mode === 'captcha' ? 'Saved.' : 'Saved. It is used once the method is **Human check**.'))), true;
+    }
+    if (action === 'refresh') {
+      await interaction.deferUpdate();
+      if (!s.channelId) return await show('verify', noteBad('The message is not posted yet. Pick a channel under **Post the verification message in…**.')), true;
+      if (await verification.updatePrompt(guild)) { done('verification message refreshed'); return await show('verify', noteGood('The posted message is updated.')), true; }
+      const channel = await guild.channels.fetch(s.channelId).catch(() => null);   // the message was deleted: post it again in the same channel
+      if (!channel) return await show('verify', noteBad('The channel is gone. Pick it again under **Post the verification message in…**.')), true;
+      try { await verification.postPrompt(channel); } catch (err) { return await show('verify', noteBad(`Discord refused the message: ${String(err.message || err).slice(0, 150)}`)), true; }
+      done('verification message posted again'); return await show('verify', noteGood(`The old message was gone, so I posted it again in ${channel}.`)), true;
+    }
     if (action === 'vmode' || action === 'vage' || action === 'vkick') {
       await interaction.deferUpdate(); const v = interaction.values[0];
       if (action === 'vmode' && ['button', 'captcha'].includes(v)) { setGuildConfig(guild.id, { verifyMode: v }); done('verification method changed', v === 'captcha' ? 'human check' : 'button'); }

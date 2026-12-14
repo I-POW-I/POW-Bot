@@ -85,6 +85,6 @@ async function runGuild(guild, now = Date.now()) {
 }
 async function tick(client, now = Date.now()) { let n = 0; for (const g of client.guilds.cache.values()) if (await runGuild(g, now).catch(() => false)) n++; return n; }
 let timer = null;
-const start = (client) => { if (timer) return; timer = setInterval(() => tick(client).catch(() => {}), 10 * 60_000); timer.unref?.(); };
+const start = (client) => { if (timer) return; timer = require('./jobs').every('staffDigest', 10 * 60_000, () => tick(client)); };
 
 module.exports = { report, reportEmbed, digest, digestEmbed, settings, runGuild, tick, start };

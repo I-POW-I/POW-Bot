@@ -10,7 +10,7 @@ const RETENTION_CHOICES = [30, 90, 180, 365, 730];
 const DEFAULT_DAYS = 365;
 const dayKey = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 const retentionDays = () => { const n = Number(globalConfig.get().usageDays); return RETENTION_CHOICES.includes(n) ? n : DEFAULT_DAYS; };
-const blank = () => ({ commands: 0, buttons: 0, errors: 0, by: {}, areas: {}, features: {}, guilds: {}, ms: { sum: 0, n: 0, max: 0 } });
+const blank = () => ({ commands: 0, buttons: 0, errors: 0, by: {}, areas: {}, features: {}, guilds: {}, gf: {}, ms: { sum: 0, n: 0, max: 0 } });
 
 let pending = null, timer = null;
 const add = (into, from) => { for (const [k, v] of Object.entries(from || {})) into[k] = (into[k] || 0) + v; };
@@ -26,6 +26,8 @@ function flush() {
     d.ms = Object.assign({ sum: 0, n: 0, max: 0 }, d.ms);
     d.commands += p.commands; d.buttons += p.buttons; d.errors += p.errors;
     for (const f of ['by', 'areas', 'features', 'guilds']) { d[f] = d[f] || {}; add(d[f], p[f]); }
+    d.gf = d.gf || {};                                                       // which features each server used: { guildId: { feature: uses } }
+    for (const [g, feats] of Object.entries(p.gf || {})) { d.gf[g] = d.gf[g] || {}; add(d.gf[g], feats); }
     d.ms.sum += p.ms.sum; d.ms.n += p.ms.n; d.ms.max = Math.max(d.ms.max, p.ms.max);
     const oldest = dayKey(Date.now() - retentionDays() * 86_400_000);
     for (const k of Object.keys(s.usage)) if (k < oldest) delete s.usage[k];
@@ -42,9 +44,20 @@ function record(kind, name, extra = {}) {
   if (kind in pending && typeof pending[kind] === 'number') pending[kind]++;
   if (kind === 'commands') bumpKey(pending.by, name);
   if (kind === 'buttons') bumpKey(pending.areas, name);
-  if (kind !== 'errors' && kind !== 'timing') { bumpKey(pending.guilds, extra.guild, 25); bumpKey(pending.features, extra.feature); }
+  if (kind !== 'errors' && kind !== 'timing') {
+    bumpKey(pending.guilds, extra.guild, 25); bumpKey(pending.features, extra.feature);
+    if (extra.guild && extra.feature) { const g = String(extra.guild).slice(0, 25); pending.gf[g] = pending.gf[g] || {}; bumpKey(pending.gf[g], extra.feature); }
+  }
   if (kind === 'timing' && Number.isFinite(extra.ms)) { pending.ms.sum += extra.ms; pending.ms.n++; pending.ms.max = Math.max(pending.ms.max, extra.ms); }
   if (!timer) { timer = setTimeout(flush, 30_000); timer.unref?.(); }
+}
+
+/** What one server used over the last `days` days: [[feature, uses]], most used first. */
+function featuresFor(guildId, days = 30, now = Date.now()) {
+  const usage = globalConfig.get().usage || {}, out = {};
+  for (let i = 0; i < days; i++) add(out, usage[dayKey(now - i * 86_400_000)]?.gf?.[String(guildId).slice(0, 25)]);
+  if (pending?.gf?.[String(guildId).slice(0, 25)]) add(out, pending.gf[String(guildId).slice(0, 25)]);
+  return Object.entries(out).sort((a, b) => b[1] - a[1]);
 }
 
 function windowOf(usage, from, days) {
@@ -84,4 +97,4 @@ function guildUses(guildId, days = 30) { flush(); return windowOf(globalConfig.g
 
 function setRetention(days) { if (!RETENTION_CHOICES.includes(days)) return false; globalConfig.update(s => { s.usageDays = days; }); return true; }
 
-module.exports = { record, summary, guildUses, neverUsed, flush, dayKey, retentionDays, setRetention, RETENTION_CHOICES };
+module.exports = { record, summary, guildUses, neverUsed, featuresFor, flush, dayKey, retentionDays, setRetention, RETENTION_CHOICES };

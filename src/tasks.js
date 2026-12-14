@@ -143,9 +143,8 @@ function liftBlocks() {
 let timer = null;
 function start(client) {
   if (timer) return;
-  timer = setInterval(() => { liftBlocks(); tick(client).catch(err => log('WARN', 'Scheduled tasks check failed', { tag: 'OWNER', err })); require('./dbTidy').snapshotDaily().catch(() => {}); }, 60_000);
-  timer.unref?.();
+  timer = require('./jobs').every('tasks', 60_000, async () => { liftBlocks(); await tick(client).catch(err => log('WARN', 'Scheduled tasks check failed', { tag: 'OWNER', err })); await require('./dbTidy').snapshotDaily().catch(() => {}); });
 }
-const stop = () => { clearInterval(timer); timer = null; };
+const stop = () => { timer?.stop(); timer = null; };
 
 module.exports = { liftBlocks, labelOf, TYPES, DAYS, MAX_TASKS, all, find, create, remove, setEnabled, runTask, tick, start, stop, describe, nextRun, lastSlot, londonToUtc, londonParts, parseTime, parseDay, parseDate };

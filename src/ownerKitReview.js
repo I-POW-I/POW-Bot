@@ -28,7 +28,7 @@ const saveState = (guildId, patch) => setGuildConfig(guildId, { supportKit: { ..
 /** The switches for this step. Saved, so they stay as they were set. */
 const options = (guildId) => {
   const s = state(guildId);
-  return { memberAccess: s.memberAccess !== false, additive: s.additive === true, order: s.order !== false };
+  return { memberAccess: s.memberAccess !== false, additive: s.additive === true, order: s.order === true };
 };
 
 const STATUS = {
@@ -147,6 +147,7 @@ function viewReview(guild, note) {
     `**Matches** ${n.matches || 0} · **You edited** ${n.edited || 0} · **Kit changed, you did not** ${n.untouched || 0} · **Missing** ${n.missing || 0} · **Renamed** ${n.renamed || 0}${n.locked ? ` · **Out of reach** ${n.locked}` : ''}`,
     'Nothing is changed until you press **Apply**, and a snapshot is taken first. Nothing is ever deleted here.',
     n.edited && opt.memberAccess && !opt.additive && items.some(i => i.kind === 'channel' && i.diffs.some(d => /not set here/.test(d))) ? 'Tip: to give the Member role its access everywhere without touching anything else, turn **Only add** on and press **Use new for all**.' : null,
+    opt.order && !opt.additive ? '**Order** is on: categories and channels are put in the kit\'s order, and a channel that sits in a different category is moved into the kit\'s one.' : null,
     opt.additive ? '**Only add** is on: permissions are added to what is there, nothing is taken away, topics are set only when empty and nothing is moved.' : null,
     dec.length ? lines.join('\n') + (dec.length > 40 ? `\n…and ${dec.length - 40} more in the list below.` : '') : 'Everything already matches. There is nothing to decide.',
     plan.notes.length ? plan.notes.map(x => `• ${x}`).join('\n') : null,

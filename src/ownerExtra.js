@@ -76,7 +76,7 @@ const dayName = (n) => new Date(n * 86_400_000).toLocaleDateString('en-GB', { da
 
 const ui = require('./ownerUi');
 ui.helpFor('tools', 'Small jobs for the bot owner. Stat check shows how one member\'s voice days and streaks add up, to check a number. Test update sources reads the newest post from every game source. Switch commands off turns slash commands off for everyone.\n\nSave data now writes everything to the database straight away. Erase a member removes what is stored about one person, in every server or one.');
-ui.helpFor('health', 'How responsive the bot is right now: typical and worst delays, the longest freeze, the database, memory and the Discord ping. Delays are measured since this was last opened or the bot restarted.\n\nMeasure again takes a fresh reading. Recent errors lists what went wrong lately.');
+ui.helpFor('health', 'How responsive the bot is right now: typical and worst delays, the longest freeze, the database, memory and the Discord ping. Delays are measured since this was last opened or the bot restarted.\n\nMeasure again takes a fresh reading. Recent errors lists what went wrong lately.\n\nFreeze history lists every moment the bot could not answer for half a second or more, with what it was answering and which background job had just run. Restart history says why each start happened. Slowest shows which commands and buttons take longest. The Discloud button opens the host page (bot owner only).');
 function toolsView(note) {
   return { embeds: [ui.screen({ section: 'Owner tools', title: 'Owner tools', note, intro: 'Small jobs for the bot owner.', fields: [
     ['Stat check', 'Look at how one member\'s voice days and streaks add up, to check a number.'],
@@ -135,7 +135,7 @@ async function statCheckView(guildId, userId) {
   return { embeds: [embed], components: [row(btn('owner:x_stat', 'Check someone else'), btn('owner:x_tools', 'Back'))] };
 }
 
-async function healthView(client) {
+async function healthView(client, userId = null) {
   const db = require('./database'), c = require('./diagnostics').getCounters(), cfg = globalConfig.get();
   const mean = lag.mean / 1e6, p99 = lag.percentile(99) / 1e6, max = lag.max / 1e6;
   lag.reset();
@@ -151,10 +151,16 @@ async function healthView(client) {
   if (!warmingUp && max > 1000) problems.push('Long freezes, which cause "Unknown interaction" errors');
   else if (!warmingUp && p99 > 200) problems.push('Some slow moments');
   if (cfg.backup?.error) problems.push('The last backup failed');
+  const hx = require('./healthExtra');
+  const freezeNote = hx.freezeProblem(); if (freezeNote) problems.push(freezeNote);
+  const backupNote = !cfg.backup?.error ? hx.backupProblem(cfg) : null; if (backupNote) problems.push(backupNote);
+  const plan = await hx.plan().catch(() => null);
+  const planNote = hx.planProblem(plan); if (planNote) problems.push(planNote);
+  const dc = require('./system').discloudView();
   if (restarts >= 3) problems.push(`${restarts} restarts in the last day`);
   const approval = require('./approval').pendingList().length;
   if (approval) problems.push(`${approval} server${approval === 1 ? ' is' : 's are'} waiting for approval`);
-  const embed = new EmbedBuilder().setColor(!dbOk || (!warmingUp && max > 1000) ? RED : problems.length ? 0xFEE75C : GREEN).setTitle('Health')
+  const embed = new EmbedBuilder().setColor(!dbOk || (!warmingUp && max > 1000) || hx.planUrgent(plan) ? RED : problems.length ? 0xFEE75C : GREEN).setTitle('Health')
     .setDescription(`${problems.length ? problems.map(p => `⚠️ ${p}`).join('\n') : '✅ Everything looks fine'}\n-# Delays are measured since the last time this was opened (or the last restart).${warmingUp ? '\n-# The bot started a few minutes ago, so slow moments right now are not counted as problems.' : ''}`)
     .addFields(
       { name: 'Typical delay', value: `${mean.toFixed(0)} ms`, inline: true },
@@ -169,8 +175,16 @@ async function healthView(client) {
       { name: 'Last backup', value: backup, inline: true },
       { name: 'Today', value: `${today.total.commands} commands · ${today.total.errors} errors${today.avgMs === null ? '' : ` · ${today.avgMs} ms average answer`}`, inline: true },
       { name: 'Since restart', value: `${c.commands} commands · ${c.errors} errors · ${c.warnings} warnings`, inline: true },
+      { name: 'Freezes (24 h)', value: (() => { const f = hx.bigFreezes(); return f.length ? `${f.length} of 1 s or more, worst ${hx.secs(Math.max(...f.map(x => x.ms)))}` : 'None of 1 s or more'; })(), inline: true },
+      ...(dc.configured && dc.cpu ? [{ name: 'Host CPU', value: String(dc.cpu), inline: true }] : []),
+      ...(dc.configured && dc.ssd ? [{ name: 'Host disk', value: String(dc.ssd), inline: true }] : []),
+      ...(dc.configured && dc.net ? [{ name: 'Host network', value: dc.net, inline: true }] : []),
+      ...(plan ? [{ name: 'Discloud plan', value: hx.planText(plan), inline: true }] : []),
     );
-  return { embeds: [embed], components: [row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), ui.helpButton('health'), btn('owner:x_tools', 'Back'))] };
+  return { embeds: [embed], components: [
+    row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), ui.helpButton('health'), btn('owner:x_tools', 'Back')),
+    row(btn('owner:x_health_freezes', 'Freeze history'), btn('owner:x_health_restarts', 'Restart history'), btn('owner:x_health_slow', 'Slowest'), ...(userId && require('./permissions').isOwner(userId) ? [btn('owner:dc_open', 'Discloud')] : [])),
+  ] };
 }
 
 /** Reads the newest post of every game source so a broken one shows up here, not in a server. */
@@ -227,6 +241,25 @@ function usageView(days = 30, client = null, note) {
   return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}:again`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
+/** One list screen under Health: a title, the lines (or a sentence when there are none), and a way back. */
+function healthList(title, lines, empty, footer) {
+  const embed = new EmbedBuilder().setColor(BLUE).setTitle(title).setDescription(lines.length ? lines.join('\n\n').slice(0, 3900) : empty);
+  if (footer) embed.setFooter({ text: footer });
+  return { embeds: [embed], components: [row(btn('owner:x_health', 'Back to Health', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), btn('owner:x_tools', 'Back'))] };
+}
+const freezeView = () => {
+  const hx = require('./healthExtra');
+  return healthList('Freeze history', hx.freezeLines(), 'No freeze of half a second or more has been recorded yet.',
+    'A freeze is a moment when the bot could not run anything, so no click was answered. The last 30 are kept, also across restarts.');
+};
+const restartView = () => healthList('Restart history', require('./healthExtra').restartLines(), 'No start has been recorded yet.',
+  'Discloud cannot tell a restart, a stop and a new deploy apart, so they are shown as one. The last 30 are kept.');
+const slowView = () => {
+  const hx = require('./healthExtra'), jobs = hx.jobLines();
+  return healthList('Slowest answers', [...hx.slowLines(), ...(jobs.length ? [`**Background jobs**\n${jobs.join('\n')}`] : [])], 'Nothing has been answered often enough yet. A command or button needs at least 3 answers to be listed.',
+    'Since the last restart. Only the kind of command or button is kept, never who pressed it.');
+};
+
 function errorsView() {
   const list = require('./diagnostics').getRecentErrors();
   const embed = new EmbedBuilder().setColor(list.length ? RED : GREEN).setTitle('Recent errors')
@@ -267,7 +300,10 @@ async function handle(interaction, client) {
     }
     case 'x_src': await interaction.update(await sourcesView()); return true;
     case 'x_srcgo': await interaction.deferUpdate(); await interaction.editReply(await sourcesView(await testSources())); return true;
-    case 'x_health': await interaction.deferUpdate(); await interaction.editReply(await healthView(client || interaction.client)); return true;
+    case 'x_health': await interaction.deferUpdate(); await interaction.editReply(await healthView(client || interaction.client, by.id)); return true;
+    case 'x_health_freezes': await interaction.update(freezeView()); return true;
+    case 'x_health_restarts': await interaction.update(restartView()); return true;
+    case 'x_health_slow': await interaction.update(slowView()); return true;
     case 'x_stats': await interaction.update(usageView(parts[2], client || interaction.client)); return true;
     case 'x_ret': {
       const n = Number(interaction.values?.[0]);
@@ -323,4 +359,4 @@ async function handle(interaction, client) {
   }
 }
 
-module.exports = { commandsView, toolsView, statCheckView, healthView, sourcesView, testSources, handle, serverTools, usageView, errorsView, exportServer };
+module.exports = { commandsView, toolsView, statCheckView, healthView, sourcesView, testSources, handle, serverTools, usageView, errorsView, exportServer, freezeView, restartView, slowView };

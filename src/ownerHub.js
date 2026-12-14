@@ -70,6 +70,7 @@ const SECTIONS = [
   { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
   { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
   { key: 'tasks',     group: 'control', emoji: '⏰', label: 'Scheduled tasks',          desc: 'Backups, checks and restarts at times you choose', ownerOnly: true },
+  { key: 'discloud',  group: 'control', emoji: '☁️', label: 'Discloud',                 desc: 'The host: status, plan, RAM, backups, database and terminal', ownerOnly: true },
   { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health, the update-source test, switching commands off and saving data', ownerOnly: true },
   { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
   { key: 'access',    group: 'control', emoji: '🔑', label: 'Access',                   desc: 'What bot admins can and cannot do', ownerOnly: true },
@@ -111,7 +112,7 @@ const back = (to = 'home', label = 'Back') => btn(to === 'home' ? 'owner:home' :
 const PREFIX_SECTION = {
   ann_: 'Announcements', x_: 'Owner tools', db_: 'Database', acc_: 'Access', sp_: 'Support', fx_: 'Features', ap_: 'Features', tk_: 'Scheduled tasks', lm_: 'Limits',
   lg_: 'Logs', msg_: 'Messages', tp_: 'Templates', kit_: 'Support server', fd_: 'Feeds', ss_: 'Settings', mb_: 'Members', au_: 'Recent changes',
-  mt_: 'Maintenance and features', blk_: 'Blocked users and servers', st_: 'Bot status',
+  mt_: 'Maintenance and features', blk_: 'Blocked users and servers', st_: 'Bot status', dc_: 'Discloud', rp_: 'Servers',
 };
 function sectionLabel(parts) {
   const action = parts[1];
@@ -183,17 +184,27 @@ async function viewOverview(client) {
 }
 
 const PER_PAGE = 10;
-const sortedGuilds = (client) => [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount);
+// How the server list is sorted. Kept in memory (it goes back to "most members" after a restart).
+const SERVER_SORTS = {
+  members:  ['Most members', (a, b) => b.memberCount - a.memberCount],
+  problems: ['Most problems first', (a, b) => (require('./ownerReport').problemCount(b) - require('./ownerReport').problemCount(a)) || (b.memberCount - a.memberCount)],
+  newest:   ['Added most recently', (a, b) => (b.joinedTimestamp || 0) - (a.joinedTimestamp || 0)],
+  name:     ['A to Z', (a, b) => a.name.localeCompare(b.name)],
+};
+let serverSort = 'members';
+const sortedGuilds = (client) => [...client.guilds.cache.values()].sort(SERVER_SORTS[serverSort][1]);
 
 function viewServers(client, page = 0, note) {
   const all = sortedGuilds(client), pages = Math.max(1, Math.ceil(all.length / PER_PAGE));
   page = Math.min(Math.max(0, page), pages - 1);
   const slice = all.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
-  const lines = slice.map((g, i) => `**${page * PER_PAGE + i + 1}. ${g.name}**${globalConfig.isGuildBanned(g.id) ? ' (blocked)' : ''}\n└ \`${g.id}\` · ${n(g.memberCount)} members · added ${ts(g.joinedTimestamp)}`);
+  const lines = slice.map((g, i) => { const bad = require('./ownerReport').problemCount(g); return `**${page * PER_PAGE + i + 1}. ${g.name}**${globalConfig.isGuildBanned(g.id) ? ' (blocked)' : ''}${bad ? ` ⚠️ ${bad} problem${bad === 1 ? '' : 's'}` : ''}\n└ \`${g.id}\` · ${n(g.memberCount)} members · added ${ts(g.joinedTimestamp)}`; });
   const embed = ui.screen({ section: 'Servers', title: `Servers (${all.length})`, note, intro: lines.join('\n') || 'No servers.', footer: `Page ${page + 1} of ${pages}` });
   const components = [];
   if (slice.length) components.push(row(new StringSelectMenuBuilder().setCustomId(`owner:srv_pick:${page}`).setPlaceholder('Open a server…')
     .addOptions(slice.map(g => ({ label: g.name.slice(0, 100), value: g.id, description: `${n(g.memberCount)} members` })))));
+  components.push(row(new StringSelectMenuBuilder().setCustomId('owner:srv_sort').setPlaceholder('Sort the list…')
+    .addOptions(Object.entries(SERVER_SORTS).map(([k, [label]]) => ({ label, value: k, default: k === serverSort })))));
   components.push(row(btn(`owner:srv_pg:${page - 1}`, 'Previous', ButtonStyle.Secondary, page === 0), btn(`owner:srv_pg:${page + 1}`, 'Next', ButtonStyle.Secondary, page >= pages - 1), btn('owner:op_panels', 'Refresh panels everywhere'), ui.helpButton('servers'), back(groupOf('servers'))));
   return { embeds: [embed], components };
 }
@@ -230,7 +241,12 @@ async function viewServer(guild, page, userId) {
   if (access.can(userId, 'server_actions')) buttons.push(btn(`owner:x_srv:${guild.id}`, 'Server tools', ButtonStyle.Primary));
   if (access.can(userId, 'limits')) buttons.push(btn(`owner:lm_srv:${guild.id}`, 'Limits'));
   buttons.push(btn(`owner:srv_pg:${page}`, 'Back to servers'));
-  const second = access.can(userId, 'server_settings') ? [row(btn(`owner:ss_open:${guild.id}`, 'Settings', ButtonStyle.Primary))] : [];
+  const more = [
+    access.can(userId, 'server_settings') ? btn(`owner:ss_open:${guild.id}`, 'Settings', ButtonStyle.Primary) : null,
+    access.can(userId, 'support') ? btn(`owner:rp_open:${guild.id}`, 'Report') : null,
+    access.can(userId, 'support') ? btn(`owner:rp_posted:${guild.id}`, 'Posted messages') : null,
+  ].filter(Boolean);
+  const second = more.length ? [row(...more)] : [];
   return { embeds: [await serverEmbed(guild)], components: [row(...buttons), ...second] };
 }
 
@@ -703,6 +719,7 @@ async function openSection(interaction, client, key) {
     case 'status':   return show(interaction, viewStatus(client));
     case 'announce': return show(interaction, ownerAnnounce.viewHome());
     case 'tools':    return show(interaction, require('./ownerExtra').toolsView());
+    case 'discloud': await interaction.deferUpdate(); return show(interaction, await require('./ownerDiscloud').viewHome());
     case 'control':  return show(interaction, viewControl());
     case 'blocks':   return show(interaction, viewBlocks());
     case 'database': await interaction.deferUpdate(); return show(interaction, await require('./ownerDatabase').view());
@@ -710,7 +727,7 @@ async function openSection(interaction, client, key) {
     case 'access':   return show(interaction, require('./ownerAccess').view());
     case 'approval': return show(interaction, require('./ownerFeatures').viewApproval(client));
     case 'features': return show(interaction, require('./ownerFeatures').viewList());
-    case 'health':   await interaction.deferUpdate(); return show(interaction, await require('./ownerExtra').healthView(client));
+    case 'health':   await interaction.deferUpdate(); return show(interaction, await require('./ownerExtra').healthView(client, uid));
     case 'support':  return show(interaction, require('./ownerSupport').viewList(client));
     case 'tasks':    return show(interaction, require('./ownerTasks').viewList());
     case 'logs':     return show(interaction, require('./ownerLogs').view());
@@ -746,6 +763,8 @@ async function handleComponent(interaction, client) {
 
   if (action === 'help') { await interaction.reply({ embeds: [ui.helpEmbed(parts[2], SECTIONS.find(x => x.key === parts[2])?.label)], flags: ephemeral }); return true; }
   if (action.startsWith('ann_')) return ownerAnnounce.handle(interaction, client);
+  if (action.startsWith('dc_')) return require('./ownerDiscloud').handle(interaction, client);
+  if (action.startsWith('rp_')) return require('./ownerReport').handle(interaction, client);
   if (action.startsWith('x_')) return require('./ownerExtra').handle(interaction, client);
   if (action.startsWith('db_')) return require('./ownerDatabase').handle(interaction, client);
   if (action.startsWith('acc_')) return require('./ownerAccess').handle(interaction);
@@ -810,6 +829,10 @@ async function handleComponent(interaction, client) {
       await interaction.deferUpdate();
       await show(interaction, await viewServer(guild, Number(parts[2]) || 0, uid));
       return true;
+    }
+    if (action === 'srv_sort') {
+      if (SERVER_SORTS[v]) serverSort = v;
+      await show(interaction, viewServers(client, 0)); return true;
     }
     if (action === 'srv_len') {
       const p = pending.get(parts[2]);

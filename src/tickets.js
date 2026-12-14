@@ -1319,8 +1319,7 @@ async function handle(interaction) {
 
 function startTicker(client) {
   loadOpen().catch(err => log('WARN', 'Could not load open tickets', { err }));
-  const t = setInterval(() => { pingSweep(client).catch(err => log('WARN', 'Ticket ping sweep failed', { err })); cleanSweep(client).catch(err => log('WARN', 'Ticket clean-up failed', { err })); }, 60_000);
-  t.unref?.();
+  require('./jobs').every('tickets', 60_000, async () => { await pingSweep(client).catch(err => log('WARN', 'Ticket ping sweep failed', { err })); await cleanSweep(client).catch(err => log('WARN', 'Ticket clean-up failed', { err })); });
 }
 
 module.exports = {

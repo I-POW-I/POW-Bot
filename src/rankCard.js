@@ -66,7 +66,7 @@ async function draw(d) {
     ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = 'bold 14px Inter, sans-serif'; ctx.fillText(label, x, 200);
     ctx.fillStyle = '#ffffff'; ctx.font = 'bold 24px Inter, sans-serif'; ctx.fillText(value, x, 226);
   });
-  return canvas.toBuffer('image/png');
+  return canvas.encode('png');   // not toBuffer: that one stops the whole bot while the picture is made
 }
 
 module.exports = { draw, W, H, STYLES };

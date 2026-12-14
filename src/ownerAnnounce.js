@@ -16,12 +16,14 @@
 
 const {
   EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder,
-  ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits, MessageFlags,
+  ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, PermissionFlagsBits, MessageFlags, AttachmentBuilder,
 } = require('discord.js');
 const crypto = require('crypto');
 
 const globalConfig = require('./globalConfig');
 const announcements = require('./announcements');
+const releaseNotes = require('./releaseNotes');
+const supportServer = require('./supportServer');
 const tasks = require('./tasks');
 const { isOwner } = require('./permissions');
 const { getGuildConfig } = require('./guildConfig');
@@ -37,11 +39,11 @@ const row = (...components) => new ActionRowBuilder().addComponents(...component
 const backToSection = () => btn('owner:to:announce', 'Back');
 
 const drafts = new Map();
-function newDraft(userId, style, values) {
+function newDraft(userId, style, values, release = null) {
   const now = Date.now();
   for (const [k, v] of drafts) if (v.expires < now) drafts.delete(k);
   const id = crypto.randomBytes(4).toString('hex');
-  drafts.set(id, { userId, style, values, format: { ...announcements.DEFAULT_FORMAT }, selected: new Set(), overrides: new Map(), expires: now + TTL });
+  drafts.set(id, { userId, style, values, release, format: { ...announcements.DEFAULT_FORMAT }, selected: new Set(), overrides: new Map(), expires: now + TTL });
   return id;
 }
 function draftOf(id, userId) {
@@ -79,6 +81,10 @@ function targetFor(guild, d) {
   if (canPost(guild, chosen)) return { channel: chosen, how: 'chosen by you' };
   const a = announcementChannel(guild);
   if (a.state === 'ok') return { channel: a.channel, how: 'announcement channel' };
+  if (supportServer.isSupport(guild.id)) {   // the support server keeps its news in its change-log channel
+    const log = guild.channels.cache.find(c => /change-?log/i.test(c.name) && canPost(guild, c));
+    if (log) return { channel: log, how: 'the support server\'s change-log channel' };
+  }
   const cfg = getGuildConfig(guild.id);
   for (const [id, name] of [[cfg.panelChannelId, 'panel channel']]) {
     const ch = id && guild.channels.cache.get(id);
@@ -89,14 +95,14 @@ function targetFor(guild, d) {
 }
 
 const ui = require('./ownerUi');
-ui.helpFor('announce', 'Post a changelog, an update, a maintenance notice or other news to the servers you choose. Pick a style, write it, preview it, then choose the servers and the channel in each one.\n\nNothing is selected for you and nothing is sent until you confirm. Sent announcements shows what went out before.');
+ui.helpFor('announce', 'Post a changelog, an update, a maintenance notice or other news to the servers you choose. Pick a style, write it, preview it, then choose the servers and the channel in each one.\n\nNothing is selected for you and nothing is sent until you confirm. Sent announcements shows what went out before.\n\nRelease notes has a ready-made post for every update: pick one, change the style if you like, edit the text, then choose the servers as usual. A release is ticked once it was sent to at least one server.');
 function viewHome(note) {
   const select = new StringSelectMenuBuilder().setCustomId('owner:ann_style').setPlaceholder('Choose a style to start')
     .addOptions(Object.entries(announcements.STYLES).map(([value, s]) => ({ label: s.label, value, description: s.desc.slice(0, 100), emoji: s.emoji })));
   return {
     content: null,
     embeds: [ui.screen({ section: 'Announcements', title: 'Announcements', note, intro: 'Post a changelog, an update, a maintenance notice or other news to the servers you choose. You write it, preview it, then choose the servers and the channel in each one. Nothing is selected for you, and nothing is sent until you confirm.' })],
-    components: [row(select), row(btn('owner:ann_hist', 'Sent announcements'), ui.helpButton('announce'), btn('owner:to:grp_bot', 'Back'))],
+    components: [row(select), row(btn('owner:ann_rel', 'Release notes', ButtonStyle.Primary), btn('owner:ann_hist', 'Sent announcements'), ui.helpButton('announce'), btn('owner:to:grp_bot', 'Back'))],
   };
 }
 
@@ -113,18 +119,47 @@ const modalFor = (styleKey, nonce, values = {}) => {
   return modal;
 };
 
+const dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** Every release with whether it was posted, the next one to post first in the menu. */
+function viewReleases(note) {
+  const list = releaseNotes.all(), next = releaseNotes.nextToPost();
+  const lines = list.slice(0, 12).map(r => `${releaseNotes.postedAt(r.id) ? `✅ posted ${dateOf(releaseNotes.postedAt(r.id))}` : '⬜ not posted'} · **${r.title}**${next?.id === r.id ? ' ← next' : ''}`);
+  if (list.length > 12) lines.push(`…and ${list.length - 12} older (in the menus below)`);
+  const options = list.slice(0, 25).map(r => ({ label: r.title.slice(0, 100), value: r.id, description: (releaseNotes.postedAt(r.id) ? `Posted ${dateOf(releaseNotes.postedAt(r.id))}` : 'Not posted yet').slice(0, 100) }));
+  return {
+    content: null,
+    embeds: [ui.screen({ section: 'Announcements', title: 'Release notes', note,
+      intro: 'One post for each update, written for members. Pick one to preview it, change the style, edit the text and choose where it goes. The full CHANGELOG entry is one tap away.',
+      fields: [['Releases', lines.join('\n')]] })],
+    components: [
+      row(new StringSelectMenuBuilder().setCustomId('owner:ann_relpick').setPlaceholder('Pick a release to post').addOptions(options)),
+      row(new StringSelectMenuBuilder().setCustomId('owner:ann_reltoggle').setPlaceholder('Tick or untick a release (if you posted it yourself)').addOptions(options)),
+      row(btn('owner:announce', 'Back')),
+    ],
+  };
+}
+
+/** The extra rows under the preview of a release: its style, the full entry, and the way back. */
+function releaseRows(nonce, d) {
+  if (!d.release) return [];
+  const menu = new StringSelectMenuBuilder().setCustomId(`owner:ann_relstyle:${nonce}`).setPlaceholder('Post it as…')
+    .addOptions(Object.entries(releaseNotes.POST_STYLES).map(([value, [label, desc]]) => ({ label, value, description: desc.slice(0, 100), default: d.style === value })));
+  return [row(menu), row(btn(`owner:ann_relfull:${nonce}`, 'Full CHANGELOG entry'), btn('owner:ann_rel', 'Back to releases'))];
+}
+
 function viewPreview(nonce, d, note) {
   const built = announcements.build(d.style, d.values, d.format);
   const label = announcements.STYLES[d.style].label;
   if (built.error) {
     return { content: null, embeds: [new EmbedBuilder().setColor(AMBER).setTitle(`${label}: needs a change`).setDescription(built.error)],
-      components: [row(btn(`owner:ann_edit:${nonce}`, 'Edit text', ButtonStyle.Primary), btn(`owner:ann_cancel:${nonce}`, 'Discard'))] };
+      components: [row(btn(`owner:ann_edit:${nonce}`, 'Edit text', ButtonStyle.Primary), btn(`owner:ann_cancel:${nonce}`, 'Discard')), ...releaseRows(nonce, d)] };
   }
   const info = new EmbedBuilder().setColor(BLUE).setTitle(`Preview: ${label}`).setDescription([note, 'This is exactly what will be posted. Next, choose the servers.'].filter(Boolean).join('\n'));
   return {
     content: built.payload.content || null,
     embeds: [...(built.payload.embeds || []), info],
-    components: [row(btn(`owner:ann_edit:${nonce}`, 'Edit text'), btn(`owner:ann_fmt:${nonce}`, 'Format text'), btn(`owner:ann_servers:${nonce}:0`, 'Choose servers', ButtonStyle.Primary), btn(`owner:ann_cancel:${nonce}`, 'Discard'))],
+    components: [row(btn(`owner:ann_edit:${nonce}`, 'Edit text'), btn(`owner:ann_fmt:${nonce}`, 'Format text'), btn(`owner:ann_servers:${nonce}:0`, 'Choose servers', ButtonStyle.Primary), btn(`owner:ann_cancel:${nonce}`, 'Discard')), ...releaseRows(nonce, d)],
   };
 }
 
@@ -265,12 +300,13 @@ async function deliver(plan, actor, by) {
     await new Promise(r => setTimeout(r, 400));
   }
   globalConfig.update(s => { for (const [gid, ch] of plan.overrides) if (sent.some(g => g.id === gid)) s.announce.lastChannels[gid] = ch; });
+  if (plan.release && sent.length && releaseNotes.get(plan.release)) releaseNotes.markPosted(plan.release);
   await announcements.record({ style: plan.style, title: built.title, payload: built.payload, by, servers: sent.length });
   audit({ action: plan.scheduled ? 'Scheduled announcement sent' : 'Announcement sent', actor, details: `"${built.title}" (${plan.style}) to ${sent.length} server(s), ${failed.length + skipped.length} not reached` });
   return { sent: sent.length, failed, skipped };
 }
 
-const send = (interaction, client, d) => deliver({ style: d.style, values: d.values, format: d.format, guilds: selectedGuilds(client, d), overrides: d.overrides }, interaction.user, interaction.user.tag || interaction.user.id);
+const send = (interaction, client, d) => deliver({ style: d.style, values: d.values, format: d.format, release: d.release, guilds: selectedGuilds(client, d), overrides: d.overrides }, interaction.user, interaction.user.tag || interaction.user.id);
 
 /** What a scheduled announcement does when its time comes. Throws (so the task shows as failed) when nobody got it. */
 async function deliverScheduled(client, data) {
@@ -278,7 +314,7 @@ async function deliverScheduled(client, data) {
   const ids = new Set(data.guildIds || []);
   const guilds = guildsOf(client).filter(g => ids.has(g.id));
   const gone = ids.size - guilds.length;
-  const r = await deliver({ style: data.style, values: data.values, format: { ...announcements.DEFAULT_FORMAT, ...(data.format || {}) }, guilds, overrides: new Map(Object.entries(data.overrides || {})), scheduled: true }, 'scheduled task', 'scheduled task');
+  const r = await deliver({ style: data.style, values: data.values, format: { ...announcements.DEFAULT_FORMAT, ...(data.format || {}) }, release: data.release || null, guilds, overrides: new Map(Object.entries(data.overrides || {})), scheduled: true }, 'scheduled task', 'scheduled task');
   const notes = [r.skipped.length ? `${r.skipped.length} had no channel to post in` : null, r.failed.length ? `${r.failed.length} failed` : null, gone ? `${gone} left or blocked` : null].filter(Boolean);
   if (!r.sent) throw new Error(`Nobody received it${notes.length ? ` (${notes.join(', ')})` : ''}`);
   return `Posted in ${r.sent} server(s)${notes.length ? `; ${notes.join(', ')}` : ''}`;
@@ -317,6 +353,22 @@ async function handle(interaction, client) {
 
   if (action === 'ann_style') { await interaction.showModal(modalFor(interaction.values[0], 'new')); return true; }
   if (action === 'ann_hist') { await respond(interaction, await viewHistory()); return true; }
+  if (action === 'ann_rel') { await respond(interaction, viewReleases()); return true; }
+  if (action === 'ann_relpick') {
+    const r = releaseNotes.get(interaction.values[0]);
+    if (!r) { await respond(interaction, viewReleases('That release is not in the list any more.')); return true; }
+    const id = newDraft(uid, releaseNotes.DEFAULT_STYLE, releaseNotes.valuesFor(r, releaseNotes.DEFAULT_STYLE), r.id);
+    await respond(interaction, viewPreview(id, drafts.get(id), releaseNotes.postedAt(r.id) ? `⚠️ This one was already posted on ${dateOf(releaseNotes.postedAt(r.id))}.` : null));
+    return true;
+  }
+  if (action === 'ann_reltoggle') {
+    const r = releaseNotes.get(interaction.values[0]);
+    if (!r) { await respond(interaction, viewReleases('That release is not in the list any more.')); return true; }
+    if (releaseNotes.postedAt(r.id)) releaseNotes.clearPosted(r.id); else releaseNotes.markPosted(r.id);
+    audit({ action: 'Release note ticked or unticked', actor: interaction.user, details: `${r.title}: ${releaseNotes.postedAt(r.id) ? 'posted' : 'not posted'}` });
+    await respond(interaction, viewReleases(`${r.title} is now ${releaseNotes.postedAt(r.id) ? 'ticked as posted' : 'not posted'}.`));
+    return true;
+  }
 
   const d = draftOf(nonce, uid);
   if (!d) {
@@ -325,6 +377,19 @@ async function handle(interaction, client) {
   }
 
   switch (action) {
+    case 'ann_relstyle': {
+      const r = d.release && releaseNotes.get(d.release), v = interaction.values[0];
+      if (r && releaseNotes.POST_STYLES[v]) { d.style = v; d.values = releaseNotes.valuesFor(r, v); }
+      await respond(interaction, viewPreview(nonce, d, r ? 'Style changed. The text starts again from the release notes.' : null));
+      return true;
+    }
+    case 'ann_relfull': {
+      const r = d.release && releaseNotes.get(d.release), text = r && releaseNotes.fullEntry(r);
+      if (!text) { await interaction.reply({ content: 'I could not find this release in CHANGELOG.md.', flags: ephemeral }); return true; }
+      const long = text.length > 1800;
+      await interaction.reply({ content: long ? `${text.slice(0, 1800)}…\n\nThe whole entry is in the attached file.` : text, ...(long ? { files: [new AttachmentBuilder(Buffer.from(text, 'utf8'), { name: `CHANGELOG ${r.label}.md` })] } : {}), flags: ephemeral });
+      return true;
+    }
     case 'ann_edit': await interaction.showModal(modalFor(d.style, nonce, d.values)); return true;
     case 'ann_cancel': drafts.delete(nonce); await respond(interaction, viewHome('Discarded.')); return true;
     case 'ann_preview': await respond(interaction, viewPreview(nonce, d)); return true;
@@ -391,7 +456,7 @@ async function handle(interaction, client) {
       const guildIds = selectedGuilds(client, d).filter(g => targetFor(g, d)).map(g => g.id);
       if (built.error || !guildIds.length) { await respond(interaction, viewReview(client, nonce, d, built.error || 'No chosen server has a channel I can post in.')); return true; }
       const r = tasks.create({ type: 'announce', kind, time: f('time'), day: f('day'), date: f('date'), by: interaction.user,
-        data: { title: built.title, style: d.style, values: { ...d.values }, format: JSON.parse(JSON.stringify(d.format)), guildIds, overrides: Object.fromEntries([...d.overrides].filter(([id]) => guildIds.includes(id))) } });
+        data: { title: built.title, style: d.style, release: d.release || null, values: { ...d.values }, format: JSON.parse(JSON.stringify(d.format)), guildIds, overrides: Object.fromEntries([...d.overrides].filter(([id]) => guildIds.includes(id))) } });
       if (!r.ok) { await respond(interaction, viewReview(client, nonce, d, r.error)); return true; }
       drafts.delete(nonce);
       await respond(interaction, viewScheduled(r.task));
@@ -406,7 +471,7 @@ async function handle(interaction, client) {
         content: [`Sent to **${r.sent}** server(s).`,
           r.skipped.length ? `No channel I could post in (skipped): ${r.skipped.join(', ').slice(0, 600)}` : null,
           r.failed.length ? `Could not post in ${r.failed.length}: ${r.failed.join(', ').slice(0, 600)}` : null].filter(Boolean).join('\n'),
-        components: [row(backToSection())],
+        components: [row(...(d.release ? [btn('owner:ann_rel', 'Back to releases', ButtonStyle.Primary)] : []), backToSection())],
       });
       return true;
     }
@@ -414,4 +479,4 @@ async function handle(interaction, client) {
   }
 }
 
-module.exports = { viewHome, viewFormat, handle, deliver, deliverScheduled, _drafts: drafts, _targetFor: targetFor, _announcementChannel: announcementChannel };
+module.exports = { viewHome, viewReleases, viewFormat, handle, deliver, deliverScheduled, _drafts: drafts, _targetFor: targetFor, _announcementChannel: announcementChannel };
