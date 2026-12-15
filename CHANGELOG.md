@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.33.1
+
+The other-calls panels did not show up in a server that picked several roles under "Channels chosen roles can see". A call was only listed when **every** picked role could see it, so picking five roles (some of them only for one game or for bots) left almost every call out. That is not what picking roles should mean.
+
+- **Chosen roles now work as "any of these".** A call is listed when at least one of the picked roles can see its channel. The role picker, the help text and the setup page say so.
+- **The setup page says why nothing is listed.** When people are in other calls but none can be listed with the current settings, "Right now" now says that and points to Calls listed and the never-list. It used to say nobody was in another call.
+
 ## 5.33.0
 
 The voice panel can now show the other calls in the server. Until now it only showed the call the bot was in. This is a new, optional part under the main panel: the main panel itself, its buttons and its numbers are exactly as they were (the picture it draws was compared before and after, and it is identical). This release also holds a clean-up of the whole bot.

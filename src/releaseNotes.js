@@ -16,7 +16,7 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
-    id: '5.33.0', label: '5.33', covers: ['5.33.0'], title: 'POW-Bot 5.33 update',
+    id: '5.33.0', label: '5.33', covers: ['5.33.1', '5.33.0'], title: 'POW-Bot 5.33 update',
     added: [
       'Voice panel: extra panels under the main one that show the other calls, only while people are in them',
       'Other calls: show the people in each call or just the counts, and pick which calls may be listed, including ones hidden from members',

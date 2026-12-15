@@ -23,7 +23,7 @@ const MODES = {
 };
 const VISIBILITY = {
   everyone: { label: 'Channels everyone can see', desc: 'Only voice channels that @everyone can see' },
-  roles:    { label: 'Channels chosen roles can see', desc: 'Channels that every role you pick can see. For servers where @everyone sees nothing' },
+  roles:    { label: 'Channels chosen roles can see', desc: 'Channels that at least one of the roles you pick can see. For servers where @everyone sees nothing' },
   all:      { label: 'Every channel I can see',   desc: 'Includes hidden and staff channels. Everyone who reads the panel sees them' },
 };
 const SORTS = {
@@ -64,7 +64,7 @@ function canList(guild, channel, s) {
   const sees = (target) => channel.permissionsFor(target)?.has(PermissionFlagsBits.ViewChannel) === true;
   if (s.visibility === 'roles') {
     const roles = s.roles.map(id => guild.roles.cache.get(id)).filter(Boolean);
-    return roles.length > 0 && roles.every(sees);
+    return roles.some(sees);
   }
   return sees(guild.roles.everyone);
 }

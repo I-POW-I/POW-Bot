@@ -251,14 +251,20 @@ async function handleCallCard(interaction, { guild, by, action }) {
 const extras = () => require('./voiceExtras');
 const pluralOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. The main panel and its buttons never change.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (the calls are listed when every role you pick can see them), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
+kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. The main panel and its buttons never change.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (a call is listed when at least one role you pick can see it), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
 kit.helpFor('extrasizes', 'How many extra panels there can be (up to three), how many calls fit on one, and how many people are listed in each call. Calls that do not fit become one line at the bottom of the last panel, like "+ 3 more calls · 7 people". A taller panel can be shown as a classic embed instead of a picture when the server follows Display and the picture would be too tall.\n\nTimes switches the time next to each name. The heading is the small label at the top of each panel. Never list these channels takes voice channels or whole categories that the extra panels leave out, like an AFK or staff area.\n\nCounts only mode puts ten calls on a panel and shows no people, so Calls per panel and People per call only apply to Names.');
 
 /** What the extra panels show right now, in words. */
 async function extrasNow(guild, s) {
   if (s.mode === 'off') return 'Off';
   const calls = await extras().collect(guild, s), { pages, tail } = extras().paginate(s, calls);
-  if (!calls.length) return 'On. Nobody is in another call right now';
+  if (!calls.length) {
+    const mine = require('./connectionStore').getEntry(guild.id)?.channelId;
+    const busy = [...(await require('./panelStats').inCalls(guild)).keys()].filter(id => id !== mine && id !== guild.afkChannelId && guild.channels.cache.get(id)?.type === ChannelType.GuildVoice);
+    return busy.length
+      ? `On. ${pluralOf(busy.length, 'other call has', 'other calls have')} people in ${busy.length === 1 ? 'it' : 'them'}, but none can be listed with these settings (check Calls listed and the never-list under Sizes and wording)`
+      : 'On. Nobody is in another call right now';
+  }
   return `On. ${pluralOf(calls.length, 'call', 'calls')} in ${pluralOf(pages.length, 'extra panel', 'extra panels')}${tail ? `, ${tail.replace('+ ', '')} not shown` : ''}`;
 }
 
@@ -272,7 +278,7 @@ async function viewExtras(guild, user, note) {
   const rows = [
     row(new StringSelectMenuBuilder().setCustomId('setup:extras:mode').setPlaceholder('What the extra panels show').addOptions(Object.entries(ex.MODES).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.mode })))),
     row(new StringSelectMenuBuilder().setCustomId('setup:extras:vis').setPlaceholder('Which calls are listed').addOptions(Object.entries(ex.VISIBILITY).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.visibility })))),
-    ...(s.visibility === 'roles' ? [row((() => { const m = new RoleSelectMenuBuilder().setCustomId('setup:extras:roles').setPlaceholder('Roles that must be able to see the channel').setMinValues(0).setMaxValues(10); if (roles.length) m.setDefaultRoles(...roles); return m; })())] : []),
+    ...(s.visibility === 'roles' ? [row((() => { const m = new RoleSelectMenuBuilder().setCustomId('setup:extras:roles').setPlaceholder('Roles whose channels are listed (any one of them is enough)').setMinValues(0).setMaxValues(10); if (roles.length) m.setDefaultRoles(...roles); return m; })())] : []),
     row(new StringSelectMenuBuilder().setCustomId('setup:extras:sort').setPlaceholder('Order of the calls').addOptions(Object.entries(ex.SORTS).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.sort })))),
     bar({ preview: 'setup:extras:preview', extra: [btn('setup:extrasizes', 'Sizes and wording…', ButtonStyle.Primary)], help: 'extras', back: ['panel', 'Back to Voice panel'] }),
   ];
@@ -332,7 +338,7 @@ async function handleExtras(interaction, { guild, by, client, page, action }) {
     }
     if (action === 'roles') {
       const roles = [...(interaction.roles?.keys() || [])].slice(0, 10);
-      return await apply({ roles }, 'Other calls: roles', roles.length ? `${roles.length} role${roles.length === 1 ? '' : 's'}` : 'none', roles.length ? 'Calls are listed when every one of those roles can see the channel.' : 'No role is picked, so no calls are listed until you pick one.');
+      return await apply({ roles }, 'Other calls: roles', roles.length ? `${roles.length} role${roles.length === 1 ? '' : 's'}` : 'none', roles.length ? 'Calls are listed when at least one of those roles can see the channel.' : 'No role is picked, so no calls are listed until you pick one.');
     }
     if (action === 'sort') {
       const sort = ex.SORTS[interaction.values[0]] ? interaction.values[0] : 'people';
