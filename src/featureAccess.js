@@ -66,7 +66,7 @@ const FIXED = {
 /** The /setup pages that can hand over more than most: each is still its own Allowed / Not allowed option. */
 const RISKY_PAGES = ['control', 'antinuke', 'templates', 'protection'];
 const ADMIN_PAGES = new Set(['control']);   // this one needs Administrator itself; Templates has its own entries below
-const PARENT = { verifylook: 'verify', panelstyle: 'panel', callcard: 'panel' };   // a page that belongs to another page
+const PARENT = { verifylook: 'verify', panelstyle: 'panel', callcard: 'panel', extras: 'panel', extrasizes: 'panel' };   // a page that belongs to another page
 
 let setupCache = null;
 const JOINED_AREA = { tickets: 'tickets', applications: 'apps' };

@@ -87,10 +87,5 @@ async function readBody(res, max) {
   return Buffer.concat(chunks);
 }
 
-async function fetchBuffer(raw, { max = 8 * 1024 * 1024, ...opts } = {}) {
-  const res = await safeFetch(raw, opts);
-  if (!res.ok) throw Object.assign(new Error(`${new URL(String(raw)).hostname} answered ${res.status}`), { status: res.status });
-  return readBody(res, max);
-}
 
-module.exports = { UnsafeUrl, check, problemWith, isPrivateAddress, safeFetch, readBody, fetchBuffer };
+module.exports = { UnsafeUrl, check, problemWith, isPrivateAddress, safeFetch, readBody };

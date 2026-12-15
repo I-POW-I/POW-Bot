@@ -248,4 +248,4 @@ async function generateAnimatedCard(type, displayName, avatarUrl, memberCount, o
   return buffer.length <= ANIMATION.maxBytes ? buffer : null;
 }
 
-module.exports = { generateCard, generateAnimatedCard, STYLE_KEYS: ['classic', ...Object.keys(PANELS)] };
+module.exports = { generateCard, generateAnimatedCard };

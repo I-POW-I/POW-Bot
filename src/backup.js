@@ -72,11 +72,6 @@ function assemble(parts) {
   return Buffer.concat([...out, dir, end]);
 }
 
-/** Build a zip from [{ name, data }], all at once. Kept for small zips and for the tests. */
-function makeZip(files, when = new Date()) {
-  return assemble(files.map(f => pieces(f, zlib.deflateRawSync(f.data), when)));
-}
-
 /** The same zip, compressed one file at a time off the main thread. */
 async function makeZipAsync(files, when = new Date()) {
   const parts = [];
@@ -167,4 +162,4 @@ function start(client) {
   setInterval(check, 3_600_000).unref?.();
 }
 
-module.exports = { makeZip, makeZipAsync, build, run, start, stamp, EVERY_MS, LIMIT, MESSAGE_TEXT, STATISTICS };
+module.exports = { makeZipAsync, build, run, start, stamp, EVERY_MS, LIMIT, MESSAGE_TEXT, STATISTICS };

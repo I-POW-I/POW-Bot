@@ -39,7 +39,6 @@ const save = (guildId, s) => setGuildConfig(guildId, { tempVoice: { hubId: s.hub
 
 /** Put the look settings back to how they start. The hub and the rooms that are open are left alone. */
 const reset = (guildId) => { const s = settings(guildId); save(guildId, { hubId: s.hubId, rooms: s.rooms, name: NAMES[0][0], limit: 0, chat: 'creator', blocked: [], useAutomod: true, cooldown: DEFAULT_COOLDOWN }); };
-const isDefault = (s) => s.name === NAMES[0][0] && !s.limit && s.chat === 'creator' && !s.blocked.length && s.useAutomod && s.cooldown === DEFAULT_COOLDOWN;
 
 const LOOKS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
 /** The name with the usual letter swaps undone and everything but letters and numbers removed: "b4d w0rd" becomes "badword". */
@@ -171,5 +170,5 @@ async function sweep(client) {
 
 module.exports = {
   NAMES, LIMITS, COOLDOWNS, CHAT, NEEDS, MAX_ROOMS, NAME_MAX, WORDS_MAX, DEFAULT_COOLDOWN,
-  settings, save, reset, isDefault, validPattern, blockedBy, squash, renameWait, noteRename, state, create, remove, onVoice, sweep, _recent: recent, _renames: renames,
+  settings, save, reset, validPattern, blockedBy, squash, renameWait, noteRename, state, create, remove, onVoice, sweep, _recent: recent, _renames: renames,
 };

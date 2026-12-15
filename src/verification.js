@@ -714,10 +714,9 @@ function startSweeper(client) {
   if (sweeper) return;
   sweeper = require('./jobs').every('verification', SWEEP_EVERY_MS, () => sweep(client));
 }
-function stopSweeper() { sweeper?.stop(); sweeper = null; }
 
 module.exports = {
   settings, ENTRIES, entryProblems, onChannelMessage, onDirectMessage, confirmedRisky, changeRole, isConfigured, assessAccount, ageText, buildJoinLog, buildPrompt, postPrompt, updatePrompt, LOOKS, BUTTON_STYLES, makeCaptcha,
-  onMemberJoin, onMemberLeave, handleInteraction, sweep, startSweeper, stopSweeper,
+  onMemberJoin, onMemberLeave, handleInteraction, sweep, startSweeper,
   _sessions: sessions, _lockouts: lockouts,
 };

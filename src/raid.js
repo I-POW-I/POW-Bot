@@ -52,7 +52,6 @@ function settings(guildId) {
 function save(guildId, s) { setGuildConfig(guildId, { raid: { ...DEFAULTS, ...s } }); }
 const patch = (guildId, obj) => save(guildId, { ...settings(guildId), ...obj });
 
-const clamp = (v, lo, hi, fallback) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback; };
 
 const isDefaultAvatar = (user) => !user.avatar;
 const accountAge = (user) => Date.now() - (user.createdTimestamp || Date.now());
@@ -202,4 +201,4 @@ function diagnose(guild) {
   return [...new Set(out)];
 }
 
-module.exports = { RESPONSES, ACTIONS, TARGETS, MODE_LENGTHS, DEFAULTS, settings, save, patch, clamp, isActive, describeMode, start, stop, expire, startTimer, onJoin, matchesMode, diagnose };
+module.exports = { RESPONSES, ACTIONS, TARGETS, MODE_LENGTHS, DEFAULTS, settings, save, patch, isActive, describeMode, start, stop, expire, startTimer, onJoin, matchesMode, diagnose };

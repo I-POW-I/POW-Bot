@@ -65,7 +65,8 @@ function runPanelPass(client, force = false) {
         again = false;
         for (const guild of [...client.guilds.cache.values()]) {
           const done = await updateGuildPanel(client, guild);
-          if (done) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
+          const extras = await require('./voiceExtras').sync(client, guild);   // the panels for other calls, under this one (never throws)
+          if (done || extras) await new Promise(resolve => setTimeout(resolve, PAUSE_MS));
         }
       } while (again);
     } finally { running = null; }

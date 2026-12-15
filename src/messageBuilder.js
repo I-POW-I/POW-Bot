@@ -52,7 +52,7 @@ function buttonsOf(item, preview = false) {
 /** The message to send: { send, edit, container }. */
 function build(guild, item, { preview = false } = {}) {
   const text = fill(item.text, guild), footer = fill(item.footer, guild), spec = looks.parse(`${item.title ? `# ${fill(item.title, guild)}\n` : ''}${text}`), rows = buttonsOf(item, preview);
-  const title = spec.title || '';   // the title field, or a first line that starts with # 
+  const title = spec.title || '';   // the title field, or a first line that starts with #
   const colour = Number.isInteger(item.colour) ? item.colour : looks.COLOURS.blue;
   const image = item.image && safeUrl(item.image), thumb = item.thumb && safeUrl(item.thumb);
 

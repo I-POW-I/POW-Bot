@@ -81,7 +81,7 @@ function viewDraft(guild, user, note) {
   const d = drafts.get(key(guild, user));
   if (!d) return viewRoles(guild, user, noteBad('That draft expired. Start again.'));
   const cap = menus.maxRolesFor(d.type), pages = pageCount(d), page = Math.min(d.page || 0, pages - 1);
-  const roleLines = d.roleIds.map(id => { const r = guild.roles.cache.get(id), i = d.items[id] || {}; return `${i.emoji ? `${i.emoji} ` : ''}<@&${id}>${i.label ? ` as “${i.label}”` : ''}${i.description ? ` · ${clip(i.description, 40)}` : ''}`; });
+  const roleLines = d.roleIds.map(id => { const i = d.items[id] || {}; return `${i.emoji ? `${i.emoji} ` : ''}<@&${id}>${i.label ? ` as “${i.label}”` : ''}${i.description ? ` · ${clip(i.description, 40)}` : ''}`; });
   const lines = [note, `**Title:** ${d.title}`, d.description ? `**Text:** ${clip(d.description, 300)}` : null,
     `**Roles (${d.roleIds.length}/${cap}):**${roleLines.length ? `\n${roleLines.join('\n')}` : ' *choose below*'}`,
     `**Shown as:** ${menus.TYPES[d.type]}`, `**Mode:** ${menus.MODES[d.mode].label}: ${menus.MODES[d.mode].desc}`,

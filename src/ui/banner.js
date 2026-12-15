@@ -8,7 +8,6 @@ const { ensureFonts } = require('./render');
 
 const W = 1200, H = 320;
 const rgb = (n) => { const v = Number(n) & 0xFFFFFF; return [v >> 16, (v >> 8) & 255, v & 255]; };
-const rgba = (n, a) => { const [r, g, b] = rgb(n); return `rgba(${r},${g},${b},${a})`; };
 
 /** Emoji and other pictures are not in the banner font, so they are left out of the picture (the post itself keeps them). */
 const plain = (t) => String(t || '').replace(/[\p{Extended_Pictographic}‍️]/gu, '').replace(/<[^>]+>/g, '').replace(/[*_`~#>]/g, '').replace(/\s+/g, ' ').trim();

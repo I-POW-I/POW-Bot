@@ -310,7 +310,6 @@ function clarify() {
 
 /** Server changes can be sent to a channel of their own per kind (channels, roles, invites...). Unrouted kinds use the Server log. */
 const routes = (guildId) => getGuildConfig(guildId).logRoutes || {};
-const serverRoute = (guildId, group) => routes(guildId)[group] || serverLogChannel(guildId);
 
 /**
  * The log audit: every log with its channel and the kinds that are off, so gaps are easy to see and fill.
@@ -325,5 +324,5 @@ function audit(guildId) {
   return { rows, gaps: rows.filter(r => !r.channelId).length + rows.reduce((n, r) => n + r.off.length, 0) };
 }
 
-module.exports = { includesOwn, BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes, serverRoute,
+module.exports = { includesOwn, BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes,
   KIND_TYPE, ALL_KINDS, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff, saveOff };

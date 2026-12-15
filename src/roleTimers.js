@@ -19,7 +19,6 @@ const cancel = (guildId, userId, roleId, action = null) => action
   : database.run('DELETE FROM role_timers WHERE guild_id = ? AND user_id = ? AND role_id = ?', [String(guildId), String(userId), String(roleId)]);
 /** Drop every timer that came from one source, like a role menu that was removed. */
 const cancelSource = (guildId, source) => database.run('DELETE FROM role_timers WHERE guild_id = ? AND source = ?', [String(guildId), source]);
-const forGuild = (guildId) => database.selectAll('SELECT user_id, role_id, action, due_at, source FROM role_timers WHERE guild_id = ? ORDER BY due_at', [String(guildId)]);
 
 /** Do what is due. Returns how many timers were finished. */
 async function tick(client, now = Date.now()) {
@@ -47,4 +46,4 @@ async function tick(client, now = Date.now()) {
 let timer = null;
 const start = (client) => { if (timer) return; timer = require('./jobs').every('roleTimers', 60_000, () => tick(client)); };
 
-module.exports = { set, cancel, cancelSource, forGuild, tick, start };
+module.exports = { set, cancel, cancelSource, tick, start };

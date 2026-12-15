@@ -49,8 +49,6 @@ const INVITE_EXTRAS = [
   'ViewGuildInsights', 'ViewCreatorMonetizationAnalytics', 'CreateInstantInvite', 'CreateEvents', 'ManageWebhooks', 'BypassSlowmode',
 ];
 
-/** Permissions Discord offers that the invite leaves off. Handy when filling in the Developer Portal. */
-const NOT_NEEDED = ['Administrator', 'Manage Expressions', 'Create Expressions', 'Video', 'Use Voice Activity', 'Set Voice Channel Status', 'Use Slash Commands'];
 
 const label = (perm) => LABELS[perm] || perm;
 
@@ -63,4 +61,4 @@ function missingServerWide(guild) {
   return REQUIRED.filter(r => r.serverWide && !me?.permissions.has(PermissionFlagsBits[r.perm])).map(r => label(r.perm));
 }
 
-module.exports = { NOT_NEEDED, REQUIRED, INVITE_EXTRAS, label, permissionInteger, missingServerWide };
+module.exports = { REQUIRED, INVITE_EXTRAS, label, permissionInteger, missingServerWide };

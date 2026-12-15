@@ -579,7 +579,6 @@ function ticketBar(st, t, preview = false) {
 
 const openIds = new Set();   // channel ids of open tickets, so a message in any other channel costs nothing
 const ticketOf = (channelId) => database.selectOne('SELECT * FROM tickets WHERE channel_id = ?', [channelId]);
-const isTicketChannel = (id) => openIds.has(id);
 
 async function loadOpen() {
   openIds.clear();
@@ -1327,5 +1326,5 @@ module.exports = {
   settings, save, buttonLook, categoryOf, panelOf, newKey, formsOf, fill, isStaff, staffRolesFor,
   panelMessage, postPanel, panelRows, panelSpec, welcomeMessage, ticketBar, makeTranscript, stats, mine, noteMessage, pingSweep, cleanSweep, logChannelFor, transcriptChannelFor,
   PRIORITIES, autoReplyView, may, guard, claim, unclaim, reopen, deleteTicket, askOpener, transcriptNow, renameTo, setPriority, addNote, showNotes, showInfo, moveCategory, sayReply, peopleRole, postPanelFor, autoReply, hits, notesOf, refreshWelcome,
-  timing, escalateMessage, escalatePicker, givenAnswers, helpOf, helpFlush, MAX_HELP_ENTRIES, userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, isTicketChannel, openIds, channelName, drafts,
+  timing, escalateMessage, escalatePicker, givenAnswers, helpOf, helpFlush, MAX_HELP_ENTRIES, userPicked, askClose, openFor, handle, startTicker, onChannelDelete, loadOpen, openIds, channelName, drafts,
 };

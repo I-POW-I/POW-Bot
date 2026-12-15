@@ -13,7 +13,7 @@ const { log } = require('./logger');
 const { duration } = require('./duration');
 const messages = require('./messages');
 
-const MAX_RUNNING = 10, MAX_WINNERS = 50, MIN_MS = 10_000, MAX_MS = 60 * 86_400_000, MAX_TEMPLATES = 25, MAX_ROUNDS = 5, MAX_BONUS = 10;
+const MAX_WINNERS = 50, MIN_MS = 10_000, MAX_MS = 60 * 86_400_000, MAX_TEMPLATES = 25, MAX_ROUNDS = 5, MAX_BONUS = 10;
 const REPEAT_MIN_MS = 3_600_000, REPEAT_MAX_MS = 365 * 86_400_000;
 const STYLES = { primary: ButtonStyle.Primary, secondary: ButtonStyle.Secondary, success: ButtonStyle.Success, danger: ButtonStyle.Danger };
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -59,7 +59,6 @@ function cleanOpts(raw = {}) {
 }
 /** The stored options of a giveaway row. */
 function optsOf(g) { try { return cleanOpts(JSON.parse(g.opts || '{}') || {}); } catch { return {}; } }
-const setOpts = (id, o) => database.run('UPDATE giveaways SET opts = ? WHERE id = ?', [JSON.stringify(cleanOpts(o)), id]);
 
 /** The prizes of a giveaway as [{ prize, winners }]: its tiers, or the single prize it was made with. */
 const tiersOf = (g, o = optsOf(g)) => o.tiers?.length ? o.tiers : [{ prize: g.prize, winners: Number(g.winners) }];
@@ -418,8 +417,8 @@ let timer = null;
 const start = (client) => { if (timer) return; timer = require('./jobs').every('giveaways', 30_000, () => tick(client)); };
 
 module.exports = {
-  MAX_RUNNING, MAX_WINNERS, MIN_MS, MAX_MS, MAX_TEMPLATES, MAX_ROUNDS, MAX_BONUS, REPEAT_MIN_MS, REPEAT_MAX_MS, STYLES,
-  cleanOpts, optsOf, setOpts, tiersOf, byTier, winnersText, prizeSummary, totalWinners, rules, ticketsOf,
+  MAX_WINNERS, MIN_MS, MAX_MS, MAX_TEMPLATES, MAX_ROUNDS, MAX_BONUS, REPEAT_MIN_MS, REPEAT_MAX_MS, STYLES,
+  cleanOpts, optsOf, tiersOf, byTier, winnersText, prizeSummary, totalWinners, rules, ticketsOf,
   create, get, entries, entryCount, embed, button, blocked, post, enter, draw, end, reroll, claim, expireClaims, edit, remove, participants, list,
   templates, saveTemplate, loadTemplate, deleteTemplate, tick, start, duration,
 };

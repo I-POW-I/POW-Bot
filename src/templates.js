@@ -737,19 +737,13 @@ async function duplicate(guild, id, { by = null } = {}) {
   return { ok: true, template: await row(r.id) };
 }
 
-/** Change a saved template's category. A shared one is looked at again, since people see it. */
-async function setCategory(guild, id, category, { by = null } = {}) {
-  const t = await row(id, guild.id); if (!t) return { ok: false, error: 'That template no longer exists.' };
-  await run('UPDATE server_templates SET category = ?, review = ?, review_note = NULL, updated_at = ? WHERE id = ?', [cleanCategory(category), t.visibility === 'private' ? 'none' : 'pending', Date.now(), t.id]);
-  return { ok: true, template: await row(t.id) };
-}
 
 module.exports = {
-  TemplateError, CATEGORIES, cleanCategory, sizeOf, updateLayout, duplicate, setCategory, NAME_MAX, DESC_MAX, MAX_ROLES, MAX_CHANNELS, GROUPS, GROUP_KEYS,
+  TemplateError, CATEGORIES, cleanCategory, sizeOf, updateLayout, duplicate, NAME_MAX, DESC_MAX, MAX_ROLES, MAX_CHANNELS, GROUPS, GROUP_KEYS,
   sanitise, captureLayout, counts, countLine, outline, powerfulRoles, prepare, apply, isRunning, mergeOverwrites,
   captureSettings, sanitiseSettings, describeSettings, applySettings, undoSettings, canUndoSettings,
   newCode, normaliseCode, list, row, open, save, recapture, rename, share, creditOf, live, pending, approved, approve, reject, byCode, visibleTo, bump, remove, countOf,
   _tokenise: tokenise, _refsOf: refsOf,
   // shared with templatePlan.js and templateLibrary.js
-  clip, int, perms, plainBits, roleNamed, pickNamed, nameWords, realChannels, giveBotAccess, cleanName, cleanDesc, row, LIST_COLS, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, COMMUNITY_ONLY, KINDS, POWERFUL,
+  clip, int, perms, plainBits, roleNamed, pickNamed, nameWords, realChannels, giveBotAccess, cleanName, cleanDesc, LIST_COLS, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, COMMUNITY_ONLY, KINDS, POWERFUL,
 };

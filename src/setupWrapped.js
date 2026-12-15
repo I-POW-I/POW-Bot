@@ -16,7 +16,7 @@ const { selectOne } = require('./database');
 const voiceStates = require('./voiceStates');
 const { log } = require('./logger');
 
-const { chan, onOff, noteBad, noteGood, channelSelect, missingIn, respond, screen, bar } = kit;
+const { chan, noteBad, noteGood, channelSelect, missingIn, respond, screen, bar } = kit;
 
 kit.helpFor('wrapped', 'Counting stores numbers only, never what anyone wrote: how many messages and reactions each member sends per day, hour and channel. Bots are not counted. Wrapped can only cover the time since counting began.\n\nThe December post puts Server Wrapped in a channel with a button so members can open their own.\n\nOn/Off switches counting. Your stored counts are kept when it is off; Erase counts deletes them.\n\n**Muted and deafened time** is always recorded, like voice time: how long each member spends muted or deafened in voice (not in the AFK channel). It shows on their card and in User lookup, from the day the bot first saw your server with this version, never before. Members can hide it, and their usual hours, from other people\'s lookups in /privacy. Erase muted time deletes what was recorded; recording then starts again from now.');
 const PAGES = ['wrapped'];

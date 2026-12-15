@@ -138,4 +138,4 @@ async function getSnapshot({ force = false } = {}) {
 /** Test helper */
 function _setCache(c) { cache = { at: Date.now(), error: null, status: null, info: null, ...c }; }
 
-module.exports = { getCpuPercent: () => sampleCpu(), start, stop, refreshDiscloud, getMemoryInfo, formatMemory, parseMemoryString, getSnapshot, discloudView, _setCache };
+module.exports = { start, stop, refreshDiscloud, getMemoryInfo, formatMemory, parseMemoryString, getSnapshot, discloudView, _setCache };

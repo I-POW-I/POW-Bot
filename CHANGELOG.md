@@ -1,5 +1,16 @@
 # Changelog
 
+## 5.33.0
+
+The voice panel can now show the other calls in the server. Until now it only showed the call the bot was in. This is a new, optional part under the main panel: the main panel itself, its buttons and its numbers are exactly as they were (the picture it draws was compared before and after, and it is identical). This release also holds a clean-up of the whole bot.
+
+- **Other calls panels.** When people are in calls the bot is not in, extra panels are posted in the same channel straight under the main panel. Each one lists calls with a green dot, the call's name, how long it has been running and the people in it (picture, name and how long they have been there). They are separate messages, so only the main panel has the buttons. They appear only while someone is in another call, are edited in place, and are removed when those calls end. They follow the server's display look (picture, embed or container). It is off by default; switch it on in `/setup` > Voice panel > Other calls.
+- **What they show.** Names (the people in each call) or Counts only (one line per call, up to 10 calls on a panel). Panels are refreshed when people join or leave (picked up on the minute pass) and every 5 minutes for the times. The bot's own call, the AFK channel, empty channels, stage channels and channels the bot cannot see are never listed.
+- **Hidden channels.** Pick which calls may be listed: ones everyone can see (default), ones chosen roles can see (up to 10 roles), or every channel the bot can see, including ones hidden from members. The setup page warns when hidden channels would be listed to everyone who can read the panel channel.
+- **Everything is adjustable.** Order (most people, longest running, or channel order), how many extra panels (1 to 3), calls per panel (1 to 4), people shown per call (1 to 8), times on or off, the heading (up to 24 characters, "Also in voice" by default) and a list of channels or categories that are never shown. The Preview button shows how it will look, with made-up people when nobody is in another call.
+- **Safe by design.** A failed update never touches the main panel: it is logged once in 30 minutes and tried again on the next pass. A deleted extra panel is posted again, and a changed or reposted main panel brings the extra ones back in order underneath it.
+- **Clean-up.** A check of the whole bot with a linter and a scan for unused code. Removed: a duplicate entry in the template exports, unused imports and variables in 10 files, and more than 25 helper functions and constants that nothing used any more. One internal `throw 0` is now a proper error, and a few lines of stray spacing were tidied. Nothing that members or staff use changed. The scan also covered secrets, leftover debug output, every database query (all values are parameters), who may press which button, and every address the bot fetches; nothing needed changing there.
+
 ## 5.32.5
 
 My card and the member card were sent as a plain embed instead of a picture for some people. With the display on Smart, a picture that Discord would shrink too small to read is sent as an embed, and the card of someone who is in voice right now was just over that line: it had a "Last in voice: In voice now" field and an "In voice now" line saying the same thing.

@@ -54,7 +54,6 @@ const noteGuildProblem = (guild, level, text) => {
   if (guildProblems.size > 300) guildProblems.delete(guildProblems.keys().next().value);
 };
 const getGuildProblems = (name) => (guildProblems.get(name) || []).slice().reverse();
-const getLastError = () => lastError;
 
 const runWithContext = (ctx, fn) => als.run(ctx, fn);
 const currentContext = () => als.getStore() || null;
@@ -205,5 +204,5 @@ module.exports = {
   addBreadcrumb, recentBreadcrumbs, formatBreadcrumbs,
   runWithContext, currentContext, interactionContext, describeContext,
   describeError, projectFrames, consoleLines, audit, auditActorId,
-  noteGuildProblem, getGuildProblems, bump, getCounters, noteError, getLastError, getRecentErrors,
+  noteGuildProblem, getGuildProblems, bump, getCounters, noteError, getRecentErrors,
 };

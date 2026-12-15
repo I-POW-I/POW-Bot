@@ -17,7 +17,7 @@ const tpl = require('./templates');
 const edit = require('./templateEdit');
 const K = require('./setupTemplatesKit');
 
-const { BLUE, GREEN, AMBER, noteBad, noteGood } = kit;
+const { BLUE, noteBad, noteGood } = kit;
 const { button, row, clip, plural, input, short } = K;
 
 const ACTIONS = new Set(['bnew', 'bedit', 'bsum', 'broles', 'brpage', 'brpick', 'brall', 'brnone', 'bchans', 'bcat', 'bcpage', 'bchpage', 'bcpick', 'bcall', 'bcnone', 'bacc',

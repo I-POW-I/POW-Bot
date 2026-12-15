@@ -114,7 +114,7 @@ async function channelIdOf(input) {
   const text = String(input ?? '').trim();
   if (CHANNEL_RE.test(text)) return text;
   let path = text;
-  try { const u = new URL(/^https?:\/\//i.test(text) ? text : `https://${text.startsWith('@') ? `www.youtube.com/${text}` : text}`); if (!/(^|\.)youtube\.com$|^youtu\.be$/i.test(u.hostname)) throw 0; path = u.pathname; }
+  try { const u = new URL(/^https?:\/\//i.test(text) ? text : `https://${text.startsWith('@') ? `www.youtube.com/${text}` : text}`); if (!/(^|\.)youtube\.com$|^youtu\.be$/i.test(u.hostname)) throw new Error('not a YouTube address'); path = u.pathname; }
   catch { throw new FeedError('Paste a YouTube channel link or its @name.'); }
   const parts = path.split('/').filter(Boolean);
   if (parts[0] === 'channel' && CHANNEL_RE.test(parts[1] || '')) return parts[1];

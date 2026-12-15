@@ -214,11 +214,6 @@ function renderPages(blocks, title, limits = [BODY_LIMIT]) {
   return { pages, left };
 }
 
-/** First page only, kept for callers that want one string. */
-function renderBody(blocks, title) {
-  const { pages, left } = renderPages(blocks, title, [BODY_LIMIT]);
-  return (pages[0] || '') + (left ? `\n\n*…and ${left} more in the full notes*` : '');
-}
 
 // What the channel shows of a long update: the first part. The remaining parts open from a button, in a private message (see patchReader.js).
 const FIRST_PART = 3600, LATER_PART = 3000, LATER_PARTS = 8;
@@ -252,4 +247,4 @@ function buildUpdateCard(u, readerId = null) {
   return { embeds: [embed], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [], rest };
 }
 
-module.exports = { decode, truncate, bbcodeToHtml, htmlToBlocks, toBlocks, renderBody, renderPages, buildUpdateCard };
+module.exports = { decode, truncate, bbcodeToHtml, htmlToBlocks, toBlocks, renderPages, buildUpdateCard };

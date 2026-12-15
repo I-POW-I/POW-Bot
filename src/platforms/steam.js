@@ -70,7 +70,7 @@ async function featuredFree() {
     [feat.large_capsules, feat.featured_win, feat.featured_mac, feat.featured_linux].forEach(list => {
       if (Array.isArray(list)) list.forEach(addIfFree);
     });
-  } catch {}
+  } catch { /* the second featured list is a bonus: what was found in the first one is still returned */ }
   return found;
 }
 

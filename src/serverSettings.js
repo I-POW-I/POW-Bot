@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 const UNDO_FOR = 7 * DAY, UNDO_KEEP = 3, UNDO_MAX_BYTES = 900_000;
 
 /** Saved per server but not a setting: what is happening now, or a record of something done. A reset leaves these alone. */
-const RUNTIME_KEYS = ['stats', 'lastChannelId', 'lockdown', 'locks', 'snapshotHoldUntil', 'digestLast', 'templateUndo'];
+const RUNTIME_KEYS = ['stats', 'lastChannelId', 'lockdown', 'locks', 'snapshotHoldUntil', 'digestLast', 'templateUndo', 'panelExtraPosts'];
 
 /** Inside these settings, a part that describes "right now" stays when the rest is reset. */
 const KEEP_INSIDE = {
@@ -29,7 +29,7 @@ const KEEP_INSIDE = {
 
 /** Watch lists and automatic posts live in tables, not in the settings file. They are settings too, so a reset carries them. */
 const AREAS = [
-  { key: 'basics',     label: 'Basics',              desc: 'Announcement channel, voice panel, who may control the bot, time zone', has: (k) => /^(announceChannelId|panelChannelId|panelMessageId|panelRepostMinutes|botControlRoleId|access|groups|accessConflict|timezone|problemNotify|commandCooldowns)$/.test(k) },
+  { key: 'basics',     label: 'Basics',              desc: 'Announcement channel, voice panel, who may control the bot, time zone', has: (k) => /^(announceChannelId|panelChannelId|panelMessageId|panelRepostMinutes|panelExtras|botControlRoleId|access|groups|accessConflict|timezone|problemNotify|commandCooldowns)$/.test(k) },
   { key: 'look',       label: 'Look and wording',    desc: 'Images or embeds, accent colour, reworded messages', has: (k) => /^(uiStyle|accent|messageOverrides)$/.test(k) },
   { key: 'logs',       label: 'Logs',                desc: 'Which logs are on, where they go, what they leave out', has: (k) => /^(log[A-Z]|otherLogOff|profileLogOff|voiceKindsSplit|removalKindsSplit|verifyLogSplit)/.test(k) },
   { key: 'verify',     label: 'Verification',        desc: 'The verification message, roles and rules', has: (k) => /^(verify|unverifiedRoleId)/.test(k) },
@@ -61,7 +61,7 @@ function byArea(guildId) {
 }
 
 const LABELS = {
-  announceChannelId: 'Announcement channel', panelChannelId: 'Voice panel channel', panelMessageId: 'Voice panel message', panelRepostMinutes: 'Voice panel refresh', botControlRoleId: 'Role that may control the bot',
+  announceChannelId: 'Announcement channel', panelChannelId: 'Voice panel channel', panelMessageId: 'Voice panel message', panelRepostMinutes: 'Voice panel refresh', panelExtras: 'Voice panel: other calls', botControlRoleId: 'Role that may control the bot',
   access: 'Who may use setup and commands (older roles)', groups: 'Bot manager roles', accessConflict: 'When a member\'s roles disagree', timezone: 'Server time zone', problemNotify: 'Tell the server owner about permission problems', commandCooldowns: 'Command cooldowns',
   uiStyle: 'Images or embeds', accent: 'Accent colour', messageOverrides: 'Reworded messages',
   logChannels: 'Log channels', logRoutes: 'Where each log goes', logOff: 'Logs switched off', logIncludeOwn: 'Include this bot\'s own changes', logBotMessages: 'Log other bots\' deleted messages', logWhoOff: 'Who-did-it lookups off',

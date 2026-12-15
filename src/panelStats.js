@@ -53,4 +53,19 @@ async function inCall(guild, channelId, now = Date.now()) {
     .sort((a, b) => b.ms - a.ms);
 }
 
-module.exports = { todayStats, inCall, startOfDay };
+/** Everyone in every voice channel right now, by channel, longest in the call first. The same people and times as inCall, for all channels with one query. */
+async function inCalls(guild, now = Date.now()) {
+  const rows = await selectAll('SELECT channel_id, user_id, MIN(joined_at) AS joined_at FROM vc_sessions WHERE guild_id = ? AND left_at IS NULL GROUP BY channel_id, user_id', [guild.id]);
+  const since = new Map(rows.map(r => [`${r.channel_id}:${r.user_id}`, r.joined_at]));
+  const out = new Map();
+  for (const channel of guild.channels.cache.values()) {
+    if (!channel.isVoiceBased?.() || !channel.members?.size) continue;
+    const people = [...channel.members.values()].filter(m => !m.user.bot)
+      .map(m => ({ member: m, ms: Math.max(0, now - (since.get(`${channel.id}:${m.id}`) ?? now)) }))
+      .sort((a, b) => b.ms - a.ms);
+    if (people.length) out.set(channel.id, people);
+  }
+  return out;
+}
+
+module.exports = { todayStats, inCall, inCalls, startOfDay };

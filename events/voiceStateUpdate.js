@@ -96,12 +96,12 @@ module.exports = {
       const newChannel = newState.channel;
 
       if (oldChannel && newChannel && oldChannel.id !== newChannel.id) {
-        const store = require('../src/connectionStore'); 
+        const store = require('../src/connectionStore');
         const entry = store.getEntry(newState.guild.id);
 
         if (entry && newChannel.id !== entry.channelId) {
           log('WARN', `Anti-Drag caught move to ${newChannel.name}. Snapping back to ${entry.channelName}`);
-          
+
           try {
             // Check your server audit logs to see who dragged the bot
             const draggedBy = await getMoveMod(newState.guild, newChannel.id);
@@ -114,7 +114,7 @@ module.exports = {
                 { name: 'Uptime intact', value: `\`${store.formatUptime(entry.joinedAt)}\``, inline: true },
                 { name: 'Action handled by', value: draggedBy || '*Unknown (Likely dragged self/API delay)*', inline: false }
               );
-            
+
             await sendLog(newState.guild, embed);
 
             const { joinVoiceChannel } = require('@discordjs/voice');
@@ -128,7 +128,7 @@ module.exports = {
           } catch (error) {
             log('ERROR', 'Anti-Drag pull-back failed', { message: error.message });
           }
-          return; 
+          return;
         }
       }
     }

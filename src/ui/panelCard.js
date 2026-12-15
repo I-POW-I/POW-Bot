@@ -19,6 +19,16 @@ function firstLine(probe, text, size, maxW, opts = {}) {
 }
 const widthOf = (L) => Math.max(0, ...L.lines.map(l => l.items.reduce((m, it) => Math.max(m, it.x + it.w), 0)));
 
+/** The card's background: its dark fill, a glow of the accent colour in the top right corner, and its border. */
+function paintFrame(ctx, H, accent) {
+  roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.fillStyle = T.bg; ctx.fill();
+  ctx.save(); roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.clip();
+  const g = ctx.createRadialGradient(W - 20, 10, 0, W - 20, 10, 175);
+  g.addColorStop(0, rgba(accent ?? 0x5865F2, .38)); g.addColorStop(1, rgba(accent ?? 0x5865F2, 0));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
+  roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
+}
+
 /**
  * data = { accent, online: { text, colour }, title, subtitle, channelLabel, channel, status: { text, colour },
  *          listTitle, rows: [{ avatar, name, text }], more, stats: [{ name, value }], footer }
@@ -64,12 +74,7 @@ async function renderPanel(data, opts = {}) {
 
   const canvas = createCanvas(W * T.scale, H * T.scale), ctx = canvas.getContext('2d');
   ctx.scale(T.scale, T.scale);
-  roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.fillStyle = T.bg; ctx.fill();
-  ctx.save(); roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.clip();
-  const g = ctx.createRadialGradient(W - 20, 10, 0, W - 20, 10, 175);
-  g.addColorStop(0, rgba(data.accent ?? 0x5865F2, .38)); g.addColorStop(1, rgba(data.accent ?? 0x5865F2, 0));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.restore();
-  roundRect(ctx, 0.5, 0.5, W - 1, H - 1, 14); ctx.strokeStyle = T.border; ctx.lineWidth = 1; ctx.stroke();
+  paintFrame(ctx, H, data.accent);
 
   const images = new Map();
   const avatars = await Promise.all(rows.map(r => r.avatar ? fetchImage(r.avatar) : null));
@@ -130,12 +135,14 @@ async function renderPanel(data, opts = {}) {
 
 const shown = (w, h) => Math.min(1, 550 / w, 400 / h);
 const last = { n: 0, ms: 0 };   // how many panels were drawn and how long the latest took (read by the panel updater to find slow servers)
+/** The panel's own card, or the card of an extra panel listing other calls (its data says `kind: 'calls'`). */
 async function renderPanelBest(data, opts = {}) {
   const t = Date.now();
-  const dry = await renderPanel(data, { ...opts, dry: true });
-  const out = { ...(await renderPanel(data, opts)), scale: shown(dry.width, dry.height) };
+  const draw = data.kind === 'calls' ? require('./extraCard').renderCalls : renderPanel;
+  const dry = await draw(data, { ...opts, dry: true });
+  const out = { ...(await draw(data, opts)), scale: shown(dry.width, dry.height) };
   last.n++; last.ms = Date.now() - t;
   return out;
 }
 
-module.exports = { renderPanel, renderPanelBest, lastRender: () => ({ ...last }) };
+module.exports = { renderPanel, renderPanelBest, lastRender: () => ({ ...last }), paintFrame, firstLine, widthOf, W, PAD, INNER };

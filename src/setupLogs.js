@@ -121,7 +121,7 @@ const lockNote = (guild, user) => logs.locked(guild.id) ? (user && isOwner(user.
 function fitLines(lines, max = 1024) {
   let out = '';
   for (let i = 0; i < lines.length; i++) {
-    const rest = lines.length - i - 1, tail = rest ? `\n…and ${rest} more` : '';
+    const rest = lines.length - i - 1;
     const next = out ? `${out}\n${lines[i]}` : lines[i];
     if (next.length + (rest ? `\n…and ${rest} more`.length : 0) > max) return `${out}\n…and ${lines.length - i} more`.trim();
     out = next;

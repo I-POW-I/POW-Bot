@@ -110,7 +110,7 @@ const LOGGED = {
 function logsLine(guild, page) {
   try {
     if (!LOGGED[page]) return null;
-    const { LOG_TYPES, channelOf } = require('./logs'), { getLogChannel } = require('./guildConfig');
+    const { LOG_TYPES } = require('./logs'), { getLogChannel } = require('./guildConfig');
     const [type, own] = LOGGED[page](guild);
     const ok = (id) => id && guild.channels.cache.has(id);
     if (type) {

@@ -22,7 +22,7 @@ const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
-const { clip, sanitise, roleNamed, realChannels, giveBotAccess, COMMUNITY_ONLY, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, POWERFUL, TemplateError } = tpl;
+const { clip, sanitise, realChannels, giveBotAccess, COMMUNITY_ONLY, DISCORD_MAX_ROLES, DISCORD_MAX_CHANNELS, POWERFUL, TemplateError } = tpl;
 
 const UNDO_MS = 24 * 3_600_000;
 const EDIT_WINDOW = 10 * 60_000, EDITS_PER_WINDOW = 2;   // Discord: 2 name or topic changes per channel every 10 minutes
@@ -247,18 +247,6 @@ function acceptSuggestions(plan, on = true) {
   for (const it of [...plan.roles, ...plan.channels]) if (it.state === 'new' && it.suggest && !it.blocked) { it.verdict = on ? 'rename' : 'create'; n++; }
   return n;
 }
-/** Pair a template item with another of the server's items (or none). */
-function setPair(guild, plan, kind, t, realId) {
-  const list = kind === 'role' ? plan.roles : plan.channels, it = list.find(x => x.t === t);
-  if (!it || it.state === 'exact') return false;
-  if (!realId) { it.real = null; it.suggest = null; it.verdict = 'create'; it.blocked = null; return true; }
-  const ok = kind === 'role' ? roleCandidates(guild).some(r => r.id === realId) : realChannels(guild).some(c => c.id === realId && classOf(c.type) === classOf(it.type));
-  if (!ok || list.some(x => x !== it && x.real === realId)) return false;
-  it.real = realId; it.suggest = realId; it.verdict = 'rename';
-  it.blocked = kind === 'role' ? roleBlock(guild, guild.roles.cache.get(realId)) : channelBlock(guild.channels.cache.get(realId));
-  if (it.blocked) it.verdict = 'create';
-  return true;
-}
 
 /** What is in the server that no kept, renamed or replaced item uses: the things that could be deleted. */
 function extras(guild, plan) {
@@ -402,8 +390,7 @@ async function applyPlan(guild, raw, plan, { by = null, label = 'a template', de
     // ---- roles ----
     const roleReal = new Map();   // template role id → the real role id
     for (const it of now.roles) if (it.real && ['keep', 'update', 'rename'].includes(it.verdict) && (it.state === 'exact' || it.suggest)) roleReal.set(it.t, it.real);
-    for (const it of now.roles.filter(x => x.verdict === 'keep' && x.real && x.state === 'exact')) out.kept++;
-    for (const it of now.roles.filter(x => x.verdict === 'keep' && x.state === 'new' && x.real)) out.kept++;
+    out.kept += now.roles.filter(x => x.verdict === 'keep' && x.real && (x.state === 'exact' || x.state === 'new')).length;
     for (const it of now.roles.filter(x => x.verdict === 'rename')) {
       const role = guild.roles.cache.get(it.real); if (!role) { fail(`rename ${it.name}`, { message: 'it is gone' }); continue; }
       const patch = { name: it.name };
@@ -432,9 +419,8 @@ async function applyPlan(guild, raw, plan, { by = null, label = 'a template', de
     // ---- channels: renames, changes, new ones ----
     const chReal = new Map();
     for (const it of now.channels) if (it.real && ['keep', 'update', 'rename'].includes(it.verdict) && (it.state === 'exact' || it.suggest)) chReal.set(it.t, it.real);
-    for (const it of now.channels.filter(x => x.verdict === 'keep' && x.real)) out.kept++;
+    out.kept += now.channels.filter(x => x.verdict === 'keep' && x.real).length;
     const overwritesFor = (c) => c.overwrites.map(o => ({ id: roleOf(o.id), type: 0, allow: BigInt(o.allow), deny: BigInt(o.deny) })).filter(o => o.id);
-    const roleOverwritesOf = (ch) => [...ch.permissionOverwrites.cache.values()].filter(o => o.type === 0).map(o => ({ id: o.id, type: 0, allow: o.allow.bitfield, deny: o.deny.bitfield }));
     const peopleOf = (ch) => [...ch.permissionOverwrites.cache.values()].filter(o => o.type !== 0).map(o => ({ id: o.id, type: o.type, allow: o.allow.bitfield, deny: o.deny.bitfield }));
 
     for (const it of now.channels.filter(x => x.verdict === 'rename')) {
@@ -639,7 +625,7 @@ async function removeDiscordTemplate(guild, { by = null } = {}) {
 
 module.exports = {
   UNDO_MS, classOf, similarity, noteEdit, waitFor, lastEditAt, usedBy,
-  buildPlan, strip, attach, verdictsFor, setVerdict, acceptSuggestions, setPair, extras, toggleDelete, summary, check, refresh, applyPlan, retryWaiting, undoLayout, undoOf,
+  buildPlan, strip, attach, verdictsFor, setVerdict, acceptSuggestions, extras, toggleDelete, summary, check, refresh, applyPlan, retryWaiting, undoLayout, undoOf,
   codeFrom, layoutFromDiscord, readDiscordTemplate, discordTemplateOf, makeDiscordTemplate, removeDiscordTemplate, templateLink, needed, idTime,
   isRunning: (id) => running.has(String(id)),
   _patience: (ms) => { RENAME_PATIENCE = ms; },

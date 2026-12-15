@@ -207,7 +207,6 @@ function viewPair(guild, user, d, note) {
   if (!it || it.state !== 'new' || !it.real) return viewMatch(guild, user, d, noteBad('That match is not in the plan any more.'));
   const mine = realName(guild, it), cls = classOf(it), used = P.usedBy(guild.id, it.real), o = it.o, tc = it._t;
   const parentName = it.parent ? plan.channels.find(x => x.t === it.parent)?.name : null;
-  const real = it.kind === 'role' ? guild.roles.cache.get(it.real) : guild.channels.cache.get(it.real);
   const lines = [
     note,
     `It stays the same ${it.kind === 'role' ? 'role' : 'channel'}.`,
@@ -429,7 +428,6 @@ async function handle(interaction, ctx) {
   if (!K.can(interaction, 'look')) { await go.show(K.notAllowed('look')); return true; }
 
   const edit = (fn) => { const plan = planOf(d); const r = fn(plan); keep(d, plan); return r; };
-  const selected = () => itemOf(planOf(d), p.sel);
 
   switch (action) {
     case 'pview': await show(viewPlan); return true;

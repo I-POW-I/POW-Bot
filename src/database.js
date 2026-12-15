@@ -305,13 +305,6 @@ async function getUserStats(userId, guildId) {
   };
 }
 
-async function getServerTotals(guildId) {
-  return await selectOne(
-    'SELECT COUNT(CASE WHEN summary = 1 THEN NULL ELSE 1 END) AS total_sessions, COALESCE(SUM(duration_ms),0) AS total_ms FROM vc_sessions WHERE guild_id = ? AND duration_ms IS NOT NULL',
-    [guildId]
-  ) || { total_sessions: 0, total_ms: 0 };
-}
-
 async function startStreamSession(userId, guildId) {
   // one at a time per member, so a leave can never be read before the join it belongs to has been saved
   return withLock(`st:${guildId}:${userId}`, async () => {
@@ -336,17 +329,9 @@ async function endStreamSession(userId, guildId, sharedMs = 0) {
   });
 }
 
-async function getStreamStats(userId, guildId) {
-  return await selectOne(
-    `SELECT COALESCE(MAX(duration_ms),0) AS longest_stream_ms
-     FROM stream_sessions WHERE user_id = ? AND guild_id = ? AND duration_ms IS NOT NULL`,
-    [userId, guildId]
-  ) || { longest_stream_ms: 0 };
-}
-
 module.exports = {
   init, flush, flushSync, run, selectOne, selectAll, dayOf, name, active, openPostgres, switched, MARKER, sizeText, withGate, swapBackend, useTestPostgres,
   startSession, endSession, getOpenSession,
-  getUserStats, getServerTotals, formatMs, streakInfo, DB_PATH,
-  startStreamSession, endStreamSession, getStreamStats,
+  getUserStats, formatMs, streakInfo, DB_PATH,
+  startStreamSession, endStreamSession,
 };

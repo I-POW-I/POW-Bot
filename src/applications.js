@@ -118,7 +118,6 @@ function may(member, st, key) {
 }
 const safeJson = (s) => { try { const v = JSON.parse(s || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 const questionsOf = (pos) => (Array.isArray(pos.questions) ? pos.questions : []).map(q => FQ.clean(q, 500)).filter(Boolean).slice(0, pos.mode === 'dm' ? MAX_DM_QUESTIONS : MAX_FORM_QUESTIONS);
-const partsOf = (pos) => { const qs = questionsOf(pos), out = []; for (let i = 0; i < qs.length; i += 5) out.push(qs.slice(i, i + 5)); return out; };
 
 const LAYOUTS = {
   clean:    { label: 'Clean',     desc: 'A title, one line and the buttons' },
@@ -831,7 +830,7 @@ function startTicker(client) {
 
 module.exports = {
   REVIEW, EVENTS, DECIDED, PRESETS, LAYOUTS, COLOURS, STYLE, DEFAULTS, MAX_POSITIONS, MAX_PANELS, MAX_PANEL_BUTTONS, MAX_FORM_QUESTIONS, MAX_FORM_PARTS, MAX_DM_QUESTIONS,
-  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, partsOf, givenAnswers, isStaff, may, answerBlocks, MAX_BLOCKED,
+  settings, save, buttonLook, positionOf, panelOf, newKey, questionsOf, givenAnswers, isStaff, may, answerBlocks, MAX_BLOCKED,
   pendingList, reviewOne, historyOf, statsOf, block, unblock, blockedList, exportOf,
   panelMessage, postPanel, panelRows, reviewMessage, handle, startTicker, sweep, remindSweep, channelFor, isReady, REASON_KINDS, MAX_REASONS, mine, chooser, start, sessions, drafts, canApply,
 };

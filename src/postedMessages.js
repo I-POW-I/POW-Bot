@@ -91,7 +91,5 @@ async function update(guild, id) {
   return fail('The bot does not know that kind of message.');
 }
 
-/** How many of the saved posts are broken, without asking Discord (a saved post with no channel or message is "not posted"). */
-const countSaved = (guild) => saved(guild).filter(e => e.messageId).length;
 
-module.exports = { saved, list, update, check, countSaved, STATES, MAX_LIST };
+module.exports = { saved, list, update, check, STATES, MAX_LIST };

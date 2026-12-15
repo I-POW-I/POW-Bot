@@ -58,7 +58,7 @@ const BY_KEY = new Map(LIST.map(f => [f.key, f]));
 const BY_COMMAND = new Map(LIST.flatMap(f => f.commands.map(c => [c, f.key])));
 const LOCKABLE = LIST.filter(f => f.lockable !== false);
 
-const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', levels: 'levels', starboard: 'starboard', counting: 'counting', sticky: 'stickyMessages', afk: 'afk', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', tickets: 'tickets', applications: 'applications', invites: 'invites', builder: 'messageBuilder', display: 'cardPanels' };
+const AREAS = { welcome: 'welcome', autorole: 'welcome', verify: 'verification', onboarding: 'onboarding', levels: 'levels', starboard: 'starboard', counting: 'counting', sticky: 'stickyMessages', afk: 'afk', verifylook: 'verification', logs: 'serverLogs', leaderboard: 'leaderboard', wrapped: 'wrapped', tempvoice: 'tempVoice', panelstyle: 'voiceControl', callcard: 'voiceControl', extras: 'voiceControl', extrasizes: 'voiceControl', feeds: 'feeds', templates: 'serverTemplates', birthdays: 'birthdays', antinuke: 'antiNuke', suggest: 'suggestions', replies: 'customReplies', autopost: 'autoPosts', statchan: 'statChannels', digest: 'serverHealth', streamers: 'streamerAlerts', updates: 'gameAlerts', free: 'gameAlerts', raid: 'raidProtection', automod: 'autoMod', checkpoint: 'checkpoint', moderation: 'moderationTools', tickets: 'tickets', applications: 'applications', invites: 'invites', builder: 'messageBuilder', display: 'cardPanels' };
 /** Which feature a /setup page belongs to, or null. */
 const forArea = (area) => AREAS[String(area).split(':')[1]] || null;
 
@@ -76,7 +76,6 @@ function on(key, guildId = null) {
 }
 const offEverywhere = (key) => globalConfig.get().features[key] === false;
 const lockedGuilds = (key) => Object.entries(globalConfig.get().serverLocks || {}).filter(([, list]) => list.includes(key)).map(([id]) => id);
-const lockedFor = (guildId) => (globalConfig.get().serverLocks?.[String(guildId)] || []).filter(k => BY_KEY.has(k));
 /** Features switched off for this server by the owner, everywhere or just here. */
 const offFor = (guildId) => LIST.filter(f => !on(f.key, guildId)).map(f => f.key);
 
@@ -97,7 +96,6 @@ function clearLocks(key) {
 
 const inBeta = () => LIST.filter(f => globalConfig.isBeta(f.key)).map(f => f.key);
 const betaGuilds = (key) => Object.keys(globalConfig.get().beta?.[key]?.guilds || {});
-const isBetaFor = (key, guildId) => globalConfig.isBeta(key) && !!globalConfig.get().beta[key].guilds?.[String(guildId)];
 
 /** Put a feature in beta (its servers are kept if it was already) or take it out. Unknown names do nothing. */
 function setBeta(key, value) {
@@ -123,4 +121,4 @@ function offReply(key, guildId, guildName) {
   return { embeds: [new EmbedBuilder().setColor(v.colour).setTitle(v.title).setDescription(v.description)] };
 }
 
-module.exports = { LIST, LOCKABLE, get, forCommand, forStat, forArea, label, on, offEverywhere, lockedGuilds, lockedFor, offFor, setGlobal, setLock, clearLocks, inBeta, betaGuilds, isBetaFor, setBeta, setBetaGuild, offReply };
+module.exports = { LIST, LOCKABLE, get, forCommand, forStat, forArea, label, on, offEverywhere, lockedGuilds, offFor, setGlobal, setLock, clearLocks, inBeta, betaGuilds, setBeta, setBetaGuild, offReply };

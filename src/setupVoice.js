@@ -4,18 +4,21 @@
  *   stats        where /stats works and who sees the answers
  *   panelstyle   which buttons the live voice panel has, and how it looks
  *   callcard     the control card the bot can post in a call's text chat
+ *   extras       the extra panels under the voice panel that list the other calls: on or off, which calls, in what order
+ *   extrasizes   how big those panels are, their heading, and the channels they never list
  *
  * customIds: setup:stats[:mode|chan] · setup:panelstyle[:buttons|look|reset] · setup:callcard[:on|keep|buttons|look|who|wording|wordmodal|wordingm|mcol|lcol|preview]
+ *            setup:extras[:mode|vis|roles|sort|preview] · setup:extrasizes[:panels|calls|people|skip|times|label|labelm|reset]
  */
 
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ChannelType, ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags } = require('discord.js');
 const kit = require('./setupKit');
 const { getGuildConfig, setGuildConfig } = require('./guildConfig');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
 const { chan, noteBad, noteGood, channelSelect, missingIn, respond, screen, bar } = kit;
-const PAGES = ['stats', 'panelstyle', 'callcard'];
+const PAGES = ['stats', 'panelstyle', 'callcard', 'extras', 'extrasizes'];
 const owns = (page) => PAGES.includes(page);
 const row = (...c) => new ActionRowBuilder().addComponents(...c);
 const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style).setDisabled(disabled);
@@ -245,9 +248,129 @@ async function handleCallCard(interaction, { guild, by, action }) {
   return false;
 }
 
-const VIEWS = { stats: (guild, user, note) => viewStats(guild, user, note), panelstyle: (guild, user, note) => viewPanelStyle(guild, user, note), callcard: (guild, user, note) => viewCallCard(guild, user, note) };
+const extras = () => require('./voiceExtras');
+const pluralOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. The main panel and its buttons never change.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (the calls are listed when every role you pick can see them), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
+kit.helpFor('extrasizes', 'How many extra panels there can be (up to three), how many calls fit on one, and how many people are listed in each call. Calls that do not fit become one line at the bottom of the last panel, like "+ 3 more calls · 7 people". A taller panel can be shown as a classic embed instead of a picture when the server follows Display and the picture would be too tall.\n\nTimes switches the time next to each name. The heading is the small label at the top of each panel. Never list these channels takes voice channels or whole categories that the extra panels leave out, like an AFK or staff area.\n\nCounts only mode puts ten calls on a panel and shows no people, so Calls per panel and People per call only apply to Names.');
+
+/** What the extra panels show right now, in words. */
+async function extrasNow(guild, s) {
+  if (s.mode === 'off') return 'Off';
+  const calls = await extras().collect(guild, s), { pages, tail } = extras().paginate(s, calls);
+  if (!calls.length) return 'On. Nobody is in another call right now';
+  return `On. ${pluralOf(calls.length, 'call', 'calls')} in ${pluralOf(pages.length, 'extra panel', 'extra panels')}${tail ? `, ${tail.replace('+ ', '')} not shown` : ''}`;
+}
+
+async function viewExtras(guild, user, note) {
+  const ex = extras(), s = ex.settings(guild.id), c = getGuildConfig(guild.id);
+  const roles = s.roles.filter(id => guild.roles.cache.has(id));
+  const warnings = [];
+  if (s.mode !== 'off' && !(c.panelChannelId && c.panelMessageId)) warnings.push('The main voice panel is not posted yet, so there is nothing for the extra panels to sit under. Post it from Voice panel.');
+  if (s.mode !== 'off' && s.visibility === 'roles' && !roles.length) warnings.push('Pick at least one role below, or no calls are listed.');
+  if (s.mode !== 'off' && s.visibility === 'all') warnings.push('Hidden channels are listed too. Everyone who can read the panel channel sees their names and who is in them.');
+  const rows = [
+    row(new StringSelectMenuBuilder().setCustomId('setup:extras:mode').setPlaceholder('What the extra panels show').addOptions(Object.entries(ex.MODES).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.mode })))),
+    row(new StringSelectMenuBuilder().setCustomId('setup:extras:vis').setPlaceholder('Which calls are listed').addOptions(Object.entries(ex.VISIBILITY).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.visibility })))),
+    ...(s.visibility === 'roles' ? [row((() => { const m = new RoleSelectMenuBuilder().setCustomId('setup:extras:roles').setPlaceholder('Roles that must be able to see the channel').setMinValues(0).setMaxValues(10); if (roles.length) m.setDefaultRoles(...roles); return m; })())] : []),
+    row(new StringSelectMenuBuilder().setCustomId('setup:extras:sort').setPlaceholder('Order of the calls').addOptions(Object.entries(ex.SORTS).map(([value, m]) => ({ label: m.label, value, description: m.desc.slice(0, 100), default: value === s.sort })))),
+    bar({ preview: 'setup:extras:preview', extra: [btn('setup:extrasizes', 'Sizes and wording…', ButtonStyle.Primary)], help: 'extras', back: ['panel', 'Back to Voice panel'] }),
+  ];
+  return {
+    embeds: [kit.screen({ section: 'Voice panel', title: 'Other calls', state: null, note,
+      intro: 'Extra panels under the main voice panel that list the calls going on in the rest of the server. The main panel and its buttons stay exactly as they are.',
+      fields: [['Extra panels', ex.MODES[s.mode].label], ['Right now', await extrasNow(guild, s)],
+        ['Calls listed', `${ex.VISIBILITY[s.visibility].label}${s.visibility === 'roles' ? (roles.length ? `: ${roles.map(id => `<@&${id}>`).join(' ')}` : ': *no role picked*') : ''}`],
+        ['Order', ex.SORTS[s.sort].label], ['Panel channel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet']],
+      footer: warnings.join(' ') || null })],
+    components: rows,
+  };
+}
+
+async function viewExtraSizes(guild, user, note) {
+  const ex = extras(), s = ex.settings(guild.id);
+  const skip = s.skip.filter(id => guild.channels.cache.has(id));
+  const pick = (id, ph, values, current, word) => row(new StringSelectMenuBuilder().setCustomId(id).setPlaceholder(ph).addOptions(values.map(v => ({ label: word(v), value: String(v), default: v === current }))));
+  const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
+  return {
+    embeds: [kit.screen({ section: 'Voice panel', title: 'Other calls: sizes and wording', state: null, note,
+      intro: 'How many extra panels there can be, how much fits on each, and what they say. Calls that do not fit become one line at the end of the last panel.',
+      fields: [['Extra panels', `Up to ${s.panels}`], ['Calls per panel', s.mode === 'counts' ? `${ex.COUNTS_PER_PANEL} (counts only)` : String(s.calls)], ['People per call', s.mode === 'counts' ? 'None (counts only)' : String(s.people)],
+        ['Times', s.times ? 'Shown next to each name' : 'Hidden'], ['Heading', s.label || `${ex.DEFAULT_LABEL} (default)`], ['Never listed', skip.length ? skip.map(id => `<#${id}>`).join(' ').slice(0, 1000) : 'Nothing left out']] })],
+    components: [
+      pick('setup:extrasizes:panels', 'How many extra panels at most', upTo(ex.MAX_PANELS), s.panels, (v) => `Up to ${pluralOf(v, 'extra panel', 'extra panels')}`),
+      pick('setup:extrasizes:calls', 'Calls on each panel (names)', upTo(ex.MAX_CALLS), s.calls, (v) => pluralOf(v, 'call on each panel', 'calls on each panel')),
+      pick('setup:extrasizes:people', 'People listed in each call (names)', upTo(ex.MAX_PEOPLE), s.people, (v) => `${pluralOf(v, 'person', 'people')} in each call`),
+      (() => { const m = new ChannelSelectMenuBuilder().setCustomId('setup:extrasizes:skip').setPlaceholder('Never list these channels or categories').setChannelTypes(ChannelType.GuildVoice, ChannelType.GuildCategory).setMinValues(0).setMaxValues(25); if (skip.length) m.setDefaultChannels(...skip); return row(m); })(),
+      bar({ reset: 'setup:extrasizes:reset', extra: [btn('setup:extrasizes:times', `Times: ${s.times ? 'On' : 'Off'}`, s.times ? ButtonStyle.Success : ButtonStyle.Secondary), btn('setup:extrasizes:label', 'Heading…', ButtonStyle.Primary)], help: 'extrasizes', back: ['extras', 'Back to Other calls'] }),
+    ],
+  };
+}
+
+async function handleExtras(interaction, { guild, by, client, page, action }) {
+  const ex = extras(), s = ex.settings(guild.id);
+  const sizes = page === 'extrasizes';
+  const show = async (note) => respond(interaction, await (sizes ? viewExtraSizes : viewExtras)(guild, by, note));
+  const done = (a, d) => audit({ action: `Setup: ${a}`, actor: by, guild, details: d });
+  const apply = async (changes, what, detail, message) => {
+    ex.save(guild.id, changes); done(what, detail);
+    const shown = await show(noteGood(message));
+    ex.sync(client, guild, { force: true });   // the panels follow the change straight away: in the background, and it never throws
+    return shown;
+  };
+  if (!action) return await show();
+  const count = (max) => Math.min(Math.max(Number.parseInt(interaction.values?.[0], 10) || 1, 1), max);   // the number picked in a menu, kept inside what is allowed
+
+  if (!sizes) {
+    if (action === 'mode') {
+      const mode = ex.MODES[interaction.values[0]] ? interaction.values[0] : 'off';
+      return await apply({ mode }, `Other calls: ${ex.MODES[mode].label}`, null, mode === 'off' ? 'The extra panels are off. Any that were posted are removed.' : `The extra panels show **${ex.MODES[mode].label.toLowerCase()}**. They appear under the main panel while people are in other calls.`);
+    }
+    if (action === 'vis') {
+      const visibility = ex.VISIBILITY[interaction.values[0]] ? interaction.values[0] : 'everyone';
+      return await apply({ visibility }, `Other calls: ${ex.VISIBILITY[visibility].label}`, null, visibility === 'all' ? 'Every channel I can see is listed now, hidden ones included. Everyone who can read the panel channel sees their names and who is in them.' : visibility === 'roles' ? 'Pick the roles below. A call is listed when every one of them can see the channel.' : 'Only channels that everyone can see are listed.');
+    }
+    if (action === 'roles') {
+      const roles = [...(interaction.roles?.keys() || [])].slice(0, 10);
+      return await apply({ roles }, 'Other calls: roles', roles.length ? `${roles.length} role${roles.length === 1 ? '' : 's'}` : 'none', roles.length ? 'Calls are listed when every one of those roles can see the channel.' : 'No role is picked, so no calls are listed until you pick one.');
+    }
+    if (action === 'sort') {
+      const sort = ex.SORTS[interaction.values[0]] ? interaction.values[0] : 'people';
+      return await apply({ sort }, `Other calls order: ${ex.SORTS[sort].label}`, null, `Calls are in the order: ${ex.SORTS[sort].label.toLowerCase()}.`);
+    }
+    if (action === 'preview') {
+      const view = await ex.preview(guild);
+      const lead = view.sample ? 'Nobody is in another call right now, so this uses made-up people.' : 'The extra panels as they look now.';
+      await interaction.reply({ content: `-# Preview. ${lead}${view.off ? ' They are off at the moment.' : ''} The panel look (embed or container) is the one chosen in Buttons and look; a container is shown here as a card.`, embeds: view.embeds, flags: MessageFlags.Ephemeral });
+      return true;
+    }
+    return false;
+  }
+
+  if (action === 'panels') { const n = count(ex.MAX_PANELS); return await apply({ panels: n }, 'Other calls: extra panels', `up to ${n}`, `There can be up to ${pluralOf(n, 'extra panel', 'extra panels')}.`); }
+  if (action === 'calls') { const n = count(ex.MAX_CALLS); return await apply({ calls: n }, 'Other calls: calls per panel', String(n), `${pluralOf(n, 'call fits', 'calls fit')} on each panel (names).`); }
+  if (action === 'people') { const n = count(ex.MAX_PEOPLE); return await apply({ people: n }, 'Other calls: people per call', String(n), `Up to ${pluralOf(n, 'person is', 'people are')} listed in each call.`); }
+  if (action === 'skip') {
+    const skip = [...(interaction.channels?.keys() || [])].slice(0, 25);
+    return await apply({ skip }, 'Other calls: never listed', `${skip.length} channel${skip.length === 1 ? '' : 's'}`, skip.length ? 'Those channels, and anything in a category you picked, are never listed.' : 'Nothing is left out any more.');
+  }
+  if (action === 'times') return await apply({ times: !s.times }, `Other calls times ${s.times ? 'hidden' : 'shown'}`, null, s.times ? 'The time next to each name is hidden.' : 'The time is shown next to each name.');
+  if (action === 'label') {
+    return await interaction.showModal(new ModalBuilder().setCustomId('setup:extrasizes:labelm').setTitle('Heading of the extra panels').addComponents(
+      new ActionRowBuilder().addComponents(new TextInputBuilder().setCustomId('label').setLabel(`Heading (empty = ${ex.DEFAULT_LABEL})`).setStyle(TextInputStyle.Short).setRequired(false).setMaxLength(ex.LABEL_MAX).setPlaceholder(ex.DEFAULT_LABEL).setValue(s.label))));
+  }
+  if (action === 'labelm') {
+    let text = ''; try { text = interaction.fields.getTextInputValue('label').trim(); } catch { /* left empty */ }
+    return await apply({ label: text || undefined }, 'Other calls heading', text || 'default', text ? `The heading is **${text.replace(/\s+/g, ' ').slice(0, ex.LABEL_MAX)}**.` : `The heading is back to ${ex.DEFAULT_LABEL}.`);
+  }
+  if (action === 'reset') return await apply({ panels: undefined, calls: undefined, people: undefined, times: undefined, label: undefined, skip: undefined }, 'Other calls: sizes and wording back to default', null, 'Sizes, times, heading and the never-listed channels are back to their defaults.');
+  return false;
+}
+
+const VIEWS = { stats: (guild, user, note) => viewStats(guild, user, note), panelstyle: (guild, user, note) => viewPanelStyle(guild, user, note), callcard: (guild, user, note) => viewCallCard(guild, user, note), extras: viewExtras, extrasizes: viewExtraSizes };
 
 async function handle(interaction, ctx) {
+  if (ctx.page === 'extras' || ctx.page === 'extrasizes') return handleExtras(interaction, ctx);
   return ctx.page === 'stats' ? handleStats(interaction, ctx) : ctx.page === 'callcard' ? handleCallCard(interaction, ctx) : handlePanelStyle(interaction, ctx);
 }
 

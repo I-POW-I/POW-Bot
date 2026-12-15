@@ -107,14 +107,6 @@ function getStats(guildId) {
   };
 }
 
-/**
- * Get the role ID allowed to use Leave and Force Leave buttons.
- * Returns null if not set — falls back to server owner.
- */
-function getBotControlRoleId(guildId) {
-  return getGuildConfig(guildId).botControlRoleId || null;
-}
-
 /** Test helper and settings reload: forget what is in memory so it is read again. */
 function _reset() { cache = null; }
 
@@ -127,5 +119,4 @@ module.exports = {
   getLogChannel, getEventLogChannel,   setLogChannel,
   setLastChannel,  clearLastChannel,
   setStats,        getStats,
-  getBotControlRoleId,
 };

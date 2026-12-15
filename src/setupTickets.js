@@ -274,7 +274,6 @@ function viewBtns(guild, arg, note) {
   const st = T.settings(guild.id);
   const all = [...Object.keys(T.BUTTONS).map(k => `o-${k}`), ...Object.keys(T.CLOSED_BUTTONS).map(k => `c-${k}`)];
   const sel = all.includes(arg) ? arg : all[0], closed = sel.startsWith('c-'), key = sel.slice(2), look = T.buttonLook(st, key, closed), def = (closed ? T.CLOSED_BUTTONS : T.BUTTONS)[key];
-  const fmt = st.welcomeFormat || 'container';
   const embed = screen({ section: SECTION, title: 'Ticket buttons', state: null, note,
     intro: 'The buttons inside a ticket, and the bar under a closed one. Pick a button, then switch it on or off, rename it, or change its colour. How the first message looks is on its own screen.',
     fields: [['Button', `${closed ? 'After closing' : 'In a ticket'}: ${def.label}`], ['What it does', def.help], ['Shown', look.on ? 'Yes' : 'No'], ['Name', look.label], ['Emoji', look.emoji || '*none*'], ['Colour', T.COLOURS[look.style]]] });

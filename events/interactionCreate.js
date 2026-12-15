@@ -24,6 +24,15 @@ const DELEGATES = [
   () => require('../commands/privacy').handleComponent,   // /privacy delete buttons
 ];
 
+/** One option of a command as it is written in the console: "channel:#general", "member:@name". */
+function resolveArg(o, guild) {
+  if (o.type === 1 || o.type === 2) return '[' + o.name + ']';
+  if (o.type === 7) { const ch = guild?.channels.cache.get(String(o.value)); return o.name + ':#' + (ch?.name || o.value); }
+  if (o.type === 8) { const r = guild?.roles.cache.get(String(o.value)); return o.name + ':@' + (r?.name || o.value); }
+  if (o.type === 6) { const m = guild?.members.cache.get(String(o.value)); return o.name + ':@' + (m?.user?.username || o.value); }
+  return o.value !== undefined ? o.name + ':' + o.value : o.name;
+}
+
 const BUTTON_LABELS = {
   bot_join: 'Join', bot_leave: 'Leave', bot_move: 'Move',
   bot_myinfo: 'My card', bot_lookup: 'User lookup',
@@ -64,13 +73,6 @@ async function handle(interaction, client) {
       const command = client.commands.get(interaction.commandName);
       if (!command) return;
 
-      function resolveArg(o, guild) {
-        if (o.type === 1 || o.type === 2) return '[' + o.name + ']';
-        if (o.type === 7) { const ch = guild?.channels.cache.get(String(o.value)); return o.name + ':#' + (ch?.name || o.value); }
-        if (o.type === 8) { const r = guild?.roles.cache.get(String(o.value)); return o.name + ':@' + (r?.name || o.value); }
-        if (o.type === 6) { const m = guild?.members.cache.get(String(o.value)); return o.name + ':@' + (m?.user?.username || o.value); }
-        return o.value !== undefined ? o.name + ':' + o.value : o.name;
-      }
       const cmdArgs = interaction.options?.data?.map(o => resolveArg(o, interaction.guild)).join(' ') || '';
       log('INFO', `/${interaction.commandName}${cmdArgs ? ' ' + cmdArgs : ''}`, {
         user:    interaction.user.tag,
@@ -100,8 +102,6 @@ async function handle(interaction, client) {
       return;
     }
 
-
-    
     if ((interaction.isStringSelectMenu() || interaction.isButton()) && interaction.customId.startsWith('rolemenu:') && await require('../src/roleMenus').handle(interaction)) return;
 
     if (!interaction.isButton() && await require('../src/voicePanel').handle(interaction, client)) return;

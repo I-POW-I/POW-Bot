@@ -18,7 +18,6 @@ const expiry = require('./expiry');
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const ROLE_MS = 24 * 3_600_000;
-const DEFAULT_TZ = 'Europe/London';
 const WHO = { anyone: 'Anyone can add one for a friend', staff: 'Only staff can add for others', self: 'Members only add their own' };
 const colourOf = (hex, fallback) => (/^#[0-9a-f]{6}$/i.test(hex || '') ? parseInt(hex.slice(1), 16) : fallback);
 
@@ -37,7 +36,6 @@ function settings(guildId) {
   };
 }
 const save = (guildId, patch) => setGuildConfig(guildId, patch);
-const SETTING_KEYS = ['birthdayEnabled', 'birthdayChannelId', 'birthdayHour', 'birthdayTz', 'birthdayWho', 'birthdayShowAge', 'birthdayRoleId', 'birthdayRoleOn'];
 
 function validZone(tz) { if (!tz || typeof tz !== 'string') return false; try { new Intl.DateTimeFormat('en-GB', { timeZone: tz }); return true; } catch { return false; } }
 const validDate = (month, day) => Number.isInteger(month) && Number.isInteger(day) && month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN[month - 1];
@@ -206,4 +204,4 @@ function start(client) {
 }
 const stop = () => { timer?.stop(); timer = null; };
 
-module.exports = { MONTHS, WHO, WHY, NEEDS, DEFAULT_TZ, settings, save, SETTING_KEYS, validZone, validDate, validYear, isLeap, dateText, localParts, fallsOn, get, upsert, remove, setLocked, setZone, count, upcoming, mayChange, isStaff, buildPost, createChannel, channelOverwrites, CHANNEL_TOPIC, dueNow, runGuild, sweepRole, tick, start, stop, plain: (key, guildId, vars) => messages.plain(key, guildId, vars) };
+module.exports = { MONTHS, WHO, WHY, NEEDS, settings, save, validZone, validDate, validYear, isLeap, dateText, localParts, fallsOn, get, upsert, remove, setLocked, setZone, count, upcoming, mayChange, isStaff, buildPost, createChannel, channelOverwrites, CHANNEL_TOPIC, dueNow, runGuild, sweepRole, tick, start, stop, plain: (key, guildId, vars) => messages.plain(key, guildId, vars) };
