@@ -88,7 +88,7 @@ async function buildPanelEmbed(guildId, guild = null) {
   const stats     = require('./panelStats');
 
   const GREEN = 0x57F287, AMBER = 0xFEE75C, RED = 0xED4245;
-  let accent, online, channel = null, status, rows = [], more = 0, listTitle = null, inCall = '—';
+  let accent, online, channel = null, status, rows = [], more = 0, listTitle = null, inCall = '—', folded = false;
   const today = guild ? await stats.todayStats(guild) : { ms: 0, peak: 0, calls: 0 };
 
   if ((connected || isGhost) && entry) {
@@ -98,11 +98,12 @@ async function buildPanelEmbed(guildId, guild = null) {
   if (connected && entry) {
     accent = GREEN; online = { text: 'BOT ONLINE', colour: GREEN };
     const people = guild ? await stats.inCall(guild, entry.channelId) : [];
+    folded = !!guild && await require('./voiceExtras').foldsMain(guild);   // the other-calls panels list this call, so this panel keeps just the numbers
     status = { colour: GREEN, text: people.length
       ? `${people.length} in this call · running ${inCall}`
       : `Nobody else here yet · running ${inCall}` };
-    rows = people.slice(0, 4).map(p => ({ avatar: p.member.displayAvatarURL({ extension: 'png', size: 64 }), name: p.member.displayName, text: duration(p.ms) }));
-    more = Math.max(0, people.length - rows.length);
+    if (!folded) rows = people.slice(0, 4).map(p => ({ avatar: p.member.displayAvatarURL({ extension: 'png', size: 64 }), name: p.member.displayName, text: duration(p.ms) }));
+    more = folded ? 0 : Math.max(0, people.length - rows.length);
   } else if (isGhost) {
     accent = AMBER; online = { text: 'BOT IDLE', colour: AMBER };
     status = { colour: AMBER, text: 'Reconnecting to the call' };
@@ -110,7 +111,7 @@ async function buildPanelEmbed(guildId, guild = null) {
     accent = RED; online = { text: 'NOT IN A CALL', colour: RED };
     status = { colour: 0x949BA4, text: 'The bot is not in a voice channel' };
   }
-  if (!rows.length && guild) {   // nobody to show: the week's top people instead
+  if (!rows.length && guild && !folded) {   // nobody to show: the week's top people instead
     const top = await topThisWeek(guild);
     if (top.length) { listTitle = 'TOP THIS WEEK'; rows = top.map(t => ({ avatar: t.member.displayAvatarURL({ extension: 'png', size: 64 }), name: t.member.displayName, text: t.text })); more = 0; }
   }
@@ -131,7 +132,7 @@ async function buildPanelEmbed(guildId, guild = null) {
     .setColor(accent)
     .setAuthor({ name: `${connected ? '🟢' : isGhost ? '🟡' : '🔴'} ${online.text[0] + online.text.slice(1).toLowerCase()}` })
     .setTitle(title)
-    .setDescription([channel ? `Bot is in **${channel}**` : status.text, connected && entry ? status.text : null,
+    .setDescription([channel ? `Bot is in **${channel}**` : status.text, connected && entry && !folded ? status.text : null,
       rows.length ? `\n${listTitle ? '**Top this week**\n' : ''}${rows.map(r => `**${r.name}** · ${r.text}`).join('\n')}${more ? `\n+ ${more} more` : ''}` : null].filter(Boolean).join('\n'))
     .addFields(figures.map(f => ({ name: f.name, value: f.value, inline: true })))
     .setFooter({ text: 'Updates every minute' })
@@ -140,7 +141,7 @@ async function buildPanelEmbed(guildId, guild = null) {
   // what the card draws: hidden from the embed itself, so the classic look never sends it to Discord
   Object.defineProperty(embed.data, 'panel', { enumerable: false, value: {
     accent, online, title, subtitle: guild?.description || null, channel, channelLabel: connected || isGhost ? 'Bot is in' : null,
-    status, listTitle, rows, more, stats: figures, footer: 'Updates every minute',
+    status, listTitle, rows, more, stats: figures, footer: 'Updates every minute', folded,
   } });
   return embed;
 }
@@ -292,7 +293,7 @@ function containerMessage(p, rows) {
   const line = () => new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small);
   const c = new ContainerBuilder().setAccentColor(p.accent);
   c.addTextDisplayComponents(text(`-# ${p.online.text[0]}${p.online.text.slice(1).toLowerCase()}\n## ${p.title}`));
-  c.addTextDisplayComponents(text([p.channel ? `${p.channelLabel || 'Bot is in'} **${p.channel}**` : null, p.status.text].filter(Boolean).join('\n')));
+  c.addTextDisplayComponents(text([p.channel ? `${p.channelLabel || 'Bot is in'} **${p.channel}**` : null, p.folded ? null : p.status.text].filter(Boolean).join('\n')));
   if (p.rows.length) {
     c.addSeparatorComponents(line());
     c.addTextDisplayComponents(text(`${p.listTitle ? '**Top this week**\n' : ''}${p.rows.map(r => `**${r.name}** · ${r.text}`).join('\n')}${p.more ? `\n+ ${p.more} more` : ''}`));
@@ -379,6 +380,7 @@ module.exports = {
   updatePanel,
   updateGuildPanel,
   buildPanelEmbed,
+  isConnected,
   buildPanelButtons,
   buildPanelMessage,
   OPTIONAL_BUTTONS,

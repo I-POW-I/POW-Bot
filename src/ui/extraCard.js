@@ -8,7 +8,7 @@ const rich = require('./richText');
 const R = require('./render');
 const { T } = R;
 const { drawLines, preload, fetchImage, spaced, rule } = R.draw;
-const { paintFrame, firstLine, widthOf, W, PAD, INNER } = require('./panelCard');
+const { paintFrame, firstLine, W, PAD, INNER } = require('./panelCard');
 const layoutOf = (probe, text, size, maxW, opts) => rich.layout(probe, text, { size, lineH: Math.round(size * 1.25), maxW, markdown: false, colour: T.white, weight: 800, ...opts });
 
 const ROW = 26, GAP = 16;
@@ -26,7 +26,7 @@ function oneLine(probe, text, size, maxW, opts = {}) {
 
 /**
  * data = { kind: 'calls', accent, label, position, of,
- *          calls: [{ name, status, short, rows: [{ avatar, name, text }], more }],   (`short`: the status as it fits on the card, if it is shorter)
+ *          calls: [{ name, status, rows: [{ avatar, name, text }], more }],
  *          tail }       (`tail`: a line under the last call, like "+ 3 more calls · 7 people")
  */
 async function renderCalls(data, opts = {}) {
@@ -34,18 +34,18 @@ async function renderCalls(data, opts = {}) {
   const probe = createCanvas(10, 10).getContext('2d');
   const calls = data.calls || [];
 
-  // what each call block says: its name on the left, its status on the right
-  const blocks = calls.map(c => {
-    const status = oneLine(probe, c.short || c.status, 13, 300, { weight: 600, colour: hex(c.colour ?? 0x57F287) });
-    const statusW = Math.min(300, widthOf(status.L));
-    const name = oneLine(probe, c.name, 16, INNER - 18 - statusW - 16, { weight: 700 });
-    return { c, name, status, statusW, rows: c.rows || [] };
-  });
+  // what each call block says: its name, the status in green just under it, then the people
+  const blocks = calls.map(c => ({
+    c, rows: c.rows || [],
+    name: oneLine(probe, c.name, 16, INNER - 18, { weight: 700 }),
+    status: oneLine(probe, c.status, 13, INNER - 18, { weight: 600, colour: hex(c.colour ?? 0x57F287) }),
+  }));
 
   let y = PAD + 8;
   const headY = y; y += 26;
   for (const b of blocks) {
-    b.y = y; y += 26;
+    b.y = y; y += 24;
+    b.statusY = y; y += 22;
     b.rowsY = y; y += b.rows.length * ROW;
     if (b.c.more) { b.moreY = y; y += 22; }
     y += GAP;
@@ -74,7 +74,7 @@ async function renderCalls(data, opts = {}) {
   blocks.forEach((b, bi) => {
     ctx.fillStyle = hex(b.c.colour ?? 0x57F287); ctx.beginPath(); ctx.arc(PAD + 5, b.y + 11, 3.5, 0, Math.PI * 2); ctx.fill();
     drawLines(ctx, b.name.L.lines, PAD + 18, b.y + 11 - b.name.L.height / 2, images, T.white);
-    drawLines(ctx, b.status.L.lines, W - PAD - b.statusW, b.y + 11 - b.status.L.height / 2, images, T.white);
+    drawLines(ctx, b.status.L.lines, PAD + 18, b.statusY + 8 - b.status.L.height / 2, images, T.white);
 
     b.rows.forEach((r, i) => {
       const cy = b.rowsY + i * ROW + 11;

@@ -31,7 +31,8 @@ function paintFrame(ctx, H, accent) {
 
 /**
  * data = { accent, online: { text, colour }, title, subtitle, channelLabel, channel, status: { text, colour },
- *          listTitle, rows: [{ avatar, name, text }], more, stats: [{ name, value }], footer }
+ *          listTitle, rows: [{ avatar, name, text }], more, stats: [{ name, value }], footer, folded }
+ * `folded` leaves out the call line and the people (they are in the panels under this one).
  */
 async function renderPanel(data, opts = {}) {
   R.ensureFonts();
@@ -58,14 +59,19 @@ async function renderPanel(data, opts = {}) {
   const titleY = y + 10; y = titleY + Math.max(title.L.height, chan ? 26 : 0);
   const subY = y + 2; if (subL?.height) y = subY + subL.height + 4;
   y += 10; const rule1 = y; y += 12;
-  const statusY = y; y += 22;
-  const rows = data.rows || [];
-  const listLabelY = data.listTitle ? y : null; if (data.listTitle) y += 22;
-  y += 4;
-  const rowsY = y; y += rows.length * 26;
-  const moreY = data.more ? y : null; if (data.more) y += 22;
-  if (!rows.length && !data.more) y += 4;
-  y += 6; const rule2 = y; y += 14;
+  // `folded`: the call line and the people are shown in the panels under this one, so only the header and the numbers are drawn
+  const folded = !!data.folded;
+  const rows = folded ? [] : data.rows || [];
+  let statusY = null, listLabelY = null, rowsY = null, moreY = null, rule2 = null;
+  if (!folded) {
+    statusY = y; y += 22;
+    listLabelY = data.listTitle ? y : null; if (data.listTitle) y += 22;
+    y += 4;
+    rowsY = y; y += rows.length * 26;
+    moreY = data.more ? y : null; if (data.more) y += 22;
+    if (!rows.length && !data.more) y += 4;
+    y += 6; rule2 = y; y += 14;
+  }
   const statsY = y; y += statRows.reduce((n, r) => n + r.h + 12, 0) - (statRows.length ? 12 : 0);
   let footY = null; if (data.footer) { y += 10; footY = y; y += 16; }
   const H = y + PAD - 4;
@@ -100,9 +106,11 @@ async function renderPanel(data, opts = {}) {
   rule(ctx, PAD, rule1, INNER);
 
   // status line
-  dot(PAD + 5, statusY + 9, data.status.colour, 3.5);
-  ctx.font = '600 14px Inter, sans-serif'; ctx.fillStyle = `#${(data.status.colour & 0xFFFFFF).toString(16).padStart(6, '0')}`; ctx.textBaseline = 'middle';
-  ctx.fillText(data.status.text, PAD + 18, statusY + 9);
+  if (!folded) {
+    dot(PAD + 5, statusY + 9, data.status.colour, 3.5);
+    ctx.font = '600 14px Inter, sans-serif'; ctx.fillStyle = `#${(data.status.colour & 0xFFFFFF).toString(16).padStart(6, '0')}`; ctx.textBaseline = 'middle';
+    ctx.fillText(data.status.text, PAD + 18, statusY + 9);
+  }
   if (listLabelY != null) spaced(ctx, data.listTitle, PAD, listLabelY + 9, '600 11.5px Inter, sans-serif', T.label, 1.3);
 
   // people
@@ -117,7 +125,7 @@ async function renderPanel(data, opts = {}) {
   });
   if (moreY != null) { ctx.font = '400 13.5px Inter, sans-serif'; ctx.fillStyle = T.muted; ctx.textBaseline = 'middle'; ctx.fillText(`+ ${data.more} more`, PAD + 36, moreY + 8); }
 
-  rule(ctx, PAD, rule2, INNER);
+  if (rule2 != null) rule(ctx, PAD, rule2, INNER);
   let sy = statsY;
   for (const row of statRows) {
     row.cells.forEach((c, i) => {
@@ -129,7 +137,7 @@ async function renderPanel(data, opts = {}) {
   }
   if (footY != null) { ctx.font = '400 12.5px Inter, sans-serif'; ctx.fillStyle = T.muted; ctx.textBaseline = 'middle'; ctx.fillText(data.footer, PAD, footY + 8); }
 
-  const alt = [data.online.text, data.title, data.channel && `${data.channelLabel || 'Bot is in'} ${data.channel}`, data.status.text, ...rows.map(r => `${r.name} ${r.text}`), ...stats.map(s => `${s.name}: ${s.value}`)].filter(Boolean).join('. ').slice(0, 1000);
+  const alt = [data.online.text, data.title, data.channel && `${data.channelLabel || 'Bot is in'} ${data.channel}`, !folded && data.status.text, ...rows.map(r => `${r.name} ${r.text}`), ...stats.map(s => `${s.name}: ${s.value}`)].filter(Boolean).join('. ').slice(0, 1000);
   return { png: await canvas.encode('png'), links: [], alt, width: W, height: H };
 }
 

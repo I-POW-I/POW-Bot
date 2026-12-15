@@ -16,6 +16,18 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.34.0', label: '5.34', covers: ['5.34.0'], title: 'POW-Bot 5.34 update',
+    added: [
+      'Voice panel: while the other-calls panels are showing, every call is listed in them, including the one the bot is in',
+    ],
+    improved: [
+      'Voice panel: while they show, the main panel keeps just its header, the channel and its numbers, so the people are listed in one place',
+      'Other calls: choosing roles now lists a call when any one of those roles can see it',
+    ],
+    fixed: [],
+    removed: [],
+  },
+  {
     id: '5.33.0', label: '5.33', covers: ['5.33.1', '5.33.0'], title: 'POW-Bot 5.33 update',
     added: [
       'Voice panel: extra panels under the main one that show the other calls, only while people are in them',

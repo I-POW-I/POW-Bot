@@ -1,8 +1,8 @@
 /**
  * Extra voice panels: the other calls in the server, listed in messages under the main voice panel.
  *
- * The main panel (src/statusUpdater.js) is never touched. These panels are separate messages in the same channel, posted only
- * while people are in other calls and deleted when those calls end. Which calls are listed, how many fit on a panel and what a
+ * These panels are separate messages in the same channel, posted only while people are in other calls and deleted when those calls
+ * end. While they show, they also list the bot's own call, and the main panel (src/statusUpdater.js) keeps just its numbers. Which calls are listed, how many fit on a panel and what a
  * panel says are all settings of the server (/setup > Voice panel > Other calls).
  */
 
@@ -90,13 +90,40 @@ async function collect(guild, s) {
   return calls.sort(order[s.sort]);
 }
 
+/** The bot's own call as one more entry, or null when it is not in a healthy call, nobody is in it, or the server never lists that channel. */
+async function ownCall(guild, s) {
+  const entry = store.getEntry(guild.id);
+  if (!entry || !require('./statusUpdater').isConnected(guild.id)) return null;
+  const channel = guild.channels.cache.get(entry.channelId);
+  if (!channel || s.skip.includes(channel.id) || (channel.parentId && s.skip.includes(channel.parentId))) return null;
+  const people = (await require('./panelStats').inCalls(guild)).get(channel.id);
+  return people?.length ? { channel, people, running: people[0].ms } : null;
+}
+
+/**
+ * What the extra panels list: the other calls, and when there are any the bot's own call too, first. The main panel then leaves its
+ * people out, so everyone in voice is listed in one place. Nothing is listed (and the main panel stays whole) when no other call can be.
+ */
+async function listing(guild, s) {
+  const others = await collect(guild, s);
+  if (!others.length) return { calls: [], own: null };
+  const own = await ownCall(guild, s);
+  return { calls: own ? [own, ...others] : others, own };
+}
+
+/** Does the main panel leave its call line and people out right now? True while extra panels listing the bot's call are showing. */
+async function foldsMain(guild) {
+  const s = settings(guild.id), c = getGuildConfig(guild.id);
+  if (s.mode === 'off' || !c.panelChannelId || !c.panelMessageId) return false;
+  return !!(await listing(guild, s)).own;
+}
+
 /** One call as the panel shows it. */
 function block(s, c) {
   const n = c.people.length, shown = s.mode === 'names' ? c.people.slice(0, s.people) : [];
   return {
     id: c.channel.id, name: c.channel.name, count: n, colour: GREEN,
     status: `${n} in this call · running ${duration(c.running)}`,
-    short: `${n} ${n === 1 ? 'person' : 'people'} · ${duration(c.running)}`,   // the card has room for little more than this next to the name
     rows: shown.map(p => ({ id: p.member.id, avatar: p.member.displayAvatarURL({ extension: 'png', size: 64 }), name: p.member.displayName, text: s.times ? duration(p.ms) : '' })),
     more: s.mode === 'names' ? n - shown.length : 0,
   };
@@ -172,7 +199,7 @@ async function trim(channel, list, from) {
 async function run(client, guild, { force }) {
   const config = getGuildConfig(guild.id), s = settings(guild.id), saved = config.panelExtraPosts || null;
   const wanted = s.mode !== 'off' && !!config.panelChannelId && !!config.panelMessageId;
-  const { pages, tail } = paginate(s, wanted ? await collect(guild, s) : []);
+  const { pages, tail } = paginate(s, wanted ? (await listing(guild, s)).calls : []);
 
   // nothing to show: take down what was posted
   if (!pages.length) {
@@ -249,9 +276,9 @@ function samples() {
 /** The extra panels as they would look now, for the Preview button: their embeds (drawn as cards or shown as embeds like any panel), and whether made-up people were used. */
 async function preview(guild) {
   const s = settings(guild.id), shown = s.mode === 'off' ? { ...s, mode: 'names' } : s;
-  const real = await collect(guild, shown), calls = real.length ? real : samples();
+  const real = (await listing(guild, shown)).calls, calls = real.length ? real : samples();
   const { pages, tail } = paginate(shown, calls);
   return { sample: !real.length, off: s.mode === 'off', embeds: pages.map((_, i) => embedFor(describe(shown, pages, tail, i))) };
 }
 
-module.exports = { MODES, VISIBILITY, SORTS, MAX_PANELS, MAX_CALLS, MAX_PEOPLE, LABEL_MAX, DEFAULT_LABEL, COUNTS_PER_PANEL, settings, save, canList, collect, paginate, describe, messageFor, signature, sync, preview };
+module.exports = { MODES, VISIBILITY, SORTS, MAX_PANELS, MAX_CALLS, MAX_PEOPLE, LABEL_MAX, DEFAULT_LABEL, COUNTS_PER_PANEL, settings, save, canList, collect, listing, foldsMain, paginate, describe, messageFor, signature, sync, preview };

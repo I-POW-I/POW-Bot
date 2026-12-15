@@ -251,13 +251,13 @@ async function handleCallCard(interaction, { guild, by, action }) {
 const extras = () => require('./voiceExtras');
 const pluralOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. The main panel and its buttons never change.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (a call is listed when at least one role you pick can see it), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
+kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. While they show, they list the call the bot is in too, so the main panel leaves that call and its people out and keeps its numbers and buttons. When they go away, the main panel is whole again.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (a call is listed when at least one role you pick can see it), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
 kit.helpFor('extrasizes', 'How many extra panels there can be (up to three), how many calls fit on one, and how many people are listed in each call. Calls that do not fit become one line at the bottom of the last panel, like "+ 3 more calls · 7 people". A taller panel can be shown as a classic embed instead of a picture when the server follows Display and the picture would be too tall.\n\nTimes switches the time next to each name. The heading is the small label at the top of each panel. Never list these channels takes voice channels or whole categories that the extra panels leave out, like an AFK or staff area.\n\nCounts only mode puts ten calls on a panel and shows no people, so Calls per panel and People per call only apply to Names.');
 
 /** What the extra panels show right now, in words. */
 async function extrasNow(guild, s) {
   if (s.mode === 'off') return 'Off';
-  const calls = await extras().collect(guild, s), { pages, tail } = extras().paginate(s, calls);
+  const calls = (await extras().listing(guild, s)).calls, { pages, tail } = extras().paginate(s, calls);
   if (!calls.length) {
     const mine = require('./connectionStore').getEntry(guild.id)?.channelId;
     const busy = [...(await require('./panelStats').inCalls(guild)).keys()].filter(id => id !== mine && id !== guild.afkChannelId && guild.channels.cache.get(id)?.type === ChannelType.GuildVoice);
@@ -284,7 +284,7 @@ async function viewExtras(guild, user, note) {
   ];
   return {
     embeds: [kit.screen({ section: 'Voice panel', title: 'Other calls', state: null, note,
-      intro: 'Extra panels under the main voice panel that list the calls going on in the rest of the server. The main panel and its buttons stay exactly as they are.',
+      intro: 'Extra panels under the main voice panel that list the calls going on in the rest of the server. While they show, they list the bot\'s own call too, and the main panel keeps just its numbers and buttons.',
       fields: [['Extra panels', ex.MODES[s.mode].label], ['Right now', await extrasNow(guild, s)],
         ['Calls listed', `${ex.VISIBILITY[s.visibility].label}${s.visibility === 'roles' ? (roles.length ? `: ${roles.map(id => `<@&${id}>`).join(' ')}` : ': *no role picked*') : ''}`],
         ['Order', ex.SORTS[s.sort].label], ['Panel channel', c.panelChannelId ? chan(c.panelChannelId) : 'Not posted yet']],

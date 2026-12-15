@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.34.0
+
+With the other-calls panels on, the people in the bot's own call were listed on the main panel and everyone else in the panels under it, in the same style, so you had to look in two places to see who is in voice. Now everyone is listed in one place.
+
+- **The bot's call joins the extra panels.** While extra panels are showing, the call the bot is in is the first entry in them, with its people, like any other call. A server that never lists that channel (the never-list) keeps it on the main panel instead.
+- **The main panel keeps just its numbers.** While the extra panels show, the main panel has its header, the channel the bot is in, the six numbers and the buttons. The call line ("4 in this call · running …"), the people and the "Top this week" list are left out. As a card it is shorter; as an embed or container the same lines are left out. When the extra panels go away (nobody in another call, or the setting is off), the main panel is whole again within a minute.
+- **The green line is under the call's name.** On the extra panels each call's status ("4 in this call · running 1 hour 9 minutes") is now written in green just below its name and above the people, instead of at the right-hand end of the name line. The names line up and a long channel name has the whole width.
+- **Nothing changes when the extra panels are off or not showing.** The main panel is drawn exactly as before; this was compared pixel for pixel.
+
 ## 5.33.1
 
 The other-calls panels did not show up in a server that picked several roles under "Channels chosen roles can see". A call was only listed when **every** picked role could see it, so picking five roles (some of them only for one game or for bots) left almost every call out. That is not what picking roles should mean.
