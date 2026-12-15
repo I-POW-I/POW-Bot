@@ -16,7 +16,19 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
-    id: '5.34.0', label: '5.34', covers: ['5.34.0'], title: 'POW-Bot 5.34 update',
+    id: '5.35.0', label: '5.35', covers: ['5.35.0'], title: 'POW-Bot 5.35 update',
+    added: [
+      'Other calls: the extra panels are split into as many panels as needed, up to 10, so each one stays easy to read as a picture',
+      'Other calls: up to 15 people can be listed in each call',
+    ],
+    improved: [
+      'Other calls: "As many calls as fit on each panel" is now the default, and a limit per panel is optional',
+    ],
+    fixed: [],
+    removed: [],
+  },
+  {
+    id: '5.34.0', label: '5.34', covers: ['5.34.1', '5.34.0'], title: 'POW-Bot 5.34 update',
     added: [
       'Voice panel: while the other-calls panels are showing, every call is listed in them, including the one the bot is in',
     ],
@@ -24,7 +36,9 @@ const RELEASES = [
       'Voice panel: while they show, the main panel keeps just its header, the channel and its numbers, so the people are listed in one place',
       'Other calls: choosing roles now lists a call when any one of those roles can see it',
     ],
-    fixed: [],
+    fixed: [
+      'Voice panel: a panel that grew too tall to stay a picture no longer keeps its old picture above the new text',
+    ],
     removed: [],
   },
   {

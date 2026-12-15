@@ -11,7 +11,19 @@ const { drawLines, preload, fetchImage, spaced, rule } = R.draw;
 const { paintFrame, firstLine, W, PAD, INNER } = require('./panelCard');
 const layoutOf = (probe, text, size, maxW, opts) => rich.layout(probe, text, { size, lineH: Math.round(size * 1.25), maxW, markdown: false, colour: T.white, weight: 800, ...opts });
 
-const ROW = 26, GAP = 16;
+const ROW = 26, GAP = 16, HEAD = 26, NAME = 24, STATUS = 22, MORE = 22;
+
+/**
+ * How tall the card is for these calls (each with `rows` and `more`), with or without the line at the end. The same sums as the drawing,
+ * so the panels can be split before anything is drawn.
+ */
+function heightOf(calls, hasTail) {
+  let y = PAD + 8 + HEAD;
+  for (const c of calls) y += NAME + STATUS + (c.rows || []).length * ROW + (c.more ? MORE : 0) + GAP;
+  if (calls.length) y -= GAP;
+  if (hasTail) y += 34;
+  return y + PAD - 4;
+}
 
 const hex = (n) => `#${(n & 0xFFFFFF).toString(16).padStart(6, '0')}`;
 
@@ -42,12 +54,12 @@ async function renderCalls(data, opts = {}) {
   }));
 
   let y = PAD + 8;
-  const headY = y; y += 26;
+  const headY = y; y += HEAD;
   for (const b of blocks) {
-    b.y = y; y += 24;
-    b.statusY = y; y += 22;
+    b.y = y; y += NAME;
+    b.statusY = y; y += STATUS;
     b.rowsY = y; y += b.rows.length * ROW;
-    if (b.c.more) { b.moreY = y; y += 22; }
+    if (b.c.more) { b.moreY = y; y += MORE; }
     y += GAP;
   }
   if (blocks.length) y -= GAP;
@@ -97,4 +109,4 @@ async function renderCalls(data, opts = {}) {
   return { png: await canvas.encode('png'), links: [], alt, width: W, height: H };
 }
 
-module.exports = { renderCalls };
+module.exports = { renderCalls, heightOf };

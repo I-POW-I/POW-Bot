@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.35.0
+
+The other-calls panels had fixed limits (3 panels, 4 calls on a panel, 8 people in a call), and a panel that got too tall was sent as a classic embed instead of a picture. They now split by what fits.
+
+- **As many panels as needed.** A panel is filled until the next call would make the picture too tall to read (Discord shows a picture at most about 550 by 400, and Smart display falls back to an embed below 62% of that), then the next panel starts. The limit on extra panels goes from 3 to 10, and it is 5 for a server that never chose one. What still does not fit within the last panel becomes one "+ 3 more calls · 7 people" line at the end of it, and the last panel keeps room for that line.
+- **Pictures stay pictures.** Because a panel is split before it gets too tall, a server on Smart or Image never gets the embed fallback for these panels. When a server uses embeds or containers, or the Display setting is classic, the panels are split by text length instead.
+- **Higher limits.** Up to 15 people can be listed in each call (it was 8). Calls on each panel is now "As many as fit" by default, with an optional cap of 1 to 10 (a server that had chosen a number keeps it; pick "As many calls as fit on each panel" to switch to the new way). Counts only mode is split the same way and fits about nine calls on a panel.
+- **Help and setup text** on the Other calls pages describe the new splitting.
+
+## 5.34.1
+
+When an other-calls panel grew too tall to read as a picture (4 calls with many people each), the display on Smart sent it as a classic embed instead, but Discord kept the old picture on the message, so the old card showed above the new text. An edit that falls back to an embed now clears the picture the message had. This is in the shared picture code, so the main panel gets the same fix. To keep a panel a picture, show fewer calls per panel or fewer people per call in Sizes and wording.
+
 ## 5.34.0
 
 With the other-calls panels on, the people in the bot's own call were listed on the main panel and everyone else in the panels under it, in the same style, so you had to look in two places to see who is in voice. Now everyone is listed in one place.

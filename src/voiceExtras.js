@@ -13,7 +13,10 @@ const { log } = require('./logger');
 const store = require('./connectionStore');
 
 const GREEN = 0x57F287;
-const MAX_PANELS = 3, MAX_CALLS = 4, MAX_PEOPLE = 8, COUNTS_PER_PANEL = 10, LABEL_MAX = 24, DEFAULT_LABEL = 'Also in voice';
+const MAX_PANELS = 10, DEFAULT_PANELS = 5, MAX_CALLS = 10, MAX_PEOPLE = 15, LABEL_MAX = 24, DEFAULT_LABEL = 'Also in voice';
+// A panel is split before it gets too big to read. As a picture: Discord shows a picture at most about 550 by 400, so a card taller than
+// 400 / MIN_SMART_SCALE would be shrunk below what Smart display accepts. As text (embed or container) the limit is Discord's text length.
+const PICTURE_MAX_HEIGHT = Math.floor(400 / require('./ui/style').MIN_SMART_SCALE), TEXT_MAX = 3400;
 const REFRESH_MS = 5 * 60_000;   // an unchanged panel is drawn again this often, so the running times stay right
 
 const MODES = {
@@ -44,8 +47,8 @@ function settings(guildId) {
     roles: ids(c.roles, 10),
     skip: ids(c.skip, 25),
     sort: SORTS[c.sort] ? c.sort : 'people',
-    panels: whole(c.panels, 1, MAX_PANELS, MAX_PANELS),
-    calls: whole(c.calls, 1, MAX_CALLS, 3),
+    panels: whole(c.panels, 1, MAX_PANELS, DEFAULT_PANELS),
+    calls: whole(c.calls, 0, MAX_CALLS, 0),   // at most this many calls on a panel; 0 = as many as fit
     people: whole(c.people, 1, MAX_PEOPLE, 4),
     times: c.times !== false,
     label: typeof c.label === 'string' ? c.label.replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX) : '',
@@ -129,14 +132,39 @@ function block(s, c) {
   };
 }
 
-/** The calls split over panels: { pages: [[block]], tail }. A panel holds a few calls; what does not fit becomes one line at the end of the last one. */
-function paginate(s, calls) {
-  const per = s.mode === 'counts' ? COUNTS_PER_PANEL : s.calls, room = per * s.panels;
+/** Will the panels be sent as pictures or as text (a classic embed or a container)? It decides how a panel is filled. */
+function kindOf(guildId) {
+  const look = getGuildConfig(guildId).panelLook;
+  if (look === 'embed' || look === 'container') return 'text';
+  return require('./ui/style').styleFor(guildId, 'posts', true) === 'embed' ? 'text' : 'picture';
+}
+
+const textLength = (blocks, tail) => blocks.reduce((n, c) => n + c.name.length + c.status.length + 6 + c.rows.reduce((m, r) => m + r.name.length + (r.text ? r.text.length + 3 : 0) + 1, 0) + (c.more ? 12 : 0), 0) + (tail ? tail.length : 0);
+
+/**
+ * The calls split over as many panels as they need, up to the server's limit: { pages: [[block]], tail }. A panel is filled until the next
+ * call would make it too big to read (as a picture: too tall; as text: too long), or until it has the number of calls the server allows
+ * on one. What does not fit within the last panel becomes one line at the end of it.
+ *   kind  'picture' or 'text' (see kindOf)
+ */
+function paginate(s, calls, kind = 'picture') {
+  const blocks = calls.map(c => block(s, c));
+  const fits = (list, withTail) => (kind === 'picture' ? extraCard().heightOf(list, withTail) <= PICTURE_MAX_HEIGHT : textLength(list, withTail ? 'x'.repeat(40) : '') <= TEXT_MAX);
   const pages = [];
-  for (let i = 0; i < Math.min(calls.length, room); i += per) pages.push(calls.slice(i, Math.min(i + per, room)).map(c => block(s, c)));
-  const left = calls.slice(room), people = left.reduce((n, c) => n + c.people.length, 0);
+  let current = [], i = 0;
+  for (; i < blocks.length; i++) {
+    const last = pages.length === s.panels - 1;   // the last panel there may be keeps room for the "+ N more" line
+    const full = current.length > 0 && (!fits([...current, blocks[i]], last) || (s.calls > 0 && current.length >= s.calls));
+    if (!full) { current.push(blocks[i]); continue; }
+    if (last) break;
+    pages.push(current); current = [blocks[i]];
+  }
+  if (current.length) pages.push(current);
+  const left = calls.slice(i), people = left.reduce((n, c) => n + c.people.length, 0);
   return { pages, tail: left.length ? `+ ${left.length} more call${left.length === 1 ? '' : 's'} · ${people} ${people === 1 ? 'person' : 'people'}` : null };
 }
+
+const extraCard = () => require('./ui/extraCard');
 
 /** What one panel draws. `position` counts the main panel as number 1. */
 const describe = (s, pages, tail, i) => ({
@@ -199,7 +227,7 @@ async function trim(channel, list, from) {
 async function run(client, guild, { force }) {
   const config = getGuildConfig(guild.id), s = settings(guild.id), saved = config.panelExtraPosts || null;
   const wanted = s.mode !== 'off' && !!config.panelChannelId && !!config.panelMessageId;
-  const { pages, tail } = paginate(s, wanted ? (await listing(guild, s)).calls : []);
+  const { pages, tail } = paginate(s, wanted ? (await listing(guild, s)).calls : [], kindOf(guild.id));
 
   // nothing to show: take down what was posted
   if (!pages.length) {
@@ -277,8 +305,8 @@ function samples() {
 async function preview(guild) {
   const s = settings(guild.id), shown = s.mode === 'off' ? { ...s, mode: 'names' } : s;
   const real = (await listing(guild, shown)).calls, calls = real.length ? real : samples();
-  const { pages, tail } = paginate(shown, calls);
+  const { pages, tail } = paginate(shown, calls, kindOf(guild.id));
   return { sample: !real.length, off: s.mode === 'off', embeds: pages.map((_, i) => embedFor(describe(shown, pages, tail, i))) };
 }
 
-module.exports = { MODES, VISIBILITY, SORTS, MAX_PANELS, MAX_CALLS, MAX_PEOPLE, LABEL_MAX, DEFAULT_LABEL, COUNTS_PER_PANEL, settings, save, canList, collect, listing, foldsMain, paginate, describe, messageFor, signature, sync, preview };
+module.exports = { MODES, VISIBILITY, SORTS, MAX_PANELS, DEFAULT_PANELS, MAX_CALLS, MAX_PEOPLE, LABEL_MAX, DEFAULT_LABEL, settings, save, canList, collect, listing, foldsMain, kindOf, paginate, describe, messageFor, signature, sync, preview };

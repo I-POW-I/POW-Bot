@@ -252,7 +252,7 @@ const extras = () => require('./voiceExtras');
 const pluralOf = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 kit.helpFor('extras', 'Under the main voice panel the bot can post extra panels that list the other calls in the server, so people can see where everyone is. They are separate messages in the same channel: posted when someone is in another call, edited while they are, and deleted when the calls end. While they show, they list the call the bot is in too, so the main panel leaves that call and its people out and keeps its numbers and buttons. When they go away, the main panel is whole again.\n\n**Counts only** shows each call with how many people are in it and how long it has run. **Names** also lists the people.\n\n**Channels shown** decides which calls may be listed. By default only channels that @everyone can see. Pick roles if @everyone sees nothing in your server (a call is listed when at least one role you pick can see it), or pick every channel I can see to include hidden and staff channels. A hidden channel\'s name and who is in it are then shown to everyone who can read the panel channel, so keep that channel private if it matters.\n\nThe call the bot is in is on the main panel, so it is not repeated. Channels I cannot see are never listed. A panel is drawn again when someone joins or leaves, and every few minutes so the times stay right.');
-kit.helpFor('extrasizes', 'How many extra panels there can be (up to three), how many calls fit on one, and how many people are listed in each call. Calls that do not fit become one line at the bottom of the last panel, like "+ 3 more calls · 7 people". A taller panel can be shown as a classic embed instead of a picture when the server follows Display and the picture would be too tall.\n\nTimes switches the time next to each name. The heading is the small label at the top of each panel. Never list these channels takes voice channels or whole categories that the extra panels leave out, like an AFK or staff area.\n\nCounts only mode puts ten calls on a panel and shows no people, so Calls per panel and People per call only apply to Names.');
+kit.helpFor('extrasizes', 'The extra panels are split for you: a panel is filled until the next call would make it too big to read as a picture, then the next panel starts, up to the number of extra panels you allow. Calls that still do not fit become one line at the bottom of the last panel, like "+ 3 more calls · 7 people". When the server shows posts as embeds, or the panel look is an embed or a container, the same splitting is done by length instead.\n\nCalls on each panel can also be capped (for example three), and People per call is how many names each call lists before "+ 2 more". Times switches the time next to each name. The heading is the small label at the top of each panel. Never list these channels takes voice channels or whole categories that the extra panels leave out, like an AFK or staff area.\n\nCounts only mode lists no people, so People per call only applies to Names.');
 
 /** What the extra panels show right now, in words. */
 async function extrasNow(guild, s) {
@@ -301,12 +301,12 @@ async function viewExtraSizes(guild, user, note) {
   return {
     embeds: [kit.screen({ section: 'Voice panel', title: 'Other calls: sizes and wording', state: null, note,
       intro: 'How many extra panels there can be, how much fits on each, and what they say. Calls that do not fit become one line at the end of the last panel.',
-      fields: [['Extra panels', `Up to ${s.panels}`], ['Calls per panel', s.mode === 'counts' ? `${ex.COUNTS_PER_PANEL} (counts only)` : String(s.calls)], ['People per call', s.mode === 'counts' ? 'None (counts only)' : String(s.people)],
+      fields: [['Extra panels', `Up to ${s.panels}`], ['Calls per panel', s.calls ? `At most ${s.calls}` : 'As many as fit'], ['People per call', s.mode === 'counts' ? 'None (counts only)' : String(s.people)],
         ['Times', s.times ? 'Shown next to each name' : 'Hidden'], ['Heading', s.label || `${ex.DEFAULT_LABEL} (default)`], ['Never listed', skip.length ? skip.map(id => `<#${id}>`).join(' ').slice(0, 1000) : 'Nothing left out']] })],
     components: [
       pick('setup:extrasizes:panels', 'How many extra panels at most', upTo(ex.MAX_PANELS), s.panels, (v) => `Up to ${pluralOf(v, 'extra panel', 'extra panels')}`),
-      pick('setup:extrasizes:calls', 'Calls on each panel (names)', upTo(ex.MAX_CALLS), s.calls, (v) => pluralOf(v, 'call on each panel', 'calls on each panel')),
-      pick('setup:extrasizes:people', 'People listed in each call (names)', upTo(ex.MAX_PEOPLE), s.people, (v) => `${pluralOf(v, 'person', 'people')} in each call`),
+      pick('setup:extrasizes:calls', 'Calls on each panel', [0, ...upTo(ex.MAX_CALLS)], s.calls, (v) => (v ? `At most ${pluralOf(v, 'call', 'calls')} on each panel` : 'As many calls as fit on each panel')),
+      pick('setup:extrasizes:people', 'People listed in each call', upTo(ex.MAX_PEOPLE), s.people, (v) => `${pluralOf(v, 'person', 'people')} in each call`),
       (() => { const m = new ChannelSelectMenuBuilder().setCustomId('setup:extrasizes:skip').setPlaceholder('Never list these channels or categories').setChannelTypes(ChannelType.GuildVoice, ChannelType.GuildCategory).setMinValues(0).setMaxValues(25); if (skip.length) m.setDefaultChannels(...skip); return row(m); })(),
       bar({ reset: 'setup:extrasizes:reset', extra: [btn('setup:extrasizes:times', `Times: ${s.times ? 'On' : 'Off'}`, s.times ? ButtonStyle.Success : ButtonStyle.Secondary), btn('setup:extrasizes:label', 'Heading…', ButtonStyle.Primary)], help: 'extrasizes', back: ['extras', 'Back to Other calls'] }),
     ],
@@ -354,7 +354,10 @@ async function handleExtras(interaction, { guild, by, client, page, action }) {
   }
 
   if (action === 'panels') { const n = count(ex.MAX_PANELS); return await apply({ panels: n }, 'Other calls: extra panels', `up to ${n}`, `There can be up to ${pluralOf(n, 'extra panel', 'extra panels')}.`); }
-  if (action === 'calls') { const n = count(ex.MAX_CALLS); return await apply({ calls: n }, 'Other calls: calls per panel', String(n), `${pluralOf(n, 'call fits', 'calls fit')} on each panel (names).`); }
+  if (action === 'calls') {
+    const n = Math.min(Math.max(Number.parseInt(interaction.values?.[0], 10) || 0, 0), ex.MAX_CALLS);   // 0 = as many as fit
+    return await apply({ calls: n }, 'Other calls: calls per panel', n ? String(n) : 'as many as fit', n ? `At most ${pluralOf(n, 'call goes', 'calls go')} on a panel.` : 'A panel takes as many calls as fit, then the next panel starts.');
+  }
   if (action === 'people') { const n = count(ex.MAX_PEOPLE); return await apply({ people: n }, 'Other calls: people per call', String(n), `Up to ${pluralOf(n, 'person is', 'people are')} listed in each call.`); }
   if (action === 'skip') {
     const skip = [...(interaction.channels?.keys() || [])].slice(0, 25);
