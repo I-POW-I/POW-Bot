@@ -1,5 +1,15 @@
 # Changelog
 
+## 5.32.5
+
+My card and the member card were sent as a plain embed instead of a picture for some people. With the display on Smart, a picture that Discord would shrink too small to read is sent as an embed, and the card of someone who is in voice right now was just over that line: it had a "Last in voice: In voice now" field and an "In voice now" line saying the same thing.
+
+- **Member card:** someone who is in voice now no longer gets the "Last in voice" field, because the "In voice now" line below it says it. That is what brings the card under the line, so it stays a picture. People who are not in voice still see "Last in voice".
+- **Screen share:** the field is now called "Screen share time" and shows just the time. It still counts only the time someone else was in the call.
+- **Times of day:** "Usually in voice", "Quietest hours" and "Most active chatting" no longer have the time zone written under them.
+- **Display page:** Showpieces now says what its default does: an image, or an embed when it is too long. Pressing the button to pick Image says "Image, always".
+- **Console:** a slow button or menu is written once per 10 minutes instead of every time, with a count of the ones left out. Answers under 3 seconds are not written at all, because sending a picture to Discord alone takes up to 2 seconds. A click that reaches the bot late, or one that had to be answered automatically after 2 seconds, still shows.
+
 ## 5.32.4
 
 After 5.32.3 the console still got a "voice panel update was slow" line about ten times an hour. Every one was the same thing: sending the panel to Discord took 1.5 to 2.3 seconds while the numbers took about 10 ms and the drawing under 1 s. Sending is a wait on Discord and does not hold the bot up (there were no freeze lines in the same 80 minutes), so it should not be written as a problem.

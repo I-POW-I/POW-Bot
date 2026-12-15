@@ -53,7 +53,18 @@ const answering = (now = Date.now()) => [...inFlight].map(t => ({ what: t.key, m
 /** The slowest kinds of command and button by average time, with at least `min` answers each. */
 const slowest = (limit = 5, min = 3) => [...timings].filter(([, t]) => t.n >= min).map(([what, t]) => ({ what, n: t.n, avg: Math.round(t.sum / t.n), max: t.max })).sort((a, b) => b.avg - a.avg).slice(0, limit);
 
-const SLOW_MS = 1500;          // logged when a click arrives, or is handled, slower than this
+const SLOW_MS = 1500;          // logged when a click reaches the bot later than this (little of Discord's 3 seconds is left)
+const SLOW_HANDLE_MS = 3000;   // or takes longer than this to answer; pictures sent to Discord alone can take 2 seconds, so less is normal
+const REPEAT_MS = 10 * 60_000; // the same button or menu is written once per this long, with a count of the ones left out
+const lastWarn = new Map();
+/** Is this the first slow answer of its kind in a while? Returns how many were left out since the last line, or null when this one is left out too. */
+function warnNow(label, now = Date.now()) {
+  const w = lastWarn.get(label);
+  if (w && now - w.at < REPEAT_MS) { w.skipped++; return null; }
+  if (!w && lastWarn.size >= 200) lastWarn.delete(lastWarn.keys().next().value);
+  lastWarn.set(label, { at: now, skipped: 0 });
+  return w ? w.skipped : 0;
+}
 const ACK_AFTER_MS = 2000;     // a /setup or /owner click still unanswered after this is acknowledged
 const GUARDED = /^(setup|owner):/;
 
@@ -104,13 +115,15 @@ function begin(interaction, label, { ackAfter = ACK_AFTER_MS } = {}) {
     inFlight.delete(token);
     const took = Date.now() - started;
     addTiming(key, took);
-    if (late > SLOW_MS || took > SLOW_MS) {
-      log('WARN', `${label} was slow to answer`, {
+    if (late > SLOW_MS || took > SLOW_HANDLE_MS || ack) {
+      const left = warnNow(label);
+      if (left !== null) log('WARN', `${label} was slow to answer`, {
         guild: interaction.guild?.name || 'DM', user: interaction.user?.tag,
         reachedBotAfter: `${late} ms`, handledIn: `${took} ms`, worstFreezeLately: `${recentFreezeMs()} ms`, ...(ack ? { acknowledged: 'automatically after 2 s' } : {}),
+        ...(left ? { leftOutSinceLastLine: left } : {}),
       });
     }
   };
 }
 
-module.exports = { begin, SLOW_MS, ACK_AFTER_MS, answering, slowest, _timings: timings, _inFlight: inFlight };
+module.exports = { begin, warnNow, SLOW_MS, SLOW_HANDLE_MS, ACK_AFTER_MS, answering, slowest, _timings: timings, _inFlight: inFlight };

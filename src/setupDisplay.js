@@ -31,7 +31,7 @@ function viewDisplay(guild, user, note) {
     forced ? `The bot owner has set this server to **${LABEL[forced]}**, which overrides the choices below.` : null,
   ];
   const fields = [
-    { name: 'Showpieces', value: s.cards ? (s.cards === 'embed' ? 'Embed' : 'Image') : `Image (default)`, inline: true },
+    { name: 'Showpieces', value: s.cards ? (s.cards === 'embed' ? 'Embed' : 'Image, always') : 'Image, or an embed when it is too long (default)', inline: true },
     { name: 'Everything', value: s.all ? LABEL[s.all] : 'Smart (default)', inline: true },
     ...style.AREAS.map(a => ({ name: a.label, value: s[a.key] ? LABEL[s[a.key]] : `Follows everything (${eff(a.key)})`, inline: true })),
   ];

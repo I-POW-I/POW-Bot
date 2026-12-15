@@ -16,7 +16,7 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
-    id: '5.32.0', label: '5.32', covers: ['5.32.4', '5.32.3', '5.32.2', '5.32.1', '5.32.0'], title: 'POW-Bot 5.32 update',
+    id: '5.32.0', label: '5.32', covers: ['5.32.5', '5.32.4', '5.32.3', '5.32.2', '5.32.1', '5.32.0'], title: 'POW-Bot 5.32 update',
     added: [
       'Verification: members can type the code in a form, in a direct message or in the channel',
       'Invite tracking: coming back through any link counts once',

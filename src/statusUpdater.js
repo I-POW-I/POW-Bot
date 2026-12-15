@@ -175,12 +175,13 @@ async function buildMemberEmbed(member, guild, kicker = 'Member') {
       { name: 'Streak', value: `${stats.streak} ${stats.streak === 1 ? 'day' : 'days'}`, inline: true },
       { name: 'Longest streak', value: stats.longest_streak ? `${stats.longest_streak} ${stats.longest_streak === 1 ? 'day' : 'days'}${stats.longest_streak > 1 ? `\n${dayShort(stats.longest_streak_from)} to ${dayShort(stats.longest_streak_to)}` : ''}` : '—', inline: true },
       { name: 'Longest session', value: formatMs(stats.longest_session_ms), inline: true },
-      { name: 'Last in voice', value: live ? 'In voice now' : stats.last_seen ? `<t:${Math.floor(stats.last_seen / 1000)}:R>` : '—', inline: true },
     );
+    // someone in voice right now sees that in the "In voice now" line below, so this field only shows for those who are not
+    if (!live) fields.push({ name: 'Last in voice', value: stats.last_seen ? `<t:${Math.floor(stats.last_seen / 1000)}:R>` : '—', inline: true });
     if (stats.top_channel) fields.push({ name: 'Top channel', value: stats.top_channel, inline: true });
     if (stats.busiest_day) fields.push({ name: 'Busiest day', value: `${dayNice(stats.busiest_day)}\n${formatMs(stats.busiest_day_ms)}`, inline: true });
     if (stats.stream_ms > 0) fields.push({ name: 'Time streaming', value: `${formatMs(stats.stream_ms)}${stats.total_ms > 0 ? ` · ${Math.min(100, Math.round(stats.stream_ms / stats.total_ms * 100))}%` : ''}\n${stats.stream_count} ${stats.stream_count === 1 ? 'stream' : 'streams'}`, inline: true });
-    if (stats.stream_shared_ms > 0) fields.push({ name: 'Screen share with others', value: `${formatMs(stats.stream_shared_ms)}\nsomeone else in the call`, inline: true });
+    if (stats.stream_shared_ms > 0) fields.push({ name: 'Screen share time', value: formatMs(stats.stream_shared_ms), inline: true });
   } else {
     embed.setDescription('No voice time recorded yet.');
   }
@@ -215,14 +216,14 @@ async function buildMemberView(member, guild, kicker = 'Member', viewerId = null
     const span = (start, len) => `${tz.hourLabel(start, clock)} to ${tz.hourLabel((start + len) % 24, clock)}`;
     const profile = await vs.hourlyProfile(guild, member.id, Date.now(), zone);
     if (vs.enough(profile)) {
-      fields.push({ name: 'Usually in voice', value: `${span(vs.window(profile.hours, 3), 3)}\n*${tz.labelOf(zone)}*`, inline: true },
-        { name: 'Quietest hours', value: `${span(vs.window(profile.hours, 6, false), 6)}\n*${tz.labelOf(zone)}*`, inline: true });
+      fields.push({ name: 'Usually in voice', value: span(vs.window(profile.hours, 3), 3), inline: true },
+        { name: 'Quietest hours', value: span(vs.window(profile.hours, 6, false), 6), inline: true });
       const chart = await require('./ui/charts').hoursChart(profile.hours, tz.labelOf(zone));
       view.embeds.push(new EmbedBuilder().setColor(embed.data.color || 0x5865F2).setImage('attachment://active-hours.png'));
       view.files.push(new AttachmentBuilder(chart, { name: 'active-hours.png' }));
     }
     const chat = await vs.chatHours(guild, member.id, Date.now(), zone);
-    if (chat) fields.push({ name: 'Most active chatting', value: `${span(vs.window(chat.hours, 3), 3)}\n*${tz.labelOf(zone)}*`, inline: true });
+    if (chat) fields.push({ name: 'Most active chatting', value: span(vs.window(chat.hours, 3), 3), inline: true });
     const t = await vs.totals(guild.id, member.id), show = (ms) => (ms > 0 ? `${formatMs(ms)}${t.voiceMs > 0 ? ` · ${Math.min(100, Math.round(ms / t.voiceMs * 100))}%` : ''}` : 'None');
     if (profile.total > 0 || t.stretches > 0) {
       fields.push({ name: 'Time muted', value: show(t.muted), inline: true }, { name: 'Time deafened', value: show(t.deafened), inline: true });
