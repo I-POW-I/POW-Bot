@@ -197,7 +197,7 @@ async function handle(client, sub, items) {
       else if (why) error = `${why}.`;
       else {
         for (const item of toPost) {
-          try { await channel.send(build(sub, item)); posted++; await sleep(TIMING.betweenPosts); }
+          try { const out = build(sub, item); await channel.send(out); posted++; require('./botLog').note(channel.guild, 'autoFeed', { channelId: channel.id, title: 'Feed item posted', message: out, fields: [{ name: 'Feed', value: sub.label || String(sub.id) }, { name: 'Item', value: item.title || '—', inline: false }] }); await sleep(TIMING.betweenPosts); }
           catch (err) { error = PROBLEMS[err?.code] ? `I could not post: ${PROBLEMS[err.code]}.` : 'Discord would not take a post.'; log('WARN', 'Could not post a feed item', { tag: 'FEEDS', feed: sub.id, err }); break; }
         }
       }

@@ -106,7 +106,8 @@ async function isReturning(guildId, userId) {
 async function postTo(guild, channelId, payload, label) {
   const channel = await guild.channels.fetch(channelId).catch(() => null);
   if (!channel?.isTextBased() || !hasContent(payload)) return;
-  await channel.send(payload).catch(err => log('WARN', `Failed to send the ${label} post`, { guild: guild.name, err }));
+  const sent = await channel.send(payload).then(() => true).catch(err => { log('WARN', `Failed to send the ${label} post`, { guild: guild.name, err }); return false; });
+  if (sent) require('./botLog').note(guild, 'autoWelcome', { channelId: channel.id, title: `${label} post`, message: payload, fields: [{ name: 'Channel', value: `<#${channel.id}>` }] });
 }
 
 async function onJoin(member) {

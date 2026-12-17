@@ -183,19 +183,22 @@ function consoleLines(d) {
 /**
  * Record a change: who did what, where. Shows in the console, in /owner audit,
  * in the breadcrumb timeline, and (if enabled) in your private alert channel.
- * @param {{ action: string, actor?: any, guild?: any, details?: string }} entry
+ * A change made in a server also goes to that server's Bot settings changes log, if staff switched that kind on (src/botLog.js).
+ * `content` is the text that was posted or written, `before` what it said before: both only go to the server's Bot logs, not the console.
+ * @param {{ action: string, actor?: any, guild?: any, details?: string, content?: string, before?: string }} entry
  */
 let lastActorId = null;
 /** Who made the change that is being logged right now (read synchronously by the alert rules). */
 const auditActorId = () => lastActorId;
 
-function audit({ action, actor, guild, details }) {
+function audit({ action, actor, guild, details, content, before }) {
   try {
     const actorName = actor?.tag || actor?.username || (typeof actor === 'string' ? actor : null);
     const guildName = guild?.name || (typeof guild === 'string' ? guild : null);
     addBreadcrumb('change', `${action}${details ? ' — ' + details : ''}${actorName ? ` (${actorName})` : ''}`);
     try { require('./globalConfig').pushAudit({ action, actor: actorName, actorId: actor?.id || null, guild: guildName, details: details || null }); } catch (_) {}
     lastActorId = actor?.id || null;
+    try { require('./botLog').fromAudit({ action, actor, guild, details, content, before }); } catch (_) { /* the server's own log is best-effort */ }
     require('./logger').log('AUDIT', action, { by: actorName, guild: guildName, ...(details ? { details } : {}) });
   } catch (_) { /* auditing must never break the action it records */ }
 }

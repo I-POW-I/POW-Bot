@@ -706,7 +706,8 @@ async function exportOf(guild, { position = null, status = null } = {}) {
 }
 
 async function logEvent(guild, st, event, { text, colour = 0x5865F2 }) {
-  if (!eventOn(st, event) || !st.logChannelId) return;
+  require('./botLog').note(guild, 'useApply', { title: `Application ${event}`, text: String(text || '').slice(0, 1500) });   // the Bot activity log, if the server switched it on
+  if (!eventOn(st, event) || !st.logChannelId || !require('./logs').enabled(guild.id, 'useApply')) return;   // the Bot activity switch also covers this page's log
   const ch = guild.channels.cache.get(st.logChannelId);
   if (!ch?.isTextBased()) return;
   await ch.send({ embeds: [new EmbedBuilder().setColor(colour).setAuthor({ name: `Applications · ${EVENTS[event] || event}` }).setDescription(clip(text, 3000)).setTimestamp()], allowedMentions: { parse: [] } }).catch(err => log('WARN', 'Application log not sent', { guild: guild.name, err }));

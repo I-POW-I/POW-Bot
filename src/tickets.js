@@ -601,7 +601,8 @@ function transcriptChannelFor(guild, st, cat = null) {
 }
 
 async function logEvent(guild, st, event, { ticket, text, colour = 0x5865F2, files = [], by = null }) {
-  if (!eventOn(st, event)) return;
+  require('./botLog').note(guild, 'useTicket', { title: `Ticket ${ticket ? String(ticket.number).padStart(4, '0') : ''} ${EVENTS[event] || event}`.replace(/\s+/g, ' ').trim(), text: clip(text, 1500) });   // the Bot activity log, if the server switched it on
+  if (!eventOn(st, event) || !require('./logs').enabled(guild.id, 'useTicket')) return;   // the Bot activity switch also covers this page's log
   const ch = logChannelFor(guild, st, event, ticket);
   if (!ch) return;
   const e = new EmbedBuilder().setColor(colour).setAuthor({ name: `Tickets · ${EVENTS[event] || event}` }).setDescription(clip(text, 3000)).setTimestamp();

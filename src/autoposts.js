@@ -50,7 +50,10 @@ function payload(p, guild) {
 async function send(guild, p) {
   const ch = await guild.channels.fetch(p.channel_id).catch(() => null);
   if (!ch?.isTextBased()) throw new Error('the channel is gone');
-  await ch.send(payload(p, guild)); return ch;
+  const out = payload(p, guild);
+  await ch.send(out);
+  require('./botLog').note(guild, 'autoPost', { channelId: ch.id, title: 'Auto post sent', message: out, fields: [{ name: 'Channel', value: `<#${ch.id}>` }] });
+  return ch;
 }
 
 async function runDue(client, now = Date.now()) {

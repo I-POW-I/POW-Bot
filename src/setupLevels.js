@@ -153,7 +153,7 @@ function samplePng(guild, user, s) {
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
-  const done = (what, details) => audit({ action: `Setup: levels, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: levels, ${what}`, actor: by, guild, details, content });
   const show = async (view) => respond(interaction, await view);
   const main = (note) => show(viewMain(guild, by, note)), earn = (note) => show(viewEarn(guild, by, note)), ann = (note) => show(viewAnnounce(guild, by, note));
   const rew = (note, page = 0) => show(viewRewards(guild, by, note, page)), card = (note) => show(viewCard(guild, by, note)), mem = (note) => show(viewMembers(guild, by, note));
@@ -207,7 +207,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     await interaction.deferUpdate();
     const t = interaction.fields.getTextInputValue('t').trim();
     if (!t) return ann(noteBad('The message cannot be empty. To stop level-up messages, set Where to Nowhere.'));
-    save({ text: t }); done('level-up message'); return ann(noteGood('Saved.'));
+    save({ text: t }); done('level-up message', null, t); return ann(noteGood('Saved.'));
   }
   if (action === 'annprev') {
     const text = s.text.replace(/\{(user|mention|level|server)\}/g, (_, k) => ({ user: interaction.member?.displayName || by.username, mention: `<@${by.id}>`, level: '7', server: guild.name }[k]));

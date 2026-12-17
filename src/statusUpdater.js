@@ -353,9 +353,11 @@ async function updateGuildPanel(client, guild) {
       setGuildConfig(guild.id, { panelMessageId: fresh.id });
       if (config.panelPin && !repostMs) await fresh.pin().catch(() => {});
       await message.delete().catch(() => {});
+      require('./botLog').note(guild, 'autoPanel', { channelId: channel.id, title: 'Voice status panel posted again', fields: [{ name: 'Channel', value: `<#${channel.id}>` }] });
       return finish();
     }
     await message.edit(payload);
+    require('./botLog').note(guild, 'autoPanel', { channelId: channel.id, title: 'Voice status panel updated', fields: [{ name: 'Channel', value: `<#${channel.id}>` }] });
     return finish();
   } catch (err) {
     // The channel (10003) or the message (10008) was deleted in Discord. Forget it, so the bot stops trying every minute; /setup > Voice panel shows "Not posted" and can post it again.

@@ -177,6 +177,7 @@ async function runGuild(guild, now = Date.now()) {
     if (!people.length) return 0;
     const payload = await buildPost(guild, people);
     await channel.send(payload);
+    require('./botLog').note(guild, 'autoPost', { channelId: channel.id, title: 'Birthday post', message: payload, fields: [{ name: 'People', value: String(people.length) }, { name: 'Channel', value: `<#${channel.id}>` }] });
     for (const p of people) await database.run('UPDATE birthdays SET last_year = ? WHERE guild_id = ? AND user_id = ?', [p.year, guild.id, p.row.user_id]);
     const birthdayRole = s.roleOn && guild.roles?.cache?.get?.(s.roleId);
     if (s.roleOn && !(birthdayRole && require('./roleGuard').powerful(birthdayRole).length)) for (const p of people) { try { await p.member.roles.add(s.roleId, 'Birthday role'); await database.run('UPDATE birthdays SET role_until = ? WHERE guild_id = ? AND user_id = ?', [now + ROLE_MS, guild.id, p.row.user_id]); } catch (err) { log('WARN', 'Could not give the birthday role', { guild: guild.name, err }); } }

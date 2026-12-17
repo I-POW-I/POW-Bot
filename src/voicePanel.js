@@ -51,6 +51,7 @@ function connect(guild, channel, member, client) {
     require('./presence').refresh(client);
     require('./callCard').post(guild, channel).catch(() => {});   // the control card in the call's chat, if the server turned it on
     log('VOICE', 'Joined channel', { guild: guild.name, channel: channel.name, by: member.user.tag });
+    require('./botLog').note(guild, 'useVoice', { user: member.user, member, title: 'Bot told to join a voice channel', fields: [{ name: 'Channel', value: `<#${channel.id}>` }] });
     return { ok: true, text: `Joined **${channel.name}**.` };
   } catch (err) {
     log('WARN', 'Could not join a voice channel', { guild: guild.name, err });
@@ -202,6 +203,7 @@ async function button(interaction, client) {
       const entry = disconnect(guild);
       require('./presence').refresh(client);
       log('VOICE', 'Left via panel', { guild: guild.name, by: member.user.tag });
+      require('./botLog').note(guild, 'useVoice', { user: member.user, member, title: 'Bot told to leave the voice channel', fields: [{ name: 'Channel', value: entry?.channelName || '—' }] });
       await interaction.update(done('Disconnected', `Left **${entry?.channelName || 'the voice channel'}**.`));
       return refreshPanel(client);
     }

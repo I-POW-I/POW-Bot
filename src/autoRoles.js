@@ -27,7 +27,7 @@ const said = new Map();   // "guild:user:reason" → when it was last written to
 expiry.track('autoRoles.said', said, { stale: expiry.olderThan(60 * 60_000) });
 
 async function logLine(guild, s, key, vars, once = null) {
-  if (!s.logChannelId) return;
+  if (!s.logChannelId || !require('./logs').enabled(guild.id, 'useRoles')) return;   // the same on/off switch as every other log (/setup > Logs > Bot activity)
   if (once) { if (said.has(once)) return; said.set(once, Date.now()); }
   const ch = guild.channels.cache.get(s.logChannelId) || await guild.channels.fetch(s.logChannelId).catch(() => null);
   if (!ch?.isTextBased()) return;
@@ -43,6 +43,7 @@ async function giveNow(member, ids, s, why = '') {
   if (!usable.length) return [];
   try { await member.roles.add(usable, 'Auto roles'); }
   catch (err) { log('WARN', 'Could not give the join roles', { guild: guild.name, err }); await logLine(guild, s, 'autorole.failed', { user: `<@${member.id}>`, role: mention(usable) }); return []; }
+  require('./botLog').note(guild, 'useRoles', { user: member.user, member, title: 'Auto roles given', fields: [{ name: 'Roles', value: mention(usable) }, ...(why ? [{ name: 'Why', value: why }] : [])] });
   await logLine(guild, s, 'autorole.gave', { user: `<@${member.id}>`, role: mention(usable), why: why ? ` (${why})` : '' });
   return usable;
 }

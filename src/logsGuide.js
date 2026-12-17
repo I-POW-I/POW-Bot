@@ -9,7 +9,7 @@ const logs = require('./logs');
 const { getLogChannel } = require('./guildConfig');
 
 /** The logs most servers want first, in the order they are offered. */
-const RECOMMENDED = ['modlog', 'messages', 'members', 'server', 'protect'];
+const RECOMMENDED = ['modlog', 'messages', 'members', 'server', 'protect', 'botset'];
 
 const NEEDS = [[F.ViewChannel, 'View Channel'], [F.SendMessages, 'Send Messages'], [F.EmbedLinks, 'Embed Links']];
 
@@ -34,7 +34,7 @@ function check(guild) {
       const missing = needs.filter(([flag]) => !have?.has(flag)).map(([, name]) => name);
       if (missing.length) problems.push({ text: `I can't post in ${channel} (**${t.label}**): I'm missing **${missing.join(', ')}** there.`, fix: `Channel settings, Permissions: add my role and allow ${missing.join(', ')}. Or pick a different channel for this log.` });
     }
-    const kinds = (logs.EVENTS[t.key] || []).filter(k => k.key !== 'botOwn');
+    const kinds = (logs.EVENTS[t.key] || []).filter(k => !k.quiet);
     if (kinds.length && !kinds.some(k => logs.enabled(guild.id, k.key))) {
       problems.push({ text: `Every kind of event in **${t.label}** is switched off, so ${channel} stays empty.`, fix: 'Open the log and switch kinds on, or apply the **Standard** set under More options, Ready-made sets.' });
     }
@@ -44,7 +44,7 @@ function check(guild) {
   }
 
   if (!withChannel.length) {
-    tips.push('Nothing is logged yet. Most servers start with **Moderation actions**, **Message logs**, **Member join/leave**, **Server changes** and **Bot protection**.');
+    tips.push('Nothing is logged yet. Most servers start with **Moderation actions**, **Message logs**, **Member join/leave**, **Server changes**, **Bot protection** and **Bot settings changes** (who changed the bot settings).');
     tips.push('**Set up for me** makes a private Logs category with those channels. Only administrators and the roles you pick can read them.');
   } else {
     const missing = RECOMMENDED.filter(k => !getLogChannel(guild.id, k) && !(k === 'protect' && getLogChannel(guild.id, 'modlog')));

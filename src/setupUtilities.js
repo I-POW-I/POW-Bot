@@ -163,7 +163,7 @@ function viewSticky(guild, user, note) {
 
 async function handleSticky(interaction, { guild, by, action, arg }) {
   const show = (note) => respond(interaction, viewSticky(guild, by, note));
-  const done = (what, d) => audit({ action: `Setup: sticky messages, ${what}`, actor: by, guild, details: d });
+  const done = (what, d, content) => audit({ action: `Setup: sticky messages, ${what}`, actor: by, guild, details: d, content });
   if (!action) { await interaction.deferUpdate(); return show(); }
   if (action === 'add') {
     const ch = interaction.channels.first(), missing = missingIn(ch, guild, ['ViewChannel', 'SendMessages', 'EmbedLinks']);
@@ -177,7 +177,7 @@ async function handleSticky(interaction, { guild, by, action, arg }) {
     const r = sticky.setItem(guild.id, ch.id, interaction.fields.getTextInputValue('t'));
     if (!r.ok) return show(noteBad(r.error));
     const msg = await sticky.repost(guild, ch.id);
-    done('saved', `#${ch.name}`); return show(msg ? noteGood(`Posted at the bottom of ${ch}. It stays there.`) : noteBad(`Saved, but I could not post in ${ch}. Check my permissions there.`));
+    done('saved', `#${ch.name}`, interaction.fields.getTextInputValue('t')); return show(msg ? noteGood(`Posted at the bottom of ${ch}. It stays there.`) : noteBad(`Saved, but I could not post in ${ch}. Check my permissions there.`));
   }
   if (action === 'del') {
     await interaction.deferUpdate();

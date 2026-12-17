@@ -401,7 +401,7 @@ const GROUPS = {
   welcome:    { label: 'Welcome and leave', desc: 'Welcome and leave posts, the welcome DM and roles given on join', has: (k) => /^(welcome|leave)[A-Z]/.test(k) },
   protection: { label: 'Protection', desc: 'AutoMod, raid protection and anti-nuke settings', has: only('automod', 'raid', 'nukeEnabled', 'nukeLevel', 'nukeResponse', 'nukeRestore', 'nukeLimits', 'snapshotsOn', 'snapshotHours', 'nukeSnapFirst'),
     strip: { automod: ['caught'], raid: ['active', 'until', 'startedBy', 'startedAt', 'invitesPausedByUs', 'caught', 'raids'] } },
-  logs:       { label: 'Logs', desc: 'Which logs are on and where they go', has: only('logChannels', 'logRoutes', 'logOff', 'logIncludeOwn', 'logWhoOff', 'logBotMessages', 'logIgnoreChannelIds', 'logIgnoreRoleIds', 'logsClarified', 'otherLogOff', 'profileLogOff', 'voiceKindsSplit') },
+  logs:       { label: 'Logs', desc: 'Which logs are on and where they go', has: only('logChannels', 'logRoutes', 'logOff', 'logIncludeOwn', 'logQuietOn', 'logWhoOff', 'logBotMessages', 'logIgnoreChannelIds', 'logIgnoreRoleIds', 'logsClarified', 'otherLogOff', 'profileLogOff', 'voiceKindsSplit') },
   look:       { label: 'Look and wording', desc: 'Images or embeds, the accent colour and any messages you reworded', has: only('uiStyle', 'accent', 'messageOverrides') },
   tempvoice:  { label: 'Join to create', desc: 'Voice room names, limits and blocked words', has: only('tempVoice'), strip: { tempVoice: ['rooms'] } },
   digest:     { label: 'Staff digest', desc: 'The weekly summary for staff', has: only('digestOn', 'digestChannelId', 'digestDay', 'digestHour') },

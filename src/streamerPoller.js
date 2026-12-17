@@ -182,6 +182,7 @@ async function checkSubscriptionLocked(client, sub) {
          WHERE id = ?`,
         [message.id, reason === 'new' ? Date.now() : null, status.title, Date.now(), sub.id]
       );
+      require('./botLog').note(guild, 'autoLive', { channelId: channel.id, message: { embeds: [buildLiveEmbed(sub.platform, sub, status)] }, title: `${sub.display_name || sub.username} ${reason === 'new' ? 'went live' : 'is live (post made again)'}`, fields: [{ name: 'Platform', value: NAMES[sub.platform] || String(sub.platform) }, { name: 'Channel', value: `<#${channel.id}>` }, ...(status.title ? [{ name: 'Title', value: status.title, inline: false }] : [])] });
     } catch (err) {
       // a channel that was deleted would otherwise be reported again every minute for as long as the stream lasts
       throttleLog(`post:${sub.id}`, `Failed to post live notification for ${sub.display_name || sub.username}`, { guild: sub.guild_id, err });

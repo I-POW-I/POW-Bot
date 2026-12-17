@@ -57,9 +57,11 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'edit') { if (!messages.setting(arg).serversMayChange) return show(viewMessage(guild, arg, noteBad('The bot owner has locked this message.'))); return interaction.showModal(modal(guild, arg)); }
   if (action === 'save') {
     if (!messages.setting(arg).serversMayChange) return show(viewMessage(guild, arg, noteBad('The bot owner has locked this message.')));
+    const was = messages.serverText(guild.id, arg) || messages.ownerText(arg);
     const res = messages.setServerText(guild.id, arg, interaction.fields.getTextInputValue('title'), interaction.fields.getTextInputValue('body'));
     if (!res.ok) return show(viewMessage(guild, arg, noteBad(res.error)));
-    audit({ action: 'Setup: message wording changed', actor: by, guild, details: messages.get(arg).label });
+    audit({ action: 'Setup: message wording changed', actor: by, guild, details: messages.get(arg).label,
+      content: `**${interaction.fields.getTextInputValue('title')}**\n${interaction.fields.getTextInputValue('body')}`, before: `**${was?.title || ''}**\n${was?.body || ''}` });
     await refreshPosted(guild, arg);
     const bad = messages.unknownVars(arg, interaction.fields.getTextInputValue('title'), interaction.fields.getTextInputValue('body'));
     return show(viewMessage(guild, arg, noteGood(`Saved.${bad.length ? ` ${bad.map(v => `\`{${v}}\``).join(', ')} is not available here and will show as blank.` : ''}`)));

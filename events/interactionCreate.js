@@ -40,6 +40,20 @@ const BUTTON_LABELS = {
   bot_leaderboard: 'Leaderboard', bot_info: 'Leaderboard',
 };
 
+/** A button, menu or form id as staff read it: long numbers (channel and user ids) are cut to "…". */
+const idLabel = (id) => String(id || '').replace(/:\d{15,}/g, ':…').slice(0, 200);
+
+/** The Commands log entry for a button, dropdown menu or pop-up form (never the /owner screens, never what was typed or picked). Does not wait: the screen must not be held up. */
+function useLogFor(client, interaction) {
+  try {
+    const id = String(interaction.customId || '');
+    if (!interaction.guild || !id || id.startsWith('owner:')) return;
+    if (interaction.isButton()) writeUseLog(client, interaction, 'cmdButton', 0x9C59D1, `Button: ${BUTTON_LABELS[id] || idLabel(id)}`);
+    else if (interaction.isAnySelectMenu?.()) writeUseLog(client, interaction, 'cmdSelect', 0x3498DB, `Menu: ${idLabel(id)}`, [{ name: 'Choices made', value: String(interaction.values?.length ?? 0), inline: true }]);
+    else if (interaction.isModalSubmit?.()) writeUseLog(client, interaction, 'cmdForm', 0x1ABC9C, `Form: ${idLabel(id)}`);
+  } catch { /* the command log is never allowed to hold anything up */ }
+}
+
 /** Write one line to the server's command or button log, if the server has that log switched on. A log that cannot be written never fails the command. */
 async function writeUseLog(client, interaction, type, colour, title, extra = []) {
   if (!interaction.guild) return;
@@ -64,6 +78,11 @@ async function handle(interaction, client) {
       if (cmd?.autocomplete) { try { await cmd.autocomplete(interaction, client); } catch { /* suggestions are best-effort */ } }
       return;
     }
+
+    // Every button, dropdown menu and pop-up form of this bot goes to the server's Commands log (each kind has its own switch). It is written before the
+    // screen that handles it runs, so the screens that answer on their own (/setup, tickets, applications, role menus...) are covered too.
+    // Only which one it was is written: never what was typed into a form or picked in a menu.
+    useLogFor(client, interaction);
 
     for (const load of DELEGATES) {
       if (await load()(interaction, client)) return;
@@ -129,7 +148,6 @@ async function handle(interaction, client) {
     if (interaction.customId.startsWith('patch:') && await require('../src/patchReader').handle(interaction)) return;
 
     log('INFO', `Button: ${interaction.customId}`, { user: interaction.user.tag, guild: interaction.guild?.name || 'DM' });
-    if (!String(interaction.customId).startsWith('owner:')) await writeUseLog(client, interaction, 'cmdButton', 0x9C59D1, `Button: ${BUTTON_LABELS[interaction.customId] || interaction.customId}`);
     if (await require('../src/voicePanel').handle(interaction, client)) return;
 }
 
@@ -198,6 +216,7 @@ module.exports = {
   name: Events.InteractionCreate,
   once: false,
   _writeUseLog: writeUseLog,
+  _useLogFor: useLogFor,
 
   async execute(interaction, client) {
     if (!(await passesGlobalGates(interaction))) return;

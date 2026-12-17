@@ -115,7 +115,7 @@ async function preview(interaction, guild) {
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
-  const done = (what, details) => audit({ action: `Setup: birthdays, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: birthdays, ${what}`, actor: by, guild, details, content });
   const main = async (note) => respond(interaction, await viewMain(guild, by, note));
   const post = (note) => respond(interaction, viewPost(guild, note));
   const roleView = (note) => respond(interaction, viewRole(guild, note));
@@ -186,10 +186,10 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'ctm') {
     const rawAccent = text('accent'), accent = rawAccent ? cards.parseColour(rawAccent) : null;
     if (rawAccent && !accent) return post(noteBad('That is not a colour. Use a hex code such as `#F5B642`.'));
-    patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent }); done('post message and image');
+    patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent }); done('post message and image wording', null, [text('title') && `**${text('title')}**`, text('subtitle'), text('message')].filter(Boolean).join('\n'));
     return post(noteGood('Saved. Press **Preview** to see it.'));
   }
-  if (action === 'etm') { patch({ [k.embedTitle]: text('title'), [k.embedText]: text('text'), [k.embedFooter]: text('footer') }); done('post embed'); return post(noteGood('Saved. Press **Preview** to see it.')); }
+  if (action === 'etm') { patch({ [k.embedTitle]: text('title'), [k.embedText]: text('text'), [k.embedFooter]: text('footer') }); done('post embed wording', null, [text('title') && `**${text('title')}**`, text('text'), text('footer') && `-# ${text('footer')}`].filter(Boolean).join('\n')); return post(noteGood('Saved. Press **Preview** to see it.')); }
 
   // Role
   if (action === 'role') {

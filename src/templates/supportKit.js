@@ -74,7 +74,7 @@ const SEE = bits('ViewChannel', 'ReadMessageHistory');
 const SEE_AND_TALK = bits('ViewChannel', 'ReadMessageHistory', 'SendMessages', 'SendMessagesInThreads', 'AddReactions', 'EmbedLinks', 'AttachFiles', 'Connect', 'Speak');
 const QUIET = bits('SendMessages', 'SendMessagesInThreads', 'CreatePublicThreads', 'CreatePrivateThreads');
 
-/** The 16 log channels and the kinds of event each one gets. Every kind in src/logs.js has to be in exactly one of them. */
+/** The 17 log channels and the kinds of event each one gets. Every kind in src/logs.js has to be in exactly one of them. */
 const LOGS = [
   { name: 'voice-activity',     topic: 'Who joins, leaves and moves around in voice.', kinds: ['vcJoin', 'vcLeave', 'vcMove'] },
   { name: 'voice-moderation',   topic: 'Voice channel kicks, moves by staff, server mutes and deafens.', kinds: ['vcKick', 'vcModMove', 'vcMute', 'vcDeafen'] },
@@ -90,13 +90,14 @@ const LOGS = [
   { name: 'automod-protection', topic: 'What AutoMod, raid protection and anti-nuke caught.', kinds: ['botAutomod', 'botRaid', 'botNuke', 'verifyRaid'] },
   { name: 'check-point',        topic: 'Anyone who posted in the Do not post channel.', kinds: ['botTrap'] },
   { name: 'mod-cases',          topic: 'Every warning, timeout, kick and ban, with its case number.', kinds: ['caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther'] },
-  { name: 'commands-used',      topic: 'Slash commands and buttons people used.', kinds: ['cmdSlash', 'cmdButton'] },
-  { name: 'pow-bot-own',        topic: 'Changes the bot made itself.', kinds: ['botOwn'] },
+  { name: 'commands-used',      topic: 'Slash commands and buttons people used.', kinds: ['cmdSlash', 'cmdButton', 'cmdSelect', 'cmdForm'] },
+  { name: 'bot-settings',       topic: 'Who changed a bot setting, a feature switch or who can do what.', kinds: ['setSetup', 'setAccess', 'setFeature', 'setLogs', 'setProtect', 'setTemplate', 'setFeeds'] },
+  { name: 'bot-activity',       topic: 'What people did with the bot, and what the bot did by itself.', kinds: ['useGiveaway', 'useSuggest', 'useTicket', 'useApply', 'useRoles', 'useInvites', 'useVoice', 'useBuilder', 'autoStat', 'autoRoom', 'autoPanel', 'autoLive', 'autoFeed', 'autoPost', 'autoWelcome'] },
 ];
 const logName = (l) => `${A}${l.name}`;
 
-/** Where each of the eight log types goes when one of its kinds has no channel of its own. */
-const LOG_TYPE_HOME = { voice: 'voice-activity', messages: 'message-deletes', members: 'kicks-bans', verify: 'joins-leaves', server: 'server-changes', modlog: 'mod-cases', commands: 'commands-used', protect: 'automod-protection' };
+/** Where each of the ten log types goes when one of its kinds has no channel of its own. */
+const LOG_TYPE_HOME = { voice: 'voice-activity', messages: 'message-deletes', members: 'kicks-bans', verify: 'joins-leaves', server: 'server-changes', modlog: 'mod-cases', commands: 'commands-used', protect: 'automod-protection', botset: 'bot-settings', bot: 'bot-activity' };
 
 const FORUM_HELP = [
   { name: 'Question', emoji: '❓' }, { name: 'Setup', emoji: '🛠' }, { name: 'Permissions', emoji: '🔑' }, { name: 'Other', emoji: '💭' },

@@ -406,7 +406,7 @@ async function reviewPreview(guild, st, by) {
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
-  const done = (what, details) => audit({ action: `Setup: applications, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: applications, ${what}`, actor: by, guild, details, content });
   const st = () => A.settings(guild.id);
   const patch = (obj) => A.save(guild.id, obj);
   const main = async (note) => respond(interaction, viewMain(guild, by, note));
@@ -654,7 +654,7 @@ async function handle(interaction, { guild, by, action, arg }) {
       setPanel(arg, { buttons: interaction.values.map(k => keep.get(k) || { position: k }) }); done('panel buttons', arg); return panels(arg, noteGood(panel.messageId ? 'Saved. Press **Update post** to change the posted panel.' : 'Saved.'));
     }
     if (action === 'qtx') return interaction.showModal(textModal(panel));
-    if (action === 'qtxm') { setPanel(arg, { title: text('title'), text: text('text'), footer: text('footer'), placeholder: text('placeholder') }); done('panel wording', arg); return panels(arg, noteGood('Saved. Press Preview to see it.')); }
+    if (action === 'qtxm') { setPanel(arg, { title: text('title'), text: text('text'), footer: text('footer'), placeholder: text('placeholder') }); done('panel wording', arg, [text('title') && `**${text('title')}**`, text('text'), text('footer') && `-# ${text('footer')}`].filter(Boolean).join('\n')); return panels(arg, noteGood('Saved. Press Preview to see it.')); }
     if (action === 'look') return respond(interaction, viewLook(guild, arg));
     if (action === 'pbtn') return respond(interaction, viewPanelButtons(guild, arg));
     if (action === 'qpv') { const out = A.panelMessage(guild, st(), panel, true); return interaction.reply(eph({ ...out.send, ...(out.container ? {} : { content: '**Preview.** The buttons do nothing here.' }) })); }

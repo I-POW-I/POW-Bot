@@ -126,7 +126,7 @@ const viewConfirm = (title, yes, no, text) => ({ embeds: [screen({ section: SECT
 const VIEWS = { builder: (guild, user, note) => viewMain(guild, null, note) };
 
 async function handle(interaction, { guild, by, action, arg }) {
-  const done = (what, details) => audit({ action: `Setup: message builder, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: message builder, ${what}`, actor: by, guild, details, content });
   const text = (id) => interaction.fields.getTextInputValue(id).trim();
   const upd = () => interaction.deferUpdate();
   const show = (view) => respond(interaction, view);
@@ -147,7 +147,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'txt') return interaction.showModal(textModal(item));
   if (action === 'txtm') {
     const name = text('name'); if (!name) return main(key, noteBad('A message needs a name.'));
-    B.update(guild.id, key, { name, title: text('title'), text: text('text'), footer: text('footer') }); done('wording', name); return main(key, noteGood('Saved. Press Preview to see it.' + (item.messageId ? ' Use Post > Update post to change the posted message.' : '')));
+    B.update(guild.id, key, { name, title: text('title'), text: text('text'), footer: text('footer') }); done('wording', name, [text('title') && `**${text('title')}**`, text('text'), text('footer') && `-# ${text('footer')}`].filter(Boolean).join('\n')); return main(key, noteGood('Saved. Press Preview to see it.' + (item.messageId ? ' Use Post > Update post to change the posted message.' : '')));
   }
   if (action === 'pv') { const out = B.build(guild, item, { preview: true }); return interaction.reply(eph(out.send)); }
   if (action === 'dup') {
@@ -209,7 +209,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'go') {
     if ((item.buttons || []).some(b => b.kind === 'role' && !b.roleId)) return show(viewPost(guild, key));
     await upd(); const r = await B.post(guild, key); if (!r.ok) return show(viewPost(guild, key, noteBad(r.text)));
-    done('posted', item.name); return show(viewPost(guild, key, noteGood(`Posted in ${r.channel}.`)));
+    done('posted', `${item.name} in #${r.channel?.name || 'a channel'}`, require('./botLog').describe(B.build(guild, B.itemOf(guild.id, key) || item).send)); return show(viewPost(guild, key, noteGood(`Posted in ${r.channel}.`)));
   }
   if (action === 'down') { await upd(); await B.removePost(guild, key); done('taken down', item.name); return show(viewPost(guild, key, noteGood('Taken down. The saved message is kept.'))); }
   // send by DM
@@ -238,7 +238,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     if (action === 'dmyes') {
       const r = await D.start(guild, item, interaction.user.id);
       if (!r.ok) return page(noteBad(r.text));
-      done('sending by DM started', `${item.name}: ${r.count} people`); return page(noteGood(`Sending to ${r.count} ${r.count === 1 ? 'person' : 'people'}. You can leave this page: it carries on, and the status here shows how far it got.`));
+      done('sending by DM started', `${item.name}: ${r.count} people`, require('./botLog').describe(B.build(guild, item).send)); return page(noteGood(`Sending to ${r.count} ${r.count === 1 ? 'person' : 'people'}. You can leave this page: it carries on, and the status here shows how far it got.`));
     }
   }
   log('WARN', 'Unknown builder setup action', { action });

@@ -91,6 +91,7 @@ async function postUpdate(client, sub, update) {
   try {
     // patch notes are read and copied, so they always go out as a classic embed, whatever look the server chose (free games and streams stay cards)
     sent = await channel.send({ content: sub.role_id ? `<@&${sub.role_id}>` : undefined, ...message, plainEmbeds: true, allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });   // the one role this subscription pings
+    require('./botLog').note(channel.guild, 'autoFeed', { channelId: channel.id, title: 'Game update posted', message, fields: [{ name: 'Update', value: post.title || '—', inline: false }] });
   } catch (err) {
     await patchReader.discard(readerId);   // it never went out, so its stored pages are not needed
     throw err;
@@ -199,6 +200,7 @@ async function checkEpicGames(client) {
       for (let i = done; i < current.length; i++) {
         const { embed, row } = buildEpicGameEmbed(current[i]);
         await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links', allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });
+        require('./botLog').note(channel.guild, 'autoFeed', { channelId: channel.id, title: 'Free game posted', message: { embeds: [embed] } });
         await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [`${currentKey}#${i + 1}`, sub.id]);   // written after every post, so a failure later in the batch never repeats this one
         if (i < current.length - 1) await sleep(TIMING.betweenPosts);
       }
@@ -257,6 +259,7 @@ async function checkGiveaways(client, appId) {
       for (let i = 0; i < newGames.length; i++) {
         const { embed, row } = await newGames[i].build();
         await channel.send({ content: i === 0 ? content : undefined, embeds: [embed], components: [row], showpiece: 'links', allowedMentions: sub.role_id ? { roles: [sub.role_id] } : { parse: [] } });
+        require('./botLog').note(channel.guild, 'autoFeed', { channelId: channel.id, title: 'Free game posted', message: { embeds: [embed] } });
         posted.push(newGames[i].key);
         await run('UPDATE game_subscriptions SET last_post_id = ? WHERE id = ?', [[...new Set(posted)].slice(-200).join(','), sub.id]);   // written after every post, so a failure later in the batch never repeats this one
         if (i < newGames.length - 1) await sleep(TIMING.betweenPosts);

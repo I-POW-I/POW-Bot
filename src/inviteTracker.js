@@ -248,6 +248,7 @@ const who = (id) => (id ? `<@${id}>` : 'nobody');
 const quiet = { parse: [] };
 
 async function logTo(guild, s, embed) {
+  if (!require('./logs').enabled(guild.id, 'useInvites')) return;   // the same on/off switch as every other log (/setup > Logs > Bot activity)
   const ch = s.logChannelId && guild.channels.cache.get(s.logChannelId);
   if (!ch?.isTextBased?.()) return;
   await ch.send({ embeds: [embed], allowedMentions: quiet }).catch(err => log('WARN', 'Invite log not sent', { guild: guild.name, err }));

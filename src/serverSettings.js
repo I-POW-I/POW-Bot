@@ -64,7 +64,7 @@ const LABELS = {
   announceChannelId: 'Announcement channel', panelChannelId: 'Voice panel channel', panelMessageId: 'Voice panel message', panelRepostMinutes: 'Voice panel refresh', panelExtras: 'Voice panel: other calls', botControlRoleId: 'Role that may control the bot',
   access: 'Who may use setup and commands (older roles)', groups: 'Bot manager roles', accessConflict: 'When a member\'s roles disagree', timezone: 'Server time zone', problemNotify: 'Tell the server owner about permission problems', commandCooldowns: 'Command cooldowns',
   uiStyle: 'Images or embeds', accent: 'Accent colour', messageOverrides: 'Reworded messages',
-  logChannels: 'Log channels', logRoutes: 'Where each log goes', logOff: 'Logs switched off', logIncludeOwn: 'Include this bot\'s own changes', logBotMessages: 'Log other bots\' deleted messages', logWhoOff: 'Who-did-it lookups off',
+  logChannels: 'Log channels', logRoutes: 'Where each log goes', logOff: 'Logs switched off', logIncludeOwn: 'Include this bot\'s own changes', logQuietOn: 'Busy log kinds switched on', logBotMessages: 'Log other bots\' deleted messages', logWhoOff: 'Who-did-it lookups off',
   logIgnoreChannelIds: 'Channels left out of logs', logIgnoreRoleIds: 'Roles left out of logs', logIgnoreUserIds: 'People left out of logs',
   verifyMode: 'Verification method', verifyEntry: 'Where the code is typed', verifyRoleId: 'Verified role', unverifiedRoleId: 'Unverified role', verifyChannelId: 'Verification channel', verifyMessageId: 'Verification message',
   verifyMinAccountDays: 'Minimum account age (days)', verifyKickMinutes: 'Remove unverified after (minutes)', verifyDmOnJoin: 'Message new members to verify', verifyStaffButtons: 'Approve and Kick buttons on the staff log',

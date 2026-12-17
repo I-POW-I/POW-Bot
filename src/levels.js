@@ -110,7 +110,7 @@ async function syncMember(guild, member, level, s = settings(guild.id)) {
   for (const id of want) {
     const role = guild.roles.cache.get(id);
     if (!role || member.roles.cache.has(id) || guard.refusal(guild, role)) continue;
-    try { await member.roles.add(role, `Level ${level}`); added.push(role); } catch (err) { log('WARN', 'Could not give a level role', { guild: guild.name, role: role.name, err }); }
+    try { await member.roles.add(role, `Level ${level}`); added.push(role); require('./botLog').note(guild, 'useRoles', { user: member.user, member, title: 'Level role given', fields: [{ name: 'Role', value: `<@&${role.id}>` }, { name: 'Level', value: String(level) }] }); } catch (err) { log('WARN', 'Could not give a level role', { guild: guild.name, role: role.name, err }); }
   }
   if (!s.stack) for (const id of all) {
     const role = guild.roles.cache.get(id);

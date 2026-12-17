@@ -15,7 +15,9 @@ const LOG_TYPES = [
   { key: 'verify',   label: 'Verification',          desc: 'Who passed or failed verification, and why (staff only)' },
   { key: 'server',   label: 'Server changes',        desc: 'Channels, roles, emoji, invites, threads, AutoMod, who did it' },
   { key: 'modlog',   label: 'Moderation actions',    desc: 'Cases: kicks, bans, timeouts, warnings' },
-  { key: 'commands', label: 'Command & button logs', desc: 'Every command and button used' },
+  { key: 'commands', label: 'Command & button logs', desc: 'Every command, button, menu and form used (never what was typed or picked)' },
+  { key: 'botset',   label: 'Bot settings changes',  desc: 'Who changed a bot setting, switched a feature on or off, or changed who can do what' },
+  { key: 'bot',      label: 'Bot activity',          desc: 'What members did with the bot (giveaways, tickets, role menus, voice) and what the bot did by itself' },
   { key: 'protect',  label: 'Bot protection',        desc: "What the bot's own protection did: Do not post catches, message filters, raid and anti-nuke alerts" },
 ];
 
@@ -66,9 +68,37 @@ const EVENTS = {
     { key: 'botRaid',    label: 'Raid protection',       desc: 'Raid mode switched on or off, and members removed by it' },
     { key: 'botNuke',    label: 'Anti-nuke alerts',      desc: 'Someone deleted or changed too much too fast, and what the bot did about it' },
   ],
+  botset: [
+    { key: 'setSetup',    label: 'Settings changed',          desc: 'Any /setup change without a kind of its own below, and who made it' },
+    { key: 'setAccess',   label: 'Who can do what',           desc: 'Bot manager groups made, changed or removed, and what each one may do' },
+    { key: 'setFeature',  label: 'Features switched on or off', desc: 'A feature turned on or off on the switchboard' },
+    { key: 'setLogs',     label: 'Log settings',              desc: 'Log channels, kinds, ignore lists and who is recorded' },
+    { key: 'setProtect',  label: 'Protection settings',       desc: 'Raid protection, message filters, Security Check Point and protection levels' },
+    { key: 'setTemplate', label: 'Templates',                 desc: 'A template applied to the server, or undone' },
+    { key: 'setFeeds',    label: 'Feeds and alerts',          desc: 'Feeds, streamers, free game and game update alerts added, moved, paused or removed' },
+  ],
+  bot: [
+    { key: 'useGiveaway', label: 'Giveaways, polls and events', desc: 'A giveaway is started, ended or rerolled, a poll is posted or an event is planned' },
+    { key: 'useSuggest',  label: 'Suggestions',               desc: 'A suggestion is posted, and when staff decide on it' },
+    { key: 'useTicket',   label: 'Tickets',                   desc: 'A ticket is opened, claimed or closed. Also the master switch for the log channel on the Tickets page' },
+    { key: 'useApply',    label: 'Applications',              desc: 'An application is sent in, and when staff decide on it. Also the master switch for the Applications page log' },
+    { key: 'useRoles',    label: 'Roles given by the bot',    desc: 'Roles handed out or taken back by a role menu, auto roles, level roles and voice rewards. Also the master switch for the Auto roles log' },
+    { key: 'useInvites',  label: 'Invite tracking',           desc: 'Who joined with whose invite, leaves and farming warnings, and invite counts changed by staff. Also the master switch for the Invite tracking log' },
+    { key: 'useVoice',    label: 'Bot in voice',              desc: 'Who told the bot to join, move or leave a voice channel' },
+    { key: 'useBuilder',  label: 'Message builder',           desc: 'Messages saved, posted or updated, and messages sent by DM' },
+    { key: 'autoStat',    label: 'Stat channel names',        desc: 'The bot renames a stat channel (off until you switch it on)', quiet: true },
+    { key: 'autoRoom',    label: 'Temporary voice rooms',     desc: 'A temporary room is made or removed (off until you switch it on)', quiet: true },
+    { key: 'autoPanel',   label: 'Voice status panel',        desc: 'The bot posts or updates its voice status panel (off until you switch it on)', quiet: true },
+    { key: 'autoLive',    label: 'Live stream alerts',        desc: 'A "went live" alert is posted (off until you switch it on)', quiet: true },
+    { key: 'autoFeed',    label: 'Feed and game posts',       desc: 'Feed items, free games and game updates posted (off until you switch it on)', quiet: true },
+    { key: 'autoPost',    label: 'Scheduled posts',           desc: 'Scheduled leaderboards, auto posts and birthday posts (off until you switch it on)', quiet: true },
+    { key: 'autoWelcome', label: 'Welcome and leave posts',   desc: 'The bot posts a welcome or leave message (off until you switch it on)', quiet: true },
+  ],
   commands: [
     { key: 'cmdSlash',  label: 'Commands used',   desc: 'Every slash command, with its options and who used it' },
-    { key: 'cmdButton', label: 'Buttons pressed', desc: "Every press of one of this bot's buttons" },
+    { key: 'cmdButton', label: 'Buttons pressed', desc: "Every press of one of this bot's buttons, in /setup, tickets, giveaways and everywhere else" },
+    { key: 'cmdSelect', label: 'Menus used',      desc: "Every dropdown menu choice on one of this bot's menus: which menu, not what was picked (off until you switch it on)", quiet: true },
+    { key: 'cmdForm',   label: 'Forms submitted', desc: "Every pop-up form sent in on one of this bot's screens: which form, never the text typed in (off until you switch it on)", quiet: true },
   ],
   server: [
     { key: 'channels',  label: 'Channels',              desc: 'Created, deleted, renamed, permissions changed', actions: [A.ChannelCreate, A.ChannelDelete, A.ChannelUpdate, A.ChannelOverwriteCreate, A.ChannelOverwriteUpdate, A.ChannelOverwriteDelete] },
@@ -84,7 +114,6 @@ const EVENTS = {
     { key: 'stages',    label: 'Stages',                desc: 'Stage channels started, changed, ended',            actions: [A.StageInstanceCreate, A.StageInstanceUpdate, A.StageInstanceDelete] },
     { key: 'boosts',    label: 'Boosts',                desc: 'Someone boosts the server or stops',              actions: [] },
     { key: 'profile',   label: 'Names and avatars',     desc: 'A member changes their username or avatar (off until you switch it on)', actions: [] },
-    { key: 'botOwn',    label: "This bot's own changes", desc: 'Stat channel names, temporary voice rooms made and deleted (off until you switch it on)', actions: [] },
     { key: 'events',    label: 'Scheduled events',      desc: 'Created, changed, cancelled',                     actions: [A.GuildScheduledEventCreate, A.GuildScheduledEventUpdate, A.GuildScheduledEventDelete] },
   ],
 };
@@ -118,11 +147,23 @@ const OFF = {
   caseKick: 'Kicks are not shown in the mod log (still saved as cases).', caseTimeout: 'Timeouts are not shown in the mod log (still saved as cases).', caseUntimeout: 'Lifted timeouts are not shown in the mod log (still saved as cases).',
   caseWarn: 'Warnings are not shown in the mod log (still saved as cases).', caseOther: 'Channel locks and slowmode are not shown.',
   cmdSlash: 'You will not see who used which command.', cmdButton: 'You will not see button presses. This log is very busy, so most servers keep it off.',
+  cmdSelect: 'You will not see dropdown menu choices. This log is very busy, so most servers keep it off.', cmdForm: 'You will not see pop-up forms being sent in. The text typed in is never logged either way.',
   channels: 'Channel creation, deletion and permission changes are not shown, so you cannot tell who changed what.', roles: 'Role changes are not shown. Someone giving a role more power would go unnoticed.',
   memberroles: 'You will not see roles given to or taken from members.', nicknames: 'Nickname changes are not shown.', emoji: 'Emoji and sticker changes are not shown.', invites: 'You will not see who made or deleted invites.',
   threads: 'Thread changes are not shown.', webhooks: 'New webhooks, bots and apps are not shown. A webhook is a common way for raiders to post, so most servers keep this on.', server: 'Changes to the server name, icon and safety settings are not shown.',
   automod: 'AutoMod changes and blocked messages are not shown.', stages: 'Stage channel changes are not shown.', boosts: 'Boosts are not shown.', profile: 'Name and avatar changes are not shown.', events: 'Scheduled event changes are not shown.',
-  botOwn: 'Nothing the bot changes itself is shown (stat channel names, temporary voice rooms being made and deleted). That is how most servers want it, because they change all the time.',
+  setSetup: 'You will not see who changed a setting. The change still happens.', setAccess: 'Changes to who can do what are not shown, so a role could be given more power without anyone noticing.',
+  setFeature: 'You will not see who switched a feature on or off.', setLogs: 'Changes to the log settings are not shown, so someone could switch a log off without it being noticed.',
+  setProtect: 'Changes to raid protection, message filters and the Security Check Point are not shown.', setTemplate: 'You will not see when a template was applied or undone.',
+  setFeeds: 'You will not see who added, moved or removed a feed, streamer or alert.',
+  useGiveaway: 'Giveaways starting, ending and being rerolled, polls and planned events are not shown here.', useSuggest: 'Suggestions and the decisions on them are not shown here.', useTicket: 'Tickets opening, being claimed and closing are not shown here, and the log channel on the Tickets page stops too.',
+  useApply: 'Applications and the decisions on them are not shown here, and the log channel on the Applications page stops too.', useRoles: 'You will not see roles being given or taken back by role menus, auto roles, level roles or voice rewards. The Auto roles log channel stops too.',
+  useInvites: 'The Invite tracking log channel stops. Invites are still counted, and /invites still works.',
+  useVoice: 'You will not see who told the bot to join, move or leave a voice channel.', useBuilder: 'You will not see Message builder messages being posted, updated or sent by DM.',
+  autoStat: 'Stat channel renames are not shown. They happen about every ten minutes, so most servers leave this off.', autoRoom: 'Temporary voice rooms being made and removed are not shown. They come and go all day, so most servers leave this off.',
+  autoPanel: 'Updates to the voice status panel are not shown. It updates every minute, so most servers leave this off.', autoLive: 'Live stream alerts are not shown here. The alert itself is still posted.',
+  autoFeed: 'Feed items, free games and game updates are not shown here. They are still posted.', autoPost: 'Scheduled leaderboards, auto posts and birthday posts are not shown here. They are still posted.',
+  autoWelcome: 'Welcome and leave posts are not shown here. They are still posted.',
   other: 'The rarely used Discord actions (soundboard, onboarding, app permissions and more) are not shown.',
 };
 for (const list of Object.values(EVENTS)) for (const k of list) k.off = OFF[k.key] || '';
@@ -140,17 +181,21 @@ const BY_DESIGN = [
 /** Does the server log include changes made by this bot itself? Off by default: stat channels and temporary voice channels change all the time. */
 const includesOwn = (guildId) => getGuildConfig(guildId).logIncludeOwn === true;
 
+/** Kinds that start switched off because they are busy (stat channel names, temporary rooms, panel updates...). The ones a server switched on are in logQuietOn. */
+const QUIET = new Set(Object.values(EVENTS).flat().filter(k => k.quiet).map(k => k.key));
+
 const off = (guildId) => {
-  const c = getGuildConfig(guildId), s = new Set(c.logOff || []);
-  if (c.logIncludeOwn !== true) s.add('botOwn');   // the bot's own changes are a kind like any other, but start switched off
+  const c = getGuildConfig(guildId), s = new Set(c.logOff || []), on = new Set(c.logQuietOn || []);
+  for (const k of QUIET) if (!on.has(k)) s.add(k);
   return s;
 };
 
-/** Save the list of kinds that are off. The bot's own changes live in their own setting, so they are split out here. */
+/** Save the list of kinds that are off. Busy kinds are stored the other way round (the ones switched on), so they start off for every server. */
 function saveOff(guildId, list) {
   const { setGuildConfig } = require('./guildConfig');
-  const s = new Set(list), own = !s.has('botOwn'); s.delete('botOwn');
-  setGuildConfig(guildId, { logOff: [...s], logIncludeOwn: own });
+  const s = new Set(list), quietOn = [...QUIET].filter(k => !s.has(k));
+  for (const k of QUIET) s.delete(k);
+  setGuildConfig(guildId, { logOff: [...s], logQuietOn: quietOn });
 }
 
 /** Is this kind of event being logged? (Everything is on until staff switch it off.) */
@@ -185,7 +230,7 @@ for (const [type, list] of Object.entries(EVENTS)) for (const k of list) KIND_TY
 const ALL_KINDS = Object.keys(KIND_TYPE);
 
 /** The logs the who-caused filter and the ignore lists apply to. Moderation actions and Verification always record everything. */
-const FILTERED = new Set(['voice', 'messages', 'members', 'server', 'commands']);
+const FILTERED = new Set(['voice', 'messages', 'members', 'server', 'commands', 'botset', 'bot']);
 
 /** Who can cause an entry. 'self' is this bot, and only matters in the Server changes log (it has its own switch). */
 const WHO = [
@@ -253,16 +298,16 @@ function locked(guildId) {
 const SETS = [
   { id: 'everything', label: 'Everything', desc: 'Every kind on, including names and avatars and the rarely used audit events.', on: 'all' },
   { id: 'standard',   label: 'Standard',   desc: 'Most things, without the noisy ones: no stream starts, button presses, nicknames, names and avatars, or rare audit events.',
-    off: ['vcStreamStart', 'vcStreamStop', 'cmdButton', 'nicknames', 'profile', 'other', 'stages'] },
+    off: ['vcStreamStart', 'vcStreamStop', 'cmdButton', 'nicknames', 'profile', 'other', 'stages', ...QUIET] },
   { id: 'staff',      label: 'Staff and safety', desc: 'Moderation, verification, leaves, channels, roles, permissions, webhooks and server settings. No voice, message or command logs.',
-    on: ['memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botAutomod', 'botRaid', 'botNuke', 'vcKick', 'vcModMove', 'verifyJoin', 'verifyPass', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther', 'channels', 'roles', 'memberroles', 'invites', 'webhooks', 'server', 'automod', 'msgBulk'] },
+    on: ['memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botAutomod', 'botRaid', 'botNuke', 'vcKick', 'vcModMove', 'verifyJoin', 'verifyPass', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseUnban', 'caseKick', 'caseTimeout', 'caseUntimeout', 'caseWarn', 'caseOther', 'channels', 'roles', 'memberroles', 'invites', 'webhooks', 'server', 'automod', 'msgBulk', 'setSetup', 'setAccess', 'setFeature', 'setLogs', 'setProtect', 'setTemplate', 'setFeeds'] },
   { id: 'quiet',      label: 'Quiet',      desc: 'Only what matters: deleted messages, leaves, failed verification, bans, kicks, timeouts, warnings, channel, role and server changes.',
-    on: ['msgDelete', 'msgBulk', 'memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botRaid', 'botNuke', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseKick', 'caseTimeout', 'caseWarn', 'channels', 'roles', 'server', 'webhooks'] },
+    on: ['msgDelete', 'msgBulk', 'memberLeave', 'memberKick', 'memberBan', 'memberSoftban', 'botTrap', 'botRaid', 'botNuke', 'verifyFail', 'verifyRaid', 'caseBan', 'caseSoftban', 'caseKick', 'caseTimeout', 'caseWarn', 'channels', 'roles', 'server', 'webhooks', 'setAccess', 'setLogs', 'setProtect'] },
 ];
 /** The kinds a set turns off. */
 function setOff(set) {
   if (set.on === 'all') return [];
-  if (set.on) return ALL_KINDS.filter(k => k !== 'botOwn' && !set.on.includes(k));   // a set never touches the bot's own changes
+  if (set.on) return ALL_KINDS.filter(k => !set.on.includes(k));
   return [...set.off];
 }
 
@@ -301,6 +346,12 @@ function clarify() {
       const wasOff = (now.logOff || []).includes('memberKick');
       setGuildConfig(id, { ...(wasOff ? { logOff: [...new Set([...(now.logOff || []), 'memberBan', 'memberSoftban'])] } : {}), logRoutes: r, removalKindsSplit: true });
     }
+    // the bot's own changes (stat channel names, temporary voice rooms) became kinds of the Bot activity log: a server that had them switched on keeps them on there
+    if (!c.botOwnSplit) {
+      const now = getGuildConfig(id), r = { ...(now.logRoutes || {}) };
+      if (r.botOwn) { r.autoStat = r.autoStat || r.botOwn; r.autoRoom = r.autoRoom || r.botOwn; delete r.botOwn; }
+      setGuildConfig(id, { ...(now.logIncludeOwn === true ? { logQuietOn: [...new Set([...(now.logQuietOn || []), 'autoStat', 'autoRoom'])] } : {}), logRoutes: r, botOwnSplit: true });
+    }
     if (!c.verifyLogSplit) {
       if (c.logChannels?.members && !c.logChannels?.verify) setLogChannel(id, 'verify', c.logChannels.members);
       setGuildConfig(id, { verifyLogSplit: true });
@@ -318,11 +369,11 @@ const routes = (guildId) => getGuildConfig(guildId).logRoutes || {};
 function audit(guildId) {
   const rows = LOG_TYPES.map(type => {
     const kinds = EVENTS[type.key] || [];
-    const shown = kinds.filter(k => k.key !== 'botOwn');   // off on purpose, so it is not a gap
+    const shown = kinds.filter(k => !k.quiet);   // busy kinds are off on purpose, so they are not a gap
     return { type, channelId: getLogChannel(guildId, type.key) || null, kinds: shown, off: shown.filter(k => !enabled(guildId, k.key)) };
   });
   return { rows, gaps: rows.filter(r => !r.channelId).length + rows.reduce((n, r) => n + r.off.length, 0) };
 }
 
 module.exports = { includesOwn, BY_DESIGN, prettyAction, audit, LOG_TYPES, EVENTS, enabled, off, groupOf, ignoredChannels, isIgnored, ignoredRoles, ignoredUsers, authorIgnored, serverLogChannel, clarify, routes,
-  KIND_TYPE, ALL_KINDS, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff, saveOff };
+  KIND_TYPE, ALL_KINDS, QUIET, WHO, FILTERED, actorClass, whoOff, whoAllows, channelOf, dest, locked, SETS, setOff, saveOff };

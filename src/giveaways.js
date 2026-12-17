@@ -172,8 +172,11 @@ const ticketsOf = (o, member) => 1 + (hasBonus(o, member) ? o.bonusExtra || 0 : 
 async function post(guild, g) {
   const ch = await guild.channels.fetch(g.channel_id).catch(() => null); if (!ch?.isTextBased()) return false;
   const o = optsOf(g), pings = (o.pingRoleIds || []).filter(r => guild.roles.cache.has(r));
-  const m = await ch.send({ content: pings.length ? pings.map(r => `<@&${r}>`).join(' ') : undefined, embeds: [await embed(g)], components: [button(g)], allowedMentions: pings.length ? { roles: pings } : { parse: [] } });
-  await database.run("UPDATE giveaways SET message_id = ?, status = 'running' WHERE id = ?", [m.id, g.id]); return true;
+  const em = await embed(g);
+  const m = await ch.send({ content: pings.length ? pings.map(r => `<@&${r}>`).join(' ') : undefined, embeds: [em], components: [button(g)], allowedMentions: pings.length ? { roles: pings } : { parse: [] } });
+  await database.run("UPDATE giveaways SET message_id = ?, status = 'running' WHERE id = ?", [m.id, g.id]);
+  require('./botLog').note(guild, 'useGiveaway', { user: { id: g.host_id }, channelId: g.channel_id, title: 'Giveaway started', message: { embeds: [em] }, fields: [{ name: 'Prize', value: g.prize }, { name: 'Winners', value: String(g.winners) }, { name: 'Ends', value: `<t:${Math.floor(Number(g.ends_at) / 1000)}:R>` }, { name: 'Channel', value: `<#${g.channel_id}>` }] });
+  return true;
 }
 
 /** The entry button. */
@@ -289,6 +292,7 @@ async function end(guild, id, { announce: say = true, force = false } = {}) {
   if (!claimUntil) await giveRoles(guild, ended, winners);
   await tellWinners(guild, ended, winners, ch);
   await scheduleNext(guild, ended);
+  require('./botLog').note(guild, 'useGiveaway', { channelId: g.channel_id, title: winners.length ? 'Giveaway ended' : 'Giveaway ended with no winner', fields: [{ name: 'Prize', value: g.prize }, { name: 'Winners', value: winners.length ? winners.map(w => `<@${w}>`).join(' ') : 'nobody' }, { name: 'Entries', value: String(count) }] });
   return { winners };
 }
 
@@ -304,6 +308,7 @@ async function reroll(guild, id, count = 1) {
     if (c?.isTextBased()) await c.send({ content: messages.plain('giveaway.reroll', g.guild_id, { winners: more.map(w => `<@${w}>`).join(' '), prize: g.prize }), allowedMentions: { users: more } }).catch(() => {});
     if (!g.claim_until) await giveRoles(guild, now, more);
     await tellWinners(guild, { ...now, winner_ids: more.join(',') }, more, c);
+    require('./botLog').note(guild, 'useGiveaway', { channelId: g.channel_id, title: 'Giveaway rerolled', fields: [{ name: 'Prize', value: g.prize }, { name: 'New winners', value: more.map(w => `<@${w}>`).join(' ') }] });
   }
   return { winners: more };
 }

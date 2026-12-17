@@ -629,7 +629,7 @@ async function previewPanel(interaction, guild, panel, first = true) {
 }
 
 async function handle(interaction, { guild, by, action, arg }) {
-  const done = (what, details) => audit({ action: `Setup: tickets, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: tickets, ${what}`, actor: by, guild, details, content });
   const st = () => T.settings(guild.id);
   const patch = (obj) => T.save(guild.id, obj);
   const main = async (note) => respond(interaction, await viewMain(guild, by, note));
@@ -675,7 +675,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   }
   if (action === 'esm') return interaction.showModal(new ModalBuilder().setCustomId('setup:tickets:esmm').setTitle('Escalate message').addComponents(
     input('text', 'Message (blank = the default)', TextInputStyle.Paragraph, st().escalate.message, 1000, '{staff} sent this ticket on to {to}. {reason}')));
-  if (action === 'esmm') { patch({ escalate: { ...st().escalate, message: text('text') } }); done('escalate message'); return respond(interaction, viewEscalate(guild, noteGood(text('text') ? 'Message saved.' : 'Back to the default message.'))); }
+  if (action === 'esmm') { patch({ escalate: { ...st().escalate, message: text('text') } }); done('escalate message', null, text('text')); return respond(interaction, viewEscalate(guild, noteGood(text('text') ? 'Message saved.' : 'Back to the default message.'))); }
   if (action === 'espv') return interaction.reply(eph({ content: `**Preview.**\n${T.escalateMessage(st(), escalateSample)}`, allowedMentions: { parse: [] } }));
   if (action === 'limits') return respond(interaction, viewLimits(guild));
   if (action === 'tr') return respond(interaction, viewTranscripts(guild));
@@ -756,7 +756,7 @@ async function handle(interaction, { guild, by, action, arg }) {
       return panels(arg, noteGood(panel.messageId ? 'Saved. Press **Update post** to change the posted panel.' : 'Saved.'));
     }
     if (action === 'ptx') return interaction.showModal(textModal(panel));
-    if (action === 'ptxm') { setPanel(arg, { title: text('title'), text: text('text'), footer: text('footer'), placeholder: text('placeholder') }); done('panel wording', arg); return panels(arg, noteGood('Saved. Press Preview to see it.')); }
+    if (action === 'ptxm') { setPanel(arg, { title: text('title'), text: text('text'), footer: text('footer'), placeholder: text('placeholder') }); done('panel wording', arg, [text('title') && `**${text('title')}**`, text('text'), text('footer') && `-# ${text('footer')}`].filter(Boolean).join('\n')); return panels(arg, noteGood('Saved. Press Preview to see it.')); }
     if (action === 'look') return respond(interaction, viewLook(guild, arg));
     if (action === 'pbtn') return respond(interaction, viewPanelButtons(guild, arg));
     if (action === 'ppv') return previewPanel(interaction, guild, panel, true);
@@ -1082,7 +1082,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     }
     if (action === 'hpmsg') return interaction.showModal(new ModalBuilder().setCustomId(`setup:tickets:hpmsgm:${catKey}`).setTitle('Message before opening').addComponents(
       input('text', 'Message (blank = none)', TextInputStyle.Paragraph, h.text, 1500, 'Check #faq first. Most questions are answered there.\nYou can use {user}, {category} and {server}.')));
-    if (action === 'hpmsgm') { saveHelp({ text: text('text') }); done('help message', cat.label); return view(noteGood(text('text') ? 'Saved.' : 'Message removed.')); }
+    if (action === 'hpmsgm') { saveHelp({ text: text('text') }); done('help message', cat.label, text('text')); return view(noteGood(text('text') ? 'Saved.' : 'Message removed.')); }
     if (action === 'hpadd') return interaction.showModal(helpModalOf(`setup:tickets:hpadm:${catKey}`, 'Add answer'));
     if (['hpadm', 'hpem'].includes(action)) {
       const name = text('name'), words = parseWords(text('words')), body = text('text');
@@ -1166,10 +1166,10 @@ async function handle(interaction, { guild, by, action, arg }) {
       if (!name || !body) return show(noteBad('A saved reply needs a name and a message.'), null);
       if (action === 'sradm') {
         if (list.length >= MAX_SAVED) return show(noteBad(`A server can have ${MAX_SAVED} saved replies.`), null);
-        const key = T.newKey(list, name); patch({ replies: [...list, { key, name, text: body }] }); done('saved reply added', name); return show(noteGood('Added. Staff use it with `/ticket reply`.'), key);
+        const key = T.newKey(list, name); patch({ replies: [...list, { key, name, text: body }] }); done('saved reply added', name, body); return show(noteGood('Added. Staff use it with `/ticket reply`.'), key);
       }
       if (!cur) return show(noteBad('That reply no longer exists.'), null);
-      patch({ replies: list.map(r => (r.key === cur.key ? { ...r, name, text: body } : r)) }); done('saved reply changed', name); return show(noteGood('Saved.'));
+      patch({ replies: list.map(r => (r.key === cur.key ? { ...r, name, text: body } : r)) }); done('saved reply changed', name, body); return show(noteGood('Saved.'));
     }
     if (!cur) return show(noteBad('Pick a reply first.'), null);
     if (action === 'sred') return interaction.showModal(savedModal(`setup:tickets:srem:${cur.key}`, 'Edit saved reply', cur));

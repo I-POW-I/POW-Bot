@@ -222,7 +222,9 @@ async function postDue(client, now = new Date()) {
     try {
       const channel = await guild.channels.fetch(channelId).catch(() => null);
       if (!channel?.isTextBased()) { log('WARN', 'Scheduled leaderboard channel is gone', { guild: guild.name }); continue; }
-      await channel.send(await postView(guild, frequency));
+      const out = await postView(guild, frequency);
+      await channel.send(out);
+      require('./botLog').note(guild, 'autoPost', { channelId: channel.id, title: 'Scheduled leaderboard posted', message: out, fields: [{ name: 'How often', value: String(frequency) }, { name: 'Channel', value: `<#${channel.id}>` }] });
       sent++;
     } catch (err) { log('WARN', 'Could not post the scheduled leaderboard', { guild: guild.name, err }); }
   }
@@ -272,6 +274,7 @@ async function syncMember(guild, member, s = settings(guild.id)) {
   try {
     if (add.length) await member.roles.add(add, 'Voice reward');
     if (remove.length) await member.roles.remove(remove, 'Voice reward ladder');
+    if (add.length || remove.length) require('./botLog').note(guild, 'useRoles', { title: 'Voice reward roles', fields: [{ name: 'Member', value: `<@${member.id}>` }, ...(add.length ? [{ name: 'Given', value: add.map(id => `<@&${id}>`).join(' ') }] : []), ...(remove.length ? [{ name: 'Taken back', value: remove.map(id => `<@&${id}>`).join(' ') }] : [])] });
   } catch (err) {
     log('WARN', 'Could not update a voice reward role', { guild: guild.name, err });
     return false;

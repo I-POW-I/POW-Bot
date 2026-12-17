@@ -115,6 +115,7 @@ async function create(member, hub) {
     reason: `Join to create: ${member.user.tag}`,
   });
   s.rooms[channel.id] = member.id; save(guild.id, s);
+  require('./botLog').note(guild, 'autoRoom', { user: member.user, member, title: 'Temporary voice room made', fields: [{ name: 'Room', value: `<#${channel.id}>` }] });
   try { await member.voice.setChannel(channel, 'Join to create'); }
   catch { await remove(guild, channel.id); return null; }       // they left before the move: do not leave an empty room behind
 
@@ -132,7 +133,11 @@ async function remove(guild, channelId) {
   delete s.rooms[channelId]; save(guild.id, s);
   renames.delete(channelId);
   const ch = guild.channels.cache.get(channelId);
-  if (ch) await ch.delete('Join to create: room is empty').catch(err => log('WARN', 'Could not delete an empty voice room', { guild: guild.name, err }));
+  if (ch) {
+    const name = ch.name;
+    const gone = await ch.delete('Join to create: room is empty').then(() => true).catch(err => { log('WARN', 'Could not delete an empty voice room', { guild: guild.name, err }); return false; });
+    if (gone) require('./botLog').note(guild, 'autoRoom', { title: 'Temporary voice room removed', fields: [{ name: 'Room', value: name }] });
+  }
 }
 
 /** Called for every voice state change. */

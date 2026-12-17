@@ -29,7 +29,7 @@ const { overwrites: logOverwrites } = require('./createChannels');
 
 const { BLUE, chan, onOff, noteBad, noteGood, backButton, channelSelect, respond, missingIn, screen, bar } = kit;
 
-kit.helpFor('logs', 'Each log is a channel that records one kind of thing: voice, messages, members, server changes, moderation, commands and more. Pick a log in the menu to choose its channel and tick exactly which kinds of event it records.\n\nMore options holds who is recorded, ignore lists, ready-made sets and creating the channels for you. Run the full check lists everything that stops a log from posting.\n\nLogs are always plain embeds, whatever the Display setting says. Keep log channels private to staff.\n\n**Moderation actions** is also where the moderation commands (/warn /timeout /kick /ban and the others) are set up: the channel that every numbered case is posted in, the switch for the short message members get, and a warning if I am missing a permission a command needs. The commands themselves work for anyone with the matching Discord permission.');
+kit.helpFor('logs', 'Each log is a channel that records one kind of thing: voice, messages, members, server changes, moderation, commands, who changed the bot\'s settings, what people did with the bot and more. Pick a log in the menu to choose its channel and tick exactly which kinds of event it records.\n\nMore options holds who is recorded, ignore lists, ready-made sets and creating the channels for you. Run the full check lists everything that stops a log from posting.\n\nLogs are always plain embeds, whatever the Display setting says. Keep log channels private to staff.\n\n**Moderation actions** is also where the moderation commands (/warn /timeout /kick /ban and the others) are set up: the channel that every numbered case is posted in, the switch for the short message members get, and a warning if I am missing a permission a command needs. The commands themselves work for anyone with the matching Discord permission.');
 
 const PAGES = ['logs'];
 const owns = (page) => PAGES.includes(page);
@@ -53,7 +53,7 @@ function viewMain(guild, user, note) {
   const { stage, ...guide } = require('./logsGuide').field(guild);
   const fields = logs.LOG_TYPES.map(t => {
     const own = getLogChannel(guild.id, t.key);
-    const kinds = (logs.EVENTS[t.key] || []).filter(e => e.key !== 'botOwn');
+    const kinds = (logs.EVENTS[t.key] || []).filter(e => !e.quiet);
     const on = kinds.filter(e => logs.enabled(guild.id, e.key)).length;
     const count = kinds.length ? (on === kinds.length ? ` · All ${on} events on` : ` · ${on} of ${kinds.length} events on`) : '';
     const fallback = !own && t.key === 'protect' && getLogChannel(guild.id, 'modlog');   // Bot protection entries go to the Moderation actions log until it has a channel of its own
@@ -247,7 +247,7 @@ function viewInfo(guild, user, type, note) {
 function viewWho(guild, user, note) {
   const off = logs.whoOff(guild.id), own = logs.includesOwn(guild.id);
   const fields = [...logs.WHO.map(w => ({ name: w.label, value: `${off.has(w.key) ? '⬜ Left out' : '✅ Recorded'}\n-# ${w.desc}`, inline: true })),
-    { name: 'This bot', value: `${own ? '✅ Recorded' : '⬜ Left out'}\n-# Changes POW-Bot makes itself, like stat channel names and temporary voice channels`, inline: true }];
+    { name: 'This bot', value: `${own ? '✅ Recorded' : '⬜ Left out'}\n-# Channel and role changes POW-Bot makes itself, shown in the Server changes log. Stat channel names and temporary rooms have their own kinds in Bot activity`, inline: true }];
   const toggle = (key, label, on) => button(`setup:logs:whot:${key}`, `${on ? 'Leave out' : 'Record'} ${String(label).replace(/^./, c => c.toLowerCase())}`, on ? ButtonStyle.Secondary : ButtonStyle.Success);
   return {
     embeds: [frame('Who it records', [lockNote(guild, user), note, 'Choose whose actions end up in the logs. Switch someone off and their actions are left out of the voice, message, leave, server change and command logs.'].filter(Boolean).join('\n\n'), fields)],
@@ -257,7 +257,7 @@ function viewWho(guild, user, note) {
 
 /** Ready-made sets: pick one, see what it would change, apply it, undo it. */
 function viewSets(guild, user, pick, note) {
-  const current = logs.off(guild.id), all = logs.ALL_KINDS.filter(k => k !== 'botOwn');
+  const current = logs.off(guild.id), all = logs.ALL_KINDS;
   const chosen = SETS[pick] || null;
   const fields = logs.SETS.map(x => ({ name: x.label, value: `${x.desc}\n-# ${all.length - logs.setOff(x).length} of ${all.length} events on`, inline: false }));
   let preview = null, means = null;
@@ -286,7 +286,7 @@ const makeGet = (guild, user) => {
   if (makeState.size > 200) makeState.delete(makeState.keys().next().value);
   return makeState.get(k);
 };
-const CHANNEL_NAMES = { voice: 'voice-log', messages: 'message-log', members: 'member-log', verify: 'verification-log', server: 'server-log', modlog: 'mod-log', commands: 'command-log', protect: 'protection-log' };
+const CHANNEL_NAMES = { voice: 'voice-log', messages: 'message-log', members: 'member-log', verify: 'verification-log', server: 'server-log', modlog: 'mod-log', commands: 'command-log', protect: 'protection-log', botset: 'bot-settings-log', bot: 'bot-activity-log' };
 
 function viewMake(guild, user, note) {
   const st = makeGet(guild, user);
@@ -351,7 +351,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     logs.saveOff(guild.id, [...offNow]); done('log audit, kinds switched on', interaction.values.join(', '));
     return respond(interaction, viewAudit(guild, by, noteGood(`Switched on ${interaction.values.length}. Remember a log also needs a channel.`)));
   }
-  if (action === 'auditall') { logs.saveOff(guild.id, logs.off(guild.id).has('botOwn') ? ['botOwn'] : []); done('log audit, every kind switched on'); return respond(interaction, viewAudit(guild, by, noteGood('Every kind is on.'))); }
+  if (action === 'auditall') { logs.saveOff(guild.id, []); done('log audit, every kind switched on'); return respond(interaction, viewAudit(guild, by, noteGood('Every kind is on.'))); }
   if (action === 'auditch') {
     const channel = interaction.channels.first(), missing = missingIn(channel, guild);
     if (missing.length) return respond(interaction, viewAudit(guild, by, noteBad(`I can't post in ${channel}: missing **${missing.join(', ')}**.`)));
@@ -407,7 +407,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     const on = !logs.includesOwn(guild.id);
     setGuildConfig(guild.id, { logIncludeOwn: on });
     done("this bot's own changes in the server log", on ? 'logged' : 'left out');
-    return respond(interaction, viewType(guild, by, 'server', noteGood(on ? 'Changes this bot makes itself are logged too. Stat channel names and temporary voice channels will show up here every time they change.' : 'Changes this bot makes itself (stat channel names, temporary voice channels) are left out. What staff do through the bot is still recorded in the setup log.')));
+    return respond(interaction, viewType(guild, by, 'server', noteGood(on ? 'Channel and role changes this bot makes itself are logged here too, so stat channel names and temporary voice channels will show up every time they change. To see them somewhere quieter, use the Stat channel names and Temporary voice rooms kinds in Bot activity instead.' : 'Channel and role changes this bot makes itself are left out of this log. Who changed the bot\'s settings is in Bot settings changes.')));
   }
   if (action === 'bots') {
     const on = getGuildConfig(guild.id).logBotMessages !== true;
@@ -446,7 +446,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   // who it records
   if (action === 'who') return who();
   if (action === 'whot') {
-    if (arg === 'self') return logs.includesOwn(guild.id) ? (setGuildConfig(guild.id, { logIncludeOwn: false }), done("this bot's own changes", 'left out'), who(noteGood('Changes this bot makes itself are left out.'))) : (setGuildConfig(guild.id, { logIncludeOwn: true }), done("this bot's own changes", 'logged'), who(noteGood('Changes this bot makes itself are logged too. Stat channel names and temporary voice channels will show up in the Server changes log every time they change.')));
+    if (arg === 'self') return logs.includesOwn(guild.id) ? (setGuildConfig(guild.id, { logIncludeOwn: false }), done("this bot's own changes", 'left out'), who(noteGood('Changes this bot makes itself are left out.'))) : (setGuildConfig(guild.id, { logIncludeOwn: true }), done("this bot's own changes", 'logged'), who(noteGood('Channel and role changes this bot makes itself are logged too, so stat channel names and temporary voice channels will show up in the Server changes log every time they change.')));
     if (!logs.WHO.some(w => w.key === arg)) return who();
     const off = logs.whoOff(guild.id), left = off.has(arg);
     left ? off.delete(arg) : off.add(arg);
@@ -460,9 +460,8 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'setpick') return sets(interaction.values[0]);
   if (action === 'setapply' && SETS[arg]) {
     const before = [...logs.off(guild.id)];
-    const next = logs.setOff(SETS[arg]).filter(k => k !== 'botOwn'); if (logs.off(guild.id).has('botOwn')) next.push('botOwn');   // a set never changes the bot's own changes
-    setGuildConfig(guild.id, { logOffBefore: before }); logs.saveOff(guild.id, next);
-    done(`ready-made set (${arg})`, `${logs.ALL_KINDS.length - 1 - logs.setOff(SETS[arg]).length} events on`);
+    setGuildConfig(guild.id, { logOffBefore: before }); logs.saveOff(guild.id, logs.setOff(SETS[arg]));
+    done(`ready-made set (${arg})`, `${logs.ALL_KINDS.length - logs.setOff(SETS[arg]).length} events on`);
     return sets(null, noteGood(`**${SETS[arg].label}** is applied. Use Undo if that is not what you wanted.`));
   }
   if (action === 'setundo') {

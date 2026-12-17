@@ -16,6 +16,20 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.37.0', label: '5.37', covers: ['5.37.0'], title: 'POW-Bot 5.37 update',
+    added: [
+      'Two new logs in /setup > Logs: Bot settings changes (who changed a setting or feature switch) and Bot activity (what people did with the bot, and what it did by itself)',
+      'Every kind has its own on and off switch and its own channel if you want one. Posts and wording changes show the text itself',
+      'The Commands log now records every button, plus dropdown menus and pop-up forms (never what was typed). Menus and forms start switched off',
+      'The busy automatic kinds start switched off: stat channel names, temporary rooms, the status panel, live alerts, feed and scheduled posts',
+    ],
+    improved: [
+      'Stat channel names and temporary voice rooms are now separate switches instead of one',
+    ],
+    fixed: [],
+    removed: [],
+  },
+  {
     id: '5.36.0', label: '5.36', covers: ['5.36.0'], title: 'POW-Bot 5.36 update',
     added: [
       'Message builder: send a saved message to members by DM. Pick everyone, members with certain roles, or hand-picked members',

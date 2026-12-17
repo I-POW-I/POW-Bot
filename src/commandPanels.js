@@ -488,6 +488,7 @@ const ev = {
       try {
         const { event: e, note: postNote } = await evs.create(guild, { name: textOf(i, 'name'), startMs: Date.now() + start, type, channelId: type !== 'external' ? d.channelId : undefined, location: d.location, description: d.description, durationMs: len, repeat: d.repeat || 'none', remind: d.remind || 0,
           post, postChannelId: d.postChannelId || evs.settings(guild.id).channelId || i.channelId, cap: d.cap, wait: d.wait, closeMin: d.closeMin, pingRoleIds: d.pingRoleIds, attendeeRoleId: d.attendeeRoleId, restrictRoleId: d.restrictRoleId, thread: d.thread, remindDm: d.remindDm });
+        require('./botLog').note(guild, 'useGiveaway', { user: i.user, member: i.member, title: 'Event planned', message: { content: [`**${e.name}**`, d.description].filter(Boolean).join('\n') }, fields: [{ name: 'Starts', value: `<t:${Math.floor((Date.now() + start) / 1000)}:f>` }, ...(d.location ? [{ name: 'Where', value: d.location }] : [])] });
         const warn = [postNote, d.remind && !post && !evs.settings(guild.id).channelId && !d.remindDm ? say(guild, 'event.cmdNeedRemindChannel') : ''].filter(Boolean).join('\n');
         return i.editReply(await this.view(i, d, good(say(guild, 'event.cmdPlanned', { name: e.name, time: duration(start), link: e.url, note: warn }))));
       } catch (err) { return fail(err.message); }
@@ -524,6 +525,7 @@ const poll = {
       if (!i.channel?.permissionsFor?.(guild.members.me)?.has([P.SendMessages, P.ViewChannel])) return fail(say(guild, 'cmd.pollCannotPost', { server: guild.name }));
       try { await i.channel.send({ poll: { question: { text: textOf(i, 'question') }, answers, duration: d.hours || 24, allowMultiselect: !!d.multiple } }); }
       catch (err) { return fail(say(guild, 'cmd.pollFailed', { server: guild.name, error: err.message })); }
+      require('./botLog').note(guild, 'useGiveaway', { user: i.user, member: i.member, channelId: i.channelId, title: 'Poll posted', message: { content: [`**${textOf(i, 'question')}**`, ...answers.map(a => `• ${a.text}`)].join('\n') }, fields: [{ name: 'Channel', value: `<#${i.channelId}>` }] });
       return i.editReply(await this.view(i, d, good('Poll posted in this channel.')));
     }
     return false;

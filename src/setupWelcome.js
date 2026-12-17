@@ -173,7 +173,7 @@ async function preview(interaction, guild, type) {
 
 async function handle(interaction, { guild, by, action, arg }) {
   const type = TYPE[arg];
-  const done = (what, details) => audit({ action: `Setup: welcome and leave, ${what}`, actor: by, guild, details });
+  const done = (what, details, content) => audit({ action: `Setup: welcome and leave, ${what}`, actor: by, guild, details, content });
   const main = (note) => respond(interaction, viewMain(guild, by, note));
   const post = (note) => respond(interaction, viewPost(guild, type, note));
   const extras = (note) => respond(interaction, viewExtras(guild, note));
@@ -235,13 +235,13 @@ async function handle(interaction, { guild, by, action, arg }) {
     const rawAccent = text('accent'), accent = rawAccent ? cards.parseColour(rawAccent) : null;
     if (rawAccent && !accent) return post(noteBad('That is not a colour. Use a hex code such as `#5865F2`.'));
     patch({ [k.message]: text('message'), [k.title]: text('title') || null, [k.subtitle]: text('subtitle'), [k.accent]: accent });
-    done(`${type} message and image`);
+    done(`${type} message and image wording`, null, [text('title') && `**${text('title')}**`, text('subtitle'), text('message')].filter(Boolean).join('\n'));
     return post(noteGood('Saved. Press **Preview** to see it.'));
   }
   if (type && action === 'etm') {
     const text = (id) => interaction.fields.getTextInputValue(id).trim();
     patch({ [k.embedTitle]: text('title'), [k.embedText]: text('text'), [k.embedFooter]: text('footer') });
-    done(`${type} embed`);
+    done(`${type} embed wording`, null, [text('title') && `**${text('title')}**`, text('text'), text('footer') && `-# ${text('footer')}`].filter(Boolean).join('\n'));
     return post(noteGood('Saved. Press **Preview** to see it.'));
   }
 
@@ -249,8 +249,8 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'dm') { await interaction.deferUpdate(); const now = !!getGuildConfig(guild.id).welcomeDm; patch({ welcomeDm: !now }); done('welcome message', !now ? 'on' : 'off'); return extras(); }
   if (action === 'dmt') return interaction.showModal(dmModal(guild)), true;
   if (action === 'bk')  return interaction.showModal(backModal(guild)), true;
-  if (action === 'dmtm') { patch({ welcomeDmText: interaction.fields.getTextInputValue('text').trim() || null }); done('welcome message text'); return extras(noteGood('Saved.')); }
-  if (action === 'bkm')  { patch({ welcomeBackText: interaction.fields.getTextInputValue('text').trim() || null }); done('welcome back text'); return extras(noteGood('Saved.')); }
+  if (action === 'dmtm') { patch({ welcomeDmText: interaction.fields.getTextInputValue('text').trim() || null }); done('welcome message text', null, interaction.fields.getTextInputValue('text').trim()); return extras(noteGood('Saved.')); }
+  if (action === 'bkm')  { patch({ welcomeBackText: interaction.fields.getTextInputValue('text').trim() || null }); done('welcome back text', null, interaction.fields.getTextInputValue('text').trim()); return extras(noteGood('Saved.')); }
   return false;
 }
 

@@ -149,9 +149,11 @@ async function submit(guild, member, { title = null, text, anon = false }) {
     const msg = await reviewCh.send(await reviewPost(s)).catch(() => null);
     if (!msg) { await database.run('DELETE FROM suggestions WHERE id = ?', [s.id]); return gone(); }
     await database.run('UPDATE suggestions SET review_channel_id = ?, review_message_id = ? WHERE id = ?', [reviewCh.id, msg.id, s.id]);
+    require('./botLog').note(guild, 'useSuggest', { user, member: member.user ? member : null, title: `Suggestion ${s.id} sent for review`, message: { content: `${title ? `**${title}**\n` : ''}${text}` }, fields: [{ name: 'Where', value: `<#${reviewCh.id}>` }] });
     return { ok: true, id: s.id, channel: ch, review: true };
   }
   const r = await publish(guild, s);
+  if (r.ok) require('./botLog').note(guild, 'useSuggest', { user, member: member.user ? member : null, title: `Suggestion ${s.id} posted`, message: { content: `${title ? `**${title}**\n` : ''}${text}` }, fields: [{ name: 'Where', value: `<#${ch.id}>` }] });
   return r.ok ? { ok: true, id: s.id, channel: ch } : gone();
 }
 
@@ -224,6 +226,7 @@ async function decide(guild, id, status, reason, by, opts = {}) {
     const p = await publish(guild, s); if (!p.ok) return say('suggest.gone');
     await database.run('UPDATE suggestions SET decided_by = ?, decided_at = ? WHERE id = ?', [by.id, Date.now(), id]);
     await refreshReview(guild, await get(id));
+    require('./botLog').note(guild, 'useSuggest', { user: by, title: `Suggestion ${id} approved for posting` });
     if (settings(guild.id).dm) { const u = await guild.client.users.fetch(s.author_id).catch(() => null); if (u) u.send({ content: messages.plain('suggest.dmPosted', guild.id, { id, server: guild.name }), components: sentFrom(guild, p.message.channelId, p.message.id) }).catch(() => {}); }
     return { ok: true, text: messages.plain('suggest.cmdDone', guild.id, { id, status: 'posted' }) };
   }
@@ -235,6 +238,7 @@ async function decide(guild, id, status, reason, by, opts = {}) {
     if (u) u.send({ embeds: [messages.embedOf('suggest.dm', guild.id, { server: guild.name, id, status: STATUS[status].label.toLowerCase(), reason: note || '' })], components: sentFrom(guild, s.channel_id, s.message_id) }).catch(() => {});
   }
   if (!wasPending && !['open', 'withdrawn'].includes(status)) await announce(guild, n);
+  require('./botLog').note(guild, 'useSuggest', { user: by, title: `Suggestion ${id}: ${STATUS[status].label.toLowerCase()}`, fields: [...(note ? [{ name: 'Reason', value: note, inline: false }] : [])] });
   return { ok: true, text: messages.plain('suggest.cmdDone', guild.id, { id, status: STATUS[status].label.toLowerCase() }) };
 }
 

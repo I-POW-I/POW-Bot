@@ -239,6 +239,7 @@ function blocked(guild, member, menu) {
 async function run(guild, member, menu, p, reason = 'Role menu') {
   if (p.add.length) await member.roles.add(p.add, reason);
   if (p.remove.length) await member.roles.remove(p.remove, reason);
+  if (p.add.length || p.remove.length) require('./botLog').note(guild, 'useRoles', { user: member.user, member, title: 'Role menu used', fields: [...(p.add.length ? [{ name: 'Given', value: p.add.map(r => `<@&${r.id}>`).join(' ') }] : []), ...(p.remove.length ? [{ name: 'Taken back', value: p.remove.map(r => `<@&${r.id}>`).join(' ') }] : [])] });
   // A menu with a time limit starts a timer for each role handed out (getting it again starts it again), and a role given back stops it.
   const expire = Number(menu.expireMin) || 0;
   try {

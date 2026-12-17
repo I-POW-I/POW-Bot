@@ -57,12 +57,14 @@ const canRename = (id, now = Date.now()) => recent(id, now).length < 2;
  *  Returns 'renamed', 'same' (already right or not due yet), 'waiting' (Discord's limit, tried again by itself), 'gone' (the channel was deleted, so it is dropped from the list) or 'failed'. */
 async function refresh(guild, row, force = false, now = Date.now()) {
   const ch = guild.channels.cache.get(row.id); if (!ch) return 'failed';
-  const want = nameFor(row, guild); if (ch.name === want || (!force && now - (row.at || 0) < EVERY_MS)) return 'same';
+  const was = ch.name, want = nameFor(row, guild); if (ch.name === want || (!force && now - (row.at || 0) < EVERY_MS)) return 'same';
   if (!canRename(row.id, now)) return 'waiting';
   recent(row.id, now).push(now);
   try {
     await Promise.race([ch.setName(want, 'Stat channel'), new Promise((_, no) => setTimeout(() => no(new Error('Discord took too long to answer')), 8000))]);
-    row.at = now; save(guild.id, list(guild.id).map(r => r.id === row.id ? { ...r, at: now } : r)); return 'renamed';
+    row.at = now; save(guild.id, list(guild.id).map(r => r.id === row.id ? { ...r, at: now } : r));
+    require('./botLog').note(guild, 'autoStat', { title: 'Stat channel renamed', fields: [{ name: 'Channel', value: `<#${ch.id}>` }, { name: 'Was', value: was }, { name: 'Now', value: want }] });
+    return 'renamed';
   } catch (err) {
     if (err?.code === 10003) { remove(guild.id, row.id); log('INFO', 'Stat channel was deleted in Discord, dropped from the list', { guild: guild.name }); return 'gone'; }
     log('WARN', 'Stat channel rename failed', { guild: guild.name, err }); return 'failed';
