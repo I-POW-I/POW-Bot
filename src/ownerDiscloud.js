@@ -161,7 +161,15 @@ async function viewDatabase(note) {
   if (!picked.id) return { embeds: [ui.screen({ section: 'Discloud', title: 'Database', intro: 'Discloud lists no database for this account. If yours has an ID, set `DISCLOUD_DB_ID` on Discloud.', note })], components: [backRow()] };
   let d = null;
   try { d = await discloud.database(picked.id); } catch (err) { note = note || failed(err); }
-  const fields = d ? [['Name', d.name || '—'], ['Status', d.status || 'unknown'], ['RAM', d.ramMb ? `${d.ramMb} MB` : 'unknown'], ['Engine', d.engine || 'unknown'], ['ID', `\`${d.id}\``]] : [['ID', `\`${picked.id}\``]];
+  const live = await require('./database').liveNumbers().catch(() => null);
+  const fields = d ? [['Name', d.name || '—'], ['Status', d.status || 'unknown'], ['RAM', d.ramMb ? `${d.ramMb} MB` : 'unknown'], ['Engine', d.engine || live?.version || 'unknown'], ['ID', `\`${d.id}\``]] : [['ID', `\`${picked.id}\``]];
+  if (live) {
+    const p = live.pool;
+    fields.push(['Connections used', live.connections != null ? `${live.connections} of ${live.max}` : 'unknown'],
+      ['Bot connections', p ? `${p.open ?? '?'} open, ${p.idle ?? '?'} idle, ${p.waiting ?? 0} waiting` : 'unknown'],
+      ['Reads from memory', live.cache != null ? `${live.cache}%` : 'unknown']);
+    if (p) fields.push([`Queries since ${ts(p.since)}`, `${p.queries.toLocaleString('en-GB')}, average ${p.average} ms, slowest ${p.slowestMs} ms\n${p.waited} had to wait for a free connection · ${p.opened} new connections (slowest ${p.slowestConnectMs} ms) · ${p.retries} retried`]);
+  }
   const menu = picked.list && picked.list.length > 1 ? [row(new StringSelectMenuBuilder().setCustomId('owner:dc_dbpick').setPlaceholder('Use another database…').addOptions(picked.list.slice(0, 25).map(x => ({ label: String(x.name || x.id).slice(0, 100), value: x.id, description: String(x.status || '').slice(0, 100) || undefined, default: x.id === picked.id }))))] : [];
   return { embeds: [ui.screen({ section: 'Discloud', title: 'Database', inline: true, fields, note, footer: 'Discloud also makes its own backup of the database every day and keeps about 7 (Diamond). Restoring one creates a new database, so it is done on Discloud, never from here.' })],
     components: [...menu,

@@ -106,6 +106,20 @@ async function sizeText() {
   } catch { return 'n/a'; }
 }
 
+/** Live numbers from the PostgreSQL server and the bot's own connections, for /owner > Discloud > Database. null when the bot is not on PostgreSQL. */
+async function liveNumbers() {
+  if (backend?.name !== 'postgres') return null;
+  const out = { version: null, connections: null, max: null, cache: null, pool: backend.poolInfo?.() || null };
+  try {
+    const r = await backend.one(`SELECT version() AS v,
+      (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()) AS connections,
+      current_setting('max_connections')::int AS max,
+      (SELECT round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 1) FROM pg_stat_database WHERE datname = current_database()) AS cache`);
+    if (r) Object.assign(out, { version: String(r.v).split(' ').slice(0, 2).join(' '), connections: Number(r.connections), max: Number(r.max), cache: r.cache == null ? null : Number(r.cache) });
+  } catch { /* the page still shows what it has */ }
+  return out;
+}
+
 const name = () => backend?.name || null;
 const active = () => backend;
 
@@ -330,7 +344,7 @@ async function endStreamSession(userId, guildId, sharedMs = 0) {
 }
 
 module.exports = {
-  init, flush, flushSync, run, selectOne, selectAll, dayOf, name, active, openPostgres, switched, MARKER, sizeText, withGate, swapBackend, useTestPostgres,
+  init, flush, flushSync, run, selectOne, selectAll, dayOf, name, active, openPostgres, switched, MARKER, sizeText, liveNumbers, withGate, swapBackend, useTestPostgres,
   startSession, endSession, getOpenSession,
   getUserStats, formatMs, streakInfo, DB_PATH,
   startStreamSession, endStreamSession,

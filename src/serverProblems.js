@@ -10,6 +10,7 @@
 const { EmbedBuilder } = require('discord.js');
 const { getGuildConfig } = require('./guildConfig');
 const expiry = require('./expiry');
+const { log } = require('./logger');
 
 const DAY = 86_400_000, MAX_DMS = 5, KEEP = 8;
 let client = null;
@@ -164,11 +165,25 @@ async function onResponse(request, response) {
   } catch { /* watching must never cause a problem of its own */ }
 }
 
+// Discord makes the bot wait when it sends or edits too much on one route. That wait is written down (once per 30 seconds per route),
+// because it is one way every answer behind it gets slow.
+const limitedAt = new Map();
+function onRateLimited(info) {
+  try {
+    const route = String(info?.route || info?.url || '?').replace(/\d{15,}/g, ':id').slice(0, 80), now = Date.now(), seen = limitedAt.get(route);
+    if (seen && now - seen.at < 30_000) { seen.skipped++; return; }
+    if (!seen && limitedAt.size >= 100) limitedAt.delete(limitedAt.keys().next().value);
+    limitedAt.set(route, { at: now, skipped: 0 });
+    log('WARN', 'Discord made the bot wait (rate limit)', { tag: 'DISCORD', route, waitMs: Math.round(info?.timeToReset ?? info?.retryAfter ?? 0), global: !!info?.global, ...(seen?.skipped ? { leftOutSinceLastLine: seen.skipped } : {}) });
+  } catch { /* watching must never cause a problem of its own */ }
+}
+
 /** Start watching Discord's answers. Called once when the bot is ready. */
 function init(c) {
   if (client === c) return;
   client = c;
   c.rest.on('response', onResponse);
+  c.rest.on('rateLimited', onRateLimited);
 }
 
 module.exports = { init, explain, describeAction, guildOf, onResponse, recent, notifyOn, tellOwner, note, _reset: () => { recentBy.clear(); sentBy.clear(); client = null; } };

@@ -1,5 +1,24 @@
 # Changelog
 
+## 5.38.3
+
+Found by reading the first log from 5.38.1, the Health screens and the database console on Discloud. Nothing in them showed a slow database. They did show one handler that answers Discord late, and that the database logging could say more.
+
+- **Accepting or denying an application answers Discord first.** A decision looked up the application, fetched the member, saved the decision and changed the role before Discord got any answer. Discord allows 3 seconds, so a slow role change showed staff "This interaction failed" although the decision went through. The 3.7 s `ap:drm` line in the log is this path. It now acknowledges first and does the rest as before. A message such as "someone else just decided this" is sent privately afterwards, as a follow-up.
+- **Opening a database connection is timed.** The bot closes idle database connections after 30 seconds and opens a new one when it needs one, which costs the first query after a quiet moment extra time. A connection that takes 300 ms or more now gets a "Slow database connection" line, one per 30 seconds.
+- **A dropped database connection is written down.** The bot already tried the query once more after half a second, without saying so. It now writes a line with the error code.
+- **One database line per hour.** "Database in the last hour" gives the number of queries, the average and slowest time, the most connections in use at once, how many queries had to wait for a free connection, how many new connections were opened, the slowest one, and how many retries there were.
+- **The Database page in /owner > Discloud shows more.** It said "Engine: unknown". It now shows the PostgreSQL version, how many of the server's connections are in use, the bot's own connections (open, idle, waiting), how often reads are answered from memory, and the same counts as the hourly line since the last one.
+
+## 5.38.2
+
+Members and staff were seeing "This interaction failed" and the bot felt slow, and the log could not say why. The 5.38.0 log showed only one real freeze in four hours and every slow answer had already been acknowledged, so the cause was not in what was written. This release removes one delay and makes the next log show the cause.
+
+- **Slash commands start at once.** A slash command waited for its Commands log message to reach Discord before it ran, and its 2.3 s safety acknowledgement only started after that wait. It no longer waits. (Buttons, menus and forms already did not.)
+- **"Answered too late" lines.** Every button, menu, form and command now has the time to its first answer measured from the moment Discord created it. When that is over 2.9 seconds the log says so by name, with the time, the time it took to reach the bot, how long the handler ran and the worst freeze just before: `Button: tk:open was answered too late: the person saw "This interaction failed"`. One line per kind per 10 minutes, with a count of the others. Nothing about how a click is answered has changed.
+- **Slow database queries are written down.** A query of a second or more gives a line with its time, how many queries were waiting for a free connection (the pool has 5) and the start of the query. One line per 30 seconds.
+- **Discord rate limits are written down.** When Discord makes the bot wait on a route (for example many edits to live posts), a line names the route and the wait. One line per route per 30 seconds.
+
 ## 5.38.1
 
 Found by reading the log from the first hours of 5.38.0.

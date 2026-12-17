@@ -490,11 +490,14 @@ async function reviewMessage(guild, st, app, pos, member) {
 }
 
 const appOf = (id) => database.selectOne('SELECT * FROM applications WHERE id = ?', [Number(id)]);
+/** Answers a staff member privately, whether Discord has been answered already or not. */
+const tell = (interaction, payload) => (interaction.deferred || interaction.replied ? interaction.followUp(payload) : interaction.reply(payload));
+
 async function loadFor(interaction, id, key = 'apps.review') {
   const app = await appOf(id);
-  if (!app || app.guild_id !== interaction.guild.id) { await interaction.reply({ content: 'That application no longer exists.', flags: eph }); return null; }
+  if (!app || app.guild_id !== interaction.guild.id) { await tell(interaction, { content: 'That application no longer exists.', flags: eph }); return null; }
   const st = settings(interaction.guild.id);
-  if (!may(interaction.member, st, key)) { await interaction.reply({ content: 'Only the application staff can do that.', flags: eph }); return null; }
+  if (!may(interaction.member, st, key)) { await tell(interaction, { content: 'Only the application staff can do that.', flags: eph }); return null; }
   return { app, st, pos: positionOf(st, app.position) || { id: app.position, label: app.position } };
 }
 
@@ -506,23 +509,24 @@ function reasonModal(kind, id, prefill = '') {
 
 /** Accept or deny. `reply` is how to answer the staff member; the status change is atomic, so two people pressing at once decide once. */
 async function decide(interaction, id, status, reason = null) {
+  await interaction.deferUpdate().catch(() => {});          // answer Discord first: the lookups and role changes below can take longer than its 3 seconds
   const g = await loadFor(interaction, id); if (!g) return true;
   const { app, st, pos } = g, guild = interaction.guild;
-  if (app.status !== 'pending') return interaction.reply({ content: `This application was already ${app.status}.`, flags: eph });
+  if (app.status !== 'pending') return tell(interaction, { content: `This application was already ${app.status}.`, flags: eph });
   const member = await guild.members.fetch(app.user_id).catch(() => null);
   const give = status === 'accepted' ? pos.roleId : pos.denyRoleId;
   const take = status === 'accepted' ? (pos.removeRoleIds || []).filter(id => guild.roles.cache.has(id)) : [];
   if (give) {
     const role = guild.roles.cache.get(give);
     const refused = role ? require('./roleGuard').refusal(guild, role) : 'The role for this position was deleted. Pick another in /setup > Applications.';
-    if (refused) return interaction.reply({ content: `⚠️ ${refused}`, flags: eph });
+    if (refused) return tell(interaction, { content: `⚠️ ${refused}`, flags: eph });
   }
   for (const id of take) {
     const role = guild.roles.cache.get(id);
-    if (role.managed || role.editable === false) return interaction.reply({ content: `⚠️ I can't take away ${role}: it is above my own role, or I am missing Manage Roles. Move my role higher in Server Settings > Roles.`, flags: eph });
+    if (role.managed || role.editable === false) return tell(interaction, { content: `⚠️ I can't take away ${role}: it is above my own role, or I am missing Manage Roles. Move my role higher in Server Settings > Roles.`, flags: eph });
   }
   const changed = await database.run("UPDATE applications SET status = ?, decided_by = ?, decided_at = ?, reason = ? WHERE id = ? AND status = 'pending'", [status, interaction.user.id, Date.now(), reason ? clip(reason, 800) : null, app.id]);
-  if (!changed) return interaction.reply({ content: 'Someone else just decided this application.', flags: eph });
+  if (!changed) return tell(interaction, { content: 'Someone else just decided this application.', flags: eph });
   const done = await appOf(app.id);
   let note = '';
   if (member) {
@@ -530,7 +534,6 @@ async function decide(interaction, id, status, reason = null) {
     if (give && !await member.roles.add(give, why).then(() => true).catch(() => false)) note += '\n⚠️ I could not give the role. Check that my role is above it and that I have Manage Roles.';
     if (take.length && !await member.roles.remove(take, why).then(() => true).catch(() => false)) note += '\n⚠️ I could not take away a role. Check that my role is above it and that I have Manage Roles.';
   } else if (give || take.length) note = '\nThe applicant has left the server, so no roles were changed.';
-  await interaction.deferUpdate().catch(() => {});
   await placeDecided(guild, st, done, pos, member);
   const wants = status === 'accepted' ? st.dm.accepted : st.dm.declined;
   if (wants) {

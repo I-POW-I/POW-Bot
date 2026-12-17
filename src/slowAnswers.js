@@ -55,6 +55,7 @@ const answering = (now = Date.now()) => [...inFlight].map(t => ({ what: t.key, m
 const slowest = (limit = 5, min = 3) => [...timings].filter(([, t]) => t.n >= min).map(([what, t]) => ({ what, n: t.n, avg: Math.round(t.sum / t.n), max: t.max })).sort((a, b) => b.avg - a.avg).slice(0, limit);
 
 const SLOW_MS = 1500;          // logged when a click reaches the bot later than this (little of Discord's 3 seconds is left)
+const TOO_LATE_MS = 2900;       // the first answer reached Discord after this long: the person sees "This interaction failed"
 const SLOW_HANDLE_MS = 3000;   // or takes longer than this to answer; pictures sent to Discord alone can take 2 seconds, so less is normal
 const REPEAT_MS = 10 * 60_000; // the same button or menu is written once per this long, with a count of the ones left out
 const lastWarn = new Map();
@@ -82,9 +83,19 @@ function forEdit(options) {
 function begin(interaction, label, { ackAfter = ACK_AFTER_MS } = {}) {
   const started = Date.now();
   const late = Math.max(0, started - (interaction.createdTimestamp || started));
-  let ack = null, timer = null;
+  let ack = null, timer = null, answeredAt = 0;
   const key = keyOf(interaction), token = { key, started };
   inFlight.add(token);
+
+  // When was the first answer (a reply, an update, a "thinking" or a form) accepted by Discord? Only watches: nothing is changed.
+  for (const name of ['reply', 'update', 'deferReply', 'deferUpdate', 'showModal']) {
+    const original = interaction[name];
+    if (typeof original === 'function') interaction[name] = function (...args) {
+      const result = original.apply(this, args);
+      if (!answeredAt) Promise.resolve(result).then(() => { if (!answeredAt) answeredAt = Date.now(); }, () => {});
+      return result;
+    };
+  }
 
   if (interaction.isMessageComponent?.() && GUARDED.test(interaction.customId || '')) {
     const update = interaction.update, reply = interaction.reply, showModal = interaction.showModal, realDefer = interaction.deferUpdate;
@@ -116,11 +127,21 @@ function begin(interaction, label, { ackAfter = ACK_AFTER_MS } = {}) {
     inFlight.delete(token);
     const took = Date.now() - started;
     addTiming(key, took);
+    // Discord shows "This interaction failed" when its first answer arrives after 3 seconds. Say so by name.
+    const answeredAfter = answeredAt ? answeredAt - (interaction.createdTimestamp || started) : null;
+    if (answeredAfter !== null && answeredAfter > TOO_LATE_MS) {
+      const left = warnNow(`late:${label}`);
+      if (left !== null) log('WARN', `${label} was answered too late: the person saw "This interaction failed"`, {
+        guild: interaction.guild?.name || 'DM', user: interaction.user?.tag,
+        firstAnswerAfter: `${answeredAfter} ms`, reachedBotAfter: `${late} ms`, handledIn: `${took} ms`, worstFreezeLately: `${recentFreezeMs()} ms`,
+        ...(left ? { leftOutSinceLastLine: left } : {}),
+      });
+    }
     if (late > SLOW_MS || took > SLOW_HANDLE_MS || ack) {
       const left = warnNow(label);
       if (left !== null) log('WARN', `${label} was slow to answer`, {
         guild: interaction.guild?.name || 'DM', user: interaction.user?.tag,
-        reachedBotAfter: `${late} ms`, handledIn: `${took} ms`, worstFreezeLately: `${recentFreezeMs()} ms`, ...(ack ? { acknowledged: 'automatically after 2 s' } : {}),
+        reachedBotAfter: `${late} ms`, ...(answeredAfter !== null ? { firstAnswerAfter: `${answeredAfter} ms` } : {}), handledIn: `${took} ms`, worstFreezeLately: `${recentFreezeMs()} ms`, ...(ack ? { acknowledged: 'automatically after 2 s' } : {}),
         ...(left ? { leftOutSinceLastLine: left } : {}),
       });
     }

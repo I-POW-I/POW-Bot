@@ -100,7 +100,7 @@ async function handle(interaction, client) {
       });
 
       // the bot owner's own /owner screens are never written to a server's log
-      if (interaction.commandName !== 'owner') await writeUseLog(client, interaction, 'cmdSlash', 0x5865F2, `/${interaction.commandName}`, cmdArgs ? [{ name: 'Options', value: cmdArgs.length > 1000 ? `${cmdArgs.slice(0, 997)}...` : cmdArgs, inline: false }] : []);
+      if (interaction.commandName !== 'owner') writeUseLog(client, interaction, 'cmdSlash', 0x5865F2, `/${interaction.commandName}`, cmdArgs ? [{ name: 'Options', value: cmdArgs.length > 1000 ? `${cmdArgs.slice(0, 997)}...` : cmdArgs, inline: false }] : []);
 
       // Staff commands are open to everyone in the / menu; who may run each one is decided here (Discord permission or a bot manager role, see src/featureAccess.js)
       const denied = require('../src/featureAccess').commandDenied(interaction);

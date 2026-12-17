@@ -17,6 +17,24 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.38.3', label: '5.38.3', covers: ['5.38.3'], title: 'POW-Bot 5.38.3 update',
+    added: [],
+    improved: [],
+    fixed: [
+      'Accepting or denying an application now answers Discord first, so a slow role change can no longer show "This interaction failed" on a decision that went through',
+    ],
+    removed: [],
+  },
+  {
+    id: '5.38.2', label: '5.38.2', covers: ['5.38.2'], title: 'POW-Bot 5.38.2 update',
+    added: [],
+    improved: [
+      'Slash commands no longer wait for the Commands log message to be sent before they start, so they answer a little sooner in servers that use that log',
+    ],
+    fixed: [],
+    removed: [],
+  },
+  {
     id: '5.38.1', label: '5.38.1', covers: ['5.38.1'], title: 'POW-Bot 5.38.1 update',
     added: [],
     improved: [],
