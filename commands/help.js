@@ -121,7 +121,7 @@ const CATEGORIES = [
     id: 'invites', label: 'Invites and message builder',
     text: [
       '**Invite tracking**: **`/setup` > Invites**. The bot sees which invite each new member used and keeps counts for who brought them (here, left, fake and bonus), with rules for new accounts, people who leave at once and people who come back. Staff can give roles at set counts and post joins in a log. **`/invites show | leaderboard | link`** are for everyone, and `who`, `adjust` and `reset` are for staff. It needs the **Manage Server** permission.',
-      '**Message builder**: **`/setup` > Message builder**. Write your own post with a title, text, an image, a colour and up to five buttons (a link, a role members can take or drop, or a private reply), and post it in any channel. You can change it later and the posted message updates.',
+      '**Message builder**: **`/setup` > Message builder**. Write your own post with a title, text, an image, a colour and up to five buttons (a link, a role members can take or drop, or a private reply), and post it in any channel. You can change it later and the posted message updates. **Send by DM** sends a message to members by direct message (test it on yourself first, and each DM has a Stop button).',
     ],
   },
   {

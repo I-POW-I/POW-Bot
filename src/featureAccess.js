@@ -61,6 +61,7 @@ const FIXED = {
   'people.birthdays': act('people', 'Birthdays for others', 'Set, change or remove anyone\'s birthday',   P.ManageGuild,      'Manage Server'),
   'people.alerts':  act('people', 'Alert shortcuts',      'The Manage buttons on /streamers, /free-games and /game-updates', P.ManageGuild, 'Manage Server'),
   'people.rooms':   act('people', 'Temporary voice rooms', 'Control anyone\'s join-to-create room',        P.ManageChannels,   'Manage Channels'),
+  'builder.dm':     { ...act('setup-community', 'Message builder: send by DM', 'Send a saved message to members by direct message', P.Administrator, 'Administrator'), risky: true },
 };
 
 /** The /setup pages that can hand over more than most: each is still its own Allowed / Not allowed option. */
@@ -244,7 +245,7 @@ const presetKeys = {
   events: () => ['event', 'giveaway', 'poll', 'suggestion', 'setup:events'],
 };
 const PRESETS = [
-  { id: 'head',       name: 'Head staff',      detail: 'The same as an admin, except the four risky setup pages' },
+  { id: 'head',       name: 'Head staff',      detail: 'The same as an admin, except the risky setup pages and sending by DM' },
   { id: 'full',       name: 'Same as an admin', detail: 'Everything, including the risky pages' },
   { id: 'moderators', name: 'Moderators',      detail: 'Moderation commands, tickets, raid mode, member tools, three setup pages' },
   { id: 'support',    name: 'Support team',    detail: 'Tickets and reviewing applications' },

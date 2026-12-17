@@ -5,14 +5,16 @@
  *   look     format, colour, image and thumbnail
  *   buttons  link, role and private reply buttons
  *   post     where it goes, post it, update it, take it down
+ *   dm       send it to members by direct message (engine: src/messageDms.js)
  *
  * customIds: setup:builder[:<action>[:<arg>]]   (arg is a message key, or <key>.<button number>)
  */
 
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, MessageFlags } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder, TextInputStyle, ChannelType, MessageFlags } = require('discord.js');
 const kit = require('./setupKit');
 const B = require('./messageBuilder');
 const looks = require('./ui/looks');
+const { duration } = require('./duration');
 const { audit } = require('./diagnostics');
 const { log } = require('./logger');
 
@@ -39,7 +41,7 @@ function viewMain(guild, key, note) {
   if (list.length) comps.push(menu('setup:builder:pick', 'Which message?', list.map(i => ({ label: clip(i.name, 100), value: i.key, description: `${B.FORMATS[i.format]}${i.messageId ? ' · posted' : ''}`, default: item && i.key === item.key }))));
   const k = item?.key;
   comps.push(row(...(item ? [button(`setup:builder:txt:${k}`, 'Wording', ButtonStyle.Primary), button(`setup:builder:look:${k}`, 'Look'), button(`setup:builder:btns:${k}`, 'Buttons'), button(`setup:builder:post:${k}`, 'Post', ButtonStyle.Success)] : []), ...(list.length < B.MAX_ITEMS ? [button('setup:builder:new', 'New message', ButtonStyle.Primary)] : [])));
-  comps.push(bar({ preview: item ? `setup:builder:pv:${k}` : null, back: ['home', 'Back'], extra: item ? [button(`setup:builder:dup:${k}`, 'Duplicate'), button(`setup:builder:rm:${k}`, 'Remove', ButtonStyle.Danger)] : [] }));
+  comps.push(bar({ preview: item ? `setup:builder:pv:${k}` : null, back: ['home', 'Back'], extra: item ? [button(`setup:builder:dup:${k}`, 'Duplicate'), button(`setup:builder:dm:${k}`, 'Send by DM'), button(`setup:builder:rm:${k}`, 'Remove', ButtonStyle.Danger)] : [] }));
   return { embeds: [embed], components: comps.slice(0, 5) };
 }
 
@@ -99,6 +101,27 @@ function viewPost(guild, key, note) {
   ] };
 }
 
+/** Send by DM: who gets it, a test to yourself, and the send. */
+async function viewDm(guild, key, note) {
+  const item = B.itemOf(guild.id, key); if (!item) return viewMain(guild, null, noteBad('That message no longer exists.'));
+  const D = require('./messageDms'), a = D.audience(item), job = D.jobOf(guild.id), r = await D.recipients(guild, item), ok = D.tested(item), last = item.dmLast;
+  const roles = a.roles.filter(id => guild.roles.cache.has(id));
+  const who = a.who === 'all' ? 'Everyone in the server' : a.who === 'roles' ? (roles.map(id => `<@&${id}>`).join(' ') || '*pick roles below*') : (a.people.length ? `${a.people.length} hand-picked` : '*pick members below*');
+  const links = (item.buttons || []).filter(b => b.kind === 'link').length, dropped = (item.buttons || []).length - links;
+  const state = job ? `Sending now: ${D.progress(job).done} of ${job.total} done${job.pausedUntil > Date.now() ? ` (paused until <t:${Math.floor(job.pausedUntil / 1000)}:t>: Discord asked the bot to slow down)` : `, about ${duration(job.queue.length * D.GAP_MS)} left`}`
+    : last ? `Last send <t:${Math.floor(last.at / 1000)}:R>: ${last.sent} delivered, ${last.closed} with DMs closed${last.failed ? `, ${last.failed} failed` : ''}${last.left ? `, ${last.left} had pressed Stop` : ''}${last.ended ? `. ${last.ended}.` : ''}` : 'Not sent yet';
+  const embed = screen({ section: SECTION, title: 'Send by DM', state: null, note,
+    intro: 'Send this message to members by direct message. Only people whose DMs are open to this server can get it. Every DM says which server sent it and has a Stop button. Send yourself a test first.',
+    fields: [['Message', item.name], ['Goes to', who], ['People', `${r.ids.length} would get it${r.left ? `, ${r.left} left out because they pressed Stop` : ''}`], ['Buttons', dropped ? `${links} link button${links === 1 ? '' : 's'} (role and reply buttons cannot work in a DM, so ${dropped} left out)` : `${links} link button${links === 1 ? '' : 's'}`],
+      ['Test', ok ? 'Sent to you. It is up to date.' : item.dmTest ? 'The message changed. Send yourself a test again.' : 'Not sent yet'], ['Status', state]] });
+  const comps = [menu(`setup:builder:dmwho:${key}`, 'Who gets it?', Object.entries(D.WHO).map(([value, label]) => ({ label, value, default: a.who === value })))];
+  if (a.who === 'roles') comps.push(row(new RoleSelectMenuBuilder().setCustomId(`setup:builder:dmroles:${key}`).setPlaceholder('Members with any of these roles').setMinValues(1).setMaxValues(D.ROLE_MAX).setDefaultRoles(...roles)));
+  if (a.who === 'people') comps.push(row(new UserSelectMenuBuilder().setCustomId(`setup:builder:dmpeople:${key}`).setPlaceholder('Pick members (up to 25)').setMinValues(1).setMaxValues(D.PICK_MAX).setDefaultUsers(...a.people.filter(id => guild.members.cache.has(id)))));
+  comps.push(row(button(`setup:builder:dmtest:${key}`, 'Send me a test', ButtonStyle.Primary), button(`setup:builder:dmgo:${key}`, r.ids.length ? `Send to ${r.ids.length} ${r.ids.length === 1 ? 'person' : 'people'}` : 'Send', ButtonStyle.Success, !ok || !r.ids.length || !!job), ...(job ? [button(`setup:builder:dm:${key}`, 'Refresh')] : [])));
+  comps.push(bar({ preview: `setup:builder:pv:${key}`, back: [`builder:main:${key}`, 'Back'] }));
+  return { embeds: [embed], components: comps };
+}
+
 const viewConfirm = (title, yes, no, text) => ({ embeds: [screen({ section: SECTION, title, state: null, intro: text, colour: kit.RED })], components: [row(button(yes, 'Yes, do it', ButtonStyle.Danger), button(no, 'No, keep it'))] });
 const VIEWS = { builder: (guild, user, note) => viewMain(guild, null, note) };
 
@@ -129,7 +152,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   if (action === 'pv') { const out = B.build(guild, item, { preview: true }); return interaction.reply(eph(out.send)); }
   if (action === 'dup') {
     await upd(); const list = B.items(guild.id); if (list.length >= B.MAX_ITEMS) return main(key, noteBad(`A server can have ${B.MAX_ITEMS} saved messages.`));
-    const k = B.newKey(list, item.name); B.saveItems(guild.id, [...list, { ...structuredClone(item), key: k, name: clip(`${item.name} copy`, 60), channelId: null, messageId: null }]); done('message duplicated', item.name); return main(k, noteGood('Copied. The copy is not posted anywhere.'));
+    const k = B.newKey(list, item.name); B.saveItems(guild.id, [...list, { ...structuredClone(item), key: k, name: clip(`${item.name} copy`, 60), channelId: null, messageId: null, dmTest: null, dmLast: null }]); done('message duplicated', item.name); return main(k, noteGood('Copied. The copy is not posted anywhere.'));
   }
   if (action === 'rm') return show(viewConfirm(`Remove ${item.name}?`, `setup:builder:rmy:${key}`, `setup:builder:main:${key}`, `This deletes the saved message.${item.messageId ? ' The posted copy stays in its channel until you delete it, but its buttons stop working.' : ''}`));
   if (action === 'rmy') { await upd(); B.saveItems(guild.id, B.items(guild.id).filter(i => i.key !== key)); done('message removed', item.name); return main(null, noteGood(`Removed **${item.name}**.`)); }
@@ -189,6 +212,35 @@ async function handle(interaction, { guild, by, action, arg }) {
     done('posted', item.name); return show(viewPost(guild, key, noteGood(`Posted in ${r.channel}.`)));
   }
   if (action === 'down') { await upd(); await B.removePost(guild, key); done('taken down', item.name); return show(viewPost(guild, key, noteGood('Taken down. The saved message is kept.'))); }
+  // send by DM
+  if (action.startsWith('dm')) {
+    const D = require('./messageDms'), access = require('./featureAccess');
+    await upd();
+    const denied = !require('./features').on('messageDms', guild.id) ? 'Sending messages by DM is switched off for this server.' : !access.canInteraction(interaction, 'builder.dm') ? access.why(guild.id, 'builder.dm') : null;
+    if (denied) return main(key, noteBad(denied));
+    const dm = (patch) => B.update(guild.id, key, { dm: { ...D.audience(item), ...patch } });
+    const page = (n) => viewDm(guild, key, n).then(show);
+    if (action === 'dm') return page();
+    if (action === 'dmwho') { const v = interaction.values[0]; if (D.WHO[v]) dm({ who: v }); return page(); }
+    if (action === 'dmroles') { dm({ roles: interaction.roles.map(r => r.id).filter(id => id !== guild.id) }); return page(noteGood('Saved.')); }
+    if (action === 'dmpeople') { dm({ people: interaction.users.filter(u => !u.bot).map(u => u.id) }); return page(noteGood('Saved.')); }
+    if (action === 'dmtest') {
+      const result = await D.sendTest(guild, item, interaction.user);
+      return page(result === 'sent' ? noteGood('Sent. Check your DMs.') : noteBad(result === 'closed' ? 'I could not DM you. Open your DMs for this server (Privacy Settings > Direct Messages) and try again.' : 'I could not send the test. Try again in a moment.'));
+    }
+    if (action === 'dmgo') {
+      const r = await D.recipients(guild, item);
+      if (!D.tested(item)) return page(noteBad('Send yourself a test first.'));
+      if (!r.ids.length) return page(noteBad('Nobody would get it. Pick who it goes to first.'));
+      return show(viewConfirm(`Send ${item.name} to ${r.ids.length} ${r.ids.length === 1 ? 'person' : 'people'}?`, `setup:builder:dmyes:${key}`, `setup:builder:dm:${key}`,
+        `One message goes out about every ${D.GAP_MS / 1000} seconds, so this takes about ${duration(r.ids.length * D.GAP_MS)}. A message cannot be taken back, and people whose DMs are closed will not get it.${r.left ? ` ${r.left} ${r.left === 1 ? 'person is' : 'people are'} left out because they pressed Stop.` : ''}`));
+    }
+    if (action === 'dmyes') {
+      const r = await D.start(guild, item, interaction.user.id);
+      if (!r.ok) return page(noteBad(r.text));
+      done('sending by DM started', `${item.name}: ${r.count} people`); return page(noteGood(`Sending to ${r.count} ${r.count === 1 ? 'person' : 'people'}. You can leave this page: it carries on, and the status here shows how far it got.`));
+    }
+  }
   log('WARN', 'Unknown builder setup action', { action });
   return false;
 }

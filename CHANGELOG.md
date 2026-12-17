@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.36.0
+
+A server could post a message from the Message builder in a channel, but could not send it to people. Staff asked for announcements that go straight to members, so the Message builder can now send a message by DM. Sending lots of DMs is the thing Discord watches bots for most, so it comes with a test step, a Stop button and a slow, saved send.
+
+- **Send by DM.** Open a message in /setup > Message builder and press **Send by DM**. Choose who gets it: everyone in the server, members who have any of the chosen roles, or hand-picked members (up to 25). Bots are never included. The page shows how many people would get it before anything is sent.
+- **Test first.** **Send me a test** sends the message to the person setting it up. The send button stays off until that has been done, and a change to the title, text, footer, colour, pictures or link buttons means testing again. Changing who it goes to does not.
+- **A confirm before it goes.** The confirm screen shows how many people, how long it will take and that a message cannot be taken back.
+- **Slow and saved.** One DM goes out about every 2 seconds. The send keeps its own copy of the message, so editing it while it runs changes nothing. The people still waiting are saved with the server, so a restart carries on where it stopped. Only one send runs per server at a time and one send is limited to 1000 people (use a role, or send in parts, for more). If Discord says DMs are being opened too fast, the send pauses for 10 minutes and stops for good after three pauses. The page shows the progress and, afterwards, how many were delivered, how many had closed DMs and how many failed.
+- **Every DM says who sent it and can be stopped.** The footer ends with "Sent by the staff of (server name)" and the last button is **Stop messages from this server**. Stop is remembered for that server only, is checked again before each DM (so it works half-way through a send) and survives **Delete my data** in /privacy. /privacy lists the servers a member stopped and has a menu to allow one again. The stops are deleted when the bot leaves the server.
+- **Buttons.** Link buttons go in the DM. Role and private reply buttons are left out, because they only work inside a server. The page says how many were left out.
+- **Who can send.** A new option in Who can do what, **Message builder: send by DM**, marked as risky. Administrators and the server owner can always use it. A bot manager role can be allowed (it is left out of the Head staff preset), and everyone else is turned away with the same message the other options use. The owner has a new switch, **Messages by DM**, in /owner > Features, for everyone or one server at a time.
+- **Nothing is changed for servers that do not use it.** The Message builder, the panels and the posts are exactly as before.
+
 ## 5.35.0
 
 The other-calls panels had fixed limits (3 panels, 4 calls on a panel, 8 people in a call), and a panel that got too tall was sent as a classic embed instead of a picture. They now split by what fits.

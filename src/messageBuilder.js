@@ -37,21 +37,22 @@ function newKey(list, base = 'message') {
 const safeUrl = (u) => { try { const x = new URL(String(u).trim()); return x.protocol === 'https:' || x.protocol === 'http:' ? x.toString().slice(0, 500) : null; } catch { return null; } };
 const fill = (text, guild) => String(text ?? '').replace(/\{server\}/gi, guild.name).replace(/\{members\}/gi, String(guild.memberCount ?? '')).replace(/\{date\}/gi, require('./timezone').stamp(guild.id).split(',')[0]);
 
-function buttonsOf(item, preview = false) {
+function buttonsOf(item, preview = false, tail = []) {
   const btns = (item.buttons || []).slice(0, MAX_BUTTONS).map((b, i) => {
     const x = new ButtonBuilder().setLabel(clip(b.label || 'Button', 80));
     if (b.emoji) x.setEmoji(b.emoji);
     if (b.kind === 'link') return x.setStyle(ButtonStyle.Link).setURL(safeUrl(b.url) || 'https://discord.com');
     return x.setStyle(STYLES[b.style] || ButtonStyle.Secondary).setCustomId(`mb:${b.kind === 'role' ? 'r' : 't'}:${item.key}:${i}`).setDisabled(preview);
   });
+  btns.push(...tail);   // buttons the caller adds after the message's own (the Stop button on a direct message)
   const rows = [];
   for (let i = 0; i < btns.length; i += 5) rows.push(new ActionRowBuilder().addComponents(...btns.slice(i, i + 5)));
   return rows;
 }
 
-/** The message to send: { send, edit, container }. */
-function build(guild, item, { preview = false } = {}) {
-  const text = fill(item.text, guild), footer = fill(item.footer, guild), spec = looks.parse(`${item.title ? `# ${fill(item.title, guild)}\n` : ''}${text}`), rows = buttonsOf(item, preview);
+/** The message to send: { send, edit, container }. `tail` is a list of extra buttons to put after the message's own. */
+function build(guild, item, { preview = false, tail = [] } = {}) {
+  const text = fill(item.text, guild), footer = fill(item.footer, guild), spec = looks.parse(`${item.title ? `# ${fill(item.title, guild)}\n` : ''}${text}`), rows = buttonsOf(item, preview, tail);
   const title = spec.title || '';   // the title field, or a first line that starts with #
   const colour = Number.isInteger(item.colour) ? item.colour : looks.COLOURS.blue;
   const image = item.image && safeUrl(item.image), thumb = item.thumb && safeUrl(item.thumb);
@@ -119,6 +120,7 @@ async function removePost(guild, key) {
 /** A press on a role button or a reply button. */
 async function handle(interaction) {
   const id = interaction.customId;
+  if (id?.startsWith('mbdm:')) return require('./messageDms').handle(interaction);   // the Stop button on a message sent by direct message
   if (!id?.startsWith('mb:') || !interaction.isButton() || !interaction.guild) return false;
   if (!require('./features').on('messageBuilder', interaction.guild.id)) { await interaction.reply({ content: 'This button is switched off right now.', flags: eph }); return true; }
   const [, kind, key, n] = id.split(':'), item = itemOf(interaction.guild.id, key), b = item?.buttons?.[Number(n)];

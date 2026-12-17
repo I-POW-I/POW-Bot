@@ -16,6 +16,17 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.36.0', label: '5.36', covers: ['5.36.0'], title: 'POW-Bot 5.36 update',
+    added: [
+      'Message builder: send a saved message to members by DM. Pick everyone, members with certain roles, or hand-picked members',
+      'Every DM says which server sent it and has a Stop button. Members can allow a server again in /privacy',
+      'Who can do what has a new option, "Message builder: send by DM", for bot manager roles (Administrators only until it is given out)',
+    ],
+    improved: [],
+    fixed: [],
+    removed: [],
+  },
+  {
     id: '5.35.0', label: '5.35', covers: ['5.35.0'], title: 'POW-Bot 5.35 update',
     added: [
       'Other calls: the extra panels are split into as many panels as needed, up to 10, so each one stays easy to read as a picture',

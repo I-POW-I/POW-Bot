@@ -49,6 +49,7 @@ const LIST = [
   { key: 'polls',           label: 'Polls',                  desc: 'The poll command',                                     commands: ['poll'] },
   { key: 'tickets',         label: 'Tickets',                desc: 'Ticket panels, private ticket channels, transcripts and ratings', commands: ['ticket', 'panel'] },
   { key: 'messageBuilder',  label: 'Message builder',        desc: 'Messages with buttons that staff design in /setup',              commands: [] },
+  { key: 'messageDms',      label: 'Messages by DM',         desc: 'Sending a Message builder message to members by direct message',  commands: [] },
   { key: 'invites',         label: 'Invite tracking',        desc: 'Who invited whom, invite counts, rewards and /invites',          commands: ['invites'] },
   { key: 'applications',    label: 'Applications',           desc: 'Staff and role applications, review posts and decisions',        commands: ['apply', 'application'] },
   { key: 'moderationTools', label: 'Moderation commands',    desc: 'Ban, kick, timeout, warn, purge, slowmode and the rest', commands: MOD },

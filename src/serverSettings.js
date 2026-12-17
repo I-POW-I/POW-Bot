@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 const UNDO_FOR = 7 * DAY, UNDO_KEEP = 3, UNDO_MAX_BYTES = 900_000;
 
 /** Saved per server but not a setting: what is happening now, or a record of something done. A reset leaves these alone. */
-const RUNTIME_KEYS = ['stats', 'lastChannelId', 'lockdown', 'locks', 'snapshotHoldUntil', 'digestLast', 'templateUndo', 'panelExtraPosts'];
+const RUNTIME_KEYS = ['stats', 'lastChannelId', 'lockdown', 'locks', 'snapshotHoldUntil', 'digestLast', 'templateUndo', 'panelExtraPosts', 'dmJob'];
 
 /** Inside these settings, a part that describes "right now" stays when the rest is reset. */
 const KEEP_INSIDE = {

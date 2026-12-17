@@ -108,6 +108,7 @@ module.exports = {
     await require('../src/messageStore').start();                 // deletes stored messages after 7 days
     for (const m of ['giveaways', 'autoposts', 'statChannels', 'serverEvents', 'roleTimers']) require(`../src/${m}`).start(client);   // community tools
     require('../src/applications').startTicker(client);     // deletes decided application posts after the delay a server chose
+    require('../src/messageDms').startSending(client);        // carries on with a message being sent by DM if the bot restarted part-way
     require('../src/inviteTracker').warmAll(client).catch(() => {});   // reads each tracking server's invite links once, so the first join can be placed
     require('../src/tickets').startTicker(client);          // remembers open tickets, pings staff when nobody has answered (/setup > Tickets)
     require('../src/health').start(client);                  // the weekly staff digest

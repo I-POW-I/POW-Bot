@@ -288,6 +288,11 @@ function migrations(dialect) {
       id: 21, name: 'screen share with others',
       sql: [`ALTER TABLE stream_sessions ADD COLUMN shared_ms ${INT}`],
     },
+    {
+      // Members who pressed Stop on a message a server sent them by direct message (one row per member and server)
+      id: 22, name: 'stopped server messages',
+      sql: [`CREATE TABLE IF NOT EXISTS dm_stops (guild_id TEXT NOT NULL, user_id TEXT NOT NULL, at ${INT} NOT NULL, PRIMARY KEY (guild_id, user_id))`],
+    },
   ];
 }
 
