@@ -1,5 +1,14 @@
 # Changelog
 
+## 5.38.0
+
+The 5.37.0 Commands log recorded every button press, so a server with a Commands log channel got a line for each press in /setup, tickets and everywhere else, with the raw button name as the title. That is too busy to be on by default.
+
+- **Buttons pressed starts switched off.** It is now a busy kind like Menus used and Forms submitted: off until a server ticks it in /setup > Logs > Commands log. Commands used is unchanged. The Everything ready-made set still turns it on, and Standard keeps it off. A server that had it on by default stops getting button lines until it ticks the kind again.
+- **Stat channel renames and temporary rooms stay out of Server changes.** With Who it records > This bot on, the bot renaming a stat channel (or making and removing a temporary voice room) was still written to the Server changes log, even when Stat channel names or Temporary voice rooms were switched off in Bot activity. Those two now only follow their own switches in Bot activity. Any other change the bot makes itself still shows in Server changes when This bot is on. The two wording lines on the This bot switch say the same.
+- **Join unposted release notes into one post (/owner > Announcements > Release notes).** A "Join all unposted" button and a menu to hand-pick two or more releases. The oldest comes first, the same line is only shown once, the title names the range (for example "POW-Bot 5.33 to 5.37 update"), and every release in it is ticked as posted when the post reaches a server. It starts in the Boxes style when that fits and as Text when it does not. When the releases together are longer than one post can hold (about 4,000 characters), it says so and asks for fewer.
+- **The Text style takes 4,000 characters.** Its message box was 1,500, which a joined post would not fit. The embed holds 4,096.
+
 ## 5.37.0
 
 Staff could see what members did through Discord's own logs, but not who changed the bot's settings or what people did with the bot. A change made in /setup was only recorded in the console and the bot owner's audit, so a server's staff could not tell who switched a feature off. Two new logs fix that, and every part of them can be switched on or off.

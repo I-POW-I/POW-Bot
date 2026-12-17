@@ -96,7 +96,7 @@ const EVENTS = {
   ],
   commands: [
     { key: 'cmdSlash',  label: 'Commands used',   desc: 'Every slash command, with its options and who used it' },
-    { key: 'cmdButton', label: 'Buttons pressed', desc: "Every press of one of this bot's buttons, in /setup, tickets, giveaways and everywhere else" },
+    { key: 'cmdButton', label: 'Buttons pressed', desc: "Every press of one of this bot's buttons, in /setup, tickets, giveaways and everywhere else (off until you switch it on)", quiet: true },
     { key: 'cmdSelect', label: 'Menus used',      desc: "Every dropdown menu choice on one of this bot's menus: which menu, not what was picked (off until you switch it on)", quiet: true },
     { key: 'cmdForm',   label: 'Forms submitted', desc: "Every pop-up form sent in on one of this bot's screens: which form, never the text typed in (off until you switch it on)", quiet: true },
   ],
@@ -146,7 +146,7 @@ const OFF = {
   caseBan: 'Bans made with /ban or in Discord are not shown in the mod log (they are still saved as cases).', caseSoftban: 'Softbans are not shown in the mod log (still saved as cases).', caseUnban: 'Unbans are not shown in the mod log (still saved as cases).',
   caseKick: 'Kicks are not shown in the mod log (still saved as cases).', caseTimeout: 'Timeouts are not shown in the mod log (still saved as cases).', caseUntimeout: 'Lifted timeouts are not shown in the mod log (still saved as cases).',
   caseWarn: 'Warnings are not shown in the mod log (still saved as cases).', caseOther: 'Channel locks and slowmode are not shown.',
-  cmdSlash: 'You will not see who used which command.', cmdButton: 'You will not see button presses. This log is very busy, so most servers keep it off.',
+  cmdSlash: 'You will not see who used which command.', cmdButton: 'You will not see button presses. This log is very busy, so it starts switched off.',
   cmdSelect: 'You will not see dropdown menu choices. This log is very busy, so most servers keep it off.', cmdForm: 'You will not see pop-up forms being sent in. The text typed in is never logged either way.',
   channels: 'Channel creation, deletion and permission changes are not shown, so you cannot tell who changed what.', roles: 'Role changes are not shown. Someone giving a role more power would go unnoticed.',
   memberroles: 'You will not see roles given to or taken from members.', nicknames: 'Nickname changes are not shown.', emoji: 'Emoji and sticker changes are not shown.', invites: 'You will not see who made or deleted invites.',

@@ -80,7 +80,10 @@ module.exports = {
     await require('../src/antinuke').onEntry(entry, guild).catch(err => log('WARN', 'Anti-nuke check failed', { guild: guild.name, err }));
     const group = groupOf(entry.action);
     if (!group || !enabled(guild.id, group)) return;
-    if (entry.executorId === guild.client.user.id && !includesOwn(guild.id)) return;   // the bot renaming its own stat channels or making temporary voice channels would fill the log
+    if (entry.executorId === guild.client.user.id) {
+      if (!includesOwn(guild.id)) return;
+      if (/^(Stat channel|Join to create)/.test(entry.reason || '')) return;   // the stat channel renames and temporary rooms have their own switches in Bot activity, never here
+    }
     if (entry.action === AuditLogEvent.MemberUpdate) {   // only nickname changes: timeouts are cases, and other member changes are not logged
       if (!entry.changes?.some(c => c.key === 'nick')) return;
     }

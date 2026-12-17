@@ -89,7 +89,7 @@ const STYLES = {
   },
   update: {
     label: 'Update', emoji: '📣', desc: 'A general announcement about the bot',
-    fields: [field('title', 'Title', { max: 100 }), field('body', 'Message', { long: true, max: 1500 })],
+    fields: [field('title', 'Title', { max: 100 }), field('body', 'Message', { long: true, max: 4000 })],
     render: (v) => ({ embeds: [new EmbedBuilder().setColor(COLOURS.update).setTitle(v.title).setDescription(v.body).setFooter({ text: 'POW-Bot' })] }),
     kind: 'update',
   },

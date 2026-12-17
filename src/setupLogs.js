@@ -407,7 +407,7 @@ async function handle(interaction, { guild, by, action, arg }) {
     const on = !logs.includesOwn(guild.id);
     setGuildConfig(guild.id, { logIncludeOwn: on });
     done("this bot's own changes in the server log", on ? 'logged' : 'left out');
-    return respond(interaction, viewType(guild, by, 'server', noteGood(on ? 'Channel and role changes this bot makes itself are logged here too, so stat channel names and temporary voice channels will show up every time they change. To see them somewhere quieter, use the Stat channel names and Temporary voice rooms kinds in Bot activity instead.' : 'Channel and role changes this bot makes itself are left out of this log. Who changed the bot\'s settings is in Bot settings changes.')));
+    return respond(interaction, viewType(guild, by, 'server', noteGood(on ? 'Other channel and role changes this bot makes itself are logged here too. Stat channel names and temporary voice rooms are not: they have their own switches in Bot activity.' : 'Channel and role changes this bot makes itself are left out of this log. Who changed the bot\'s settings is in Bot settings changes.')));
   }
   if (action === 'bots') {
     const on = getGuildConfig(guild.id).logBotMessages !== true;
@@ -446,7 +446,7 @@ async function handle(interaction, { guild, by, action, arg }) {
   // who it records
   if (action === 'who') return who();
   if (action === 'whot') {
-    if (arg === 'self') return logs.includesOwn(guild.id) ? (setGuildConfig(guild.id, { logIncludeOwn: false }), done("this bot's own changes", 'left out'), who(noteGood('Changes this bot makes itself are left out.'))) : (setGuildConfig(guild.id, { logIncludeOwn: true }), done("this bot's own changes", 'logged'), who(noteGood('Channel and role changes this bot makes itself are logged too, so stat channel names and temporary voice channels will show up in the Server changes log every time they change.')));
+    if (arg === 'self') return logs.includesOwn(guild.id) ? (setGuildConfig(guild.id, { logIncludeOwn: false }), done("this bot's own changes", 'left out'), who(noteGood('Changes this bot makes itself are left out.'))) : (setGuildConfig(guild.id, { logIncludeOwn: true }), done("this bot's own changes", 'logged'), who(noteGood('Other channel and role changes this bot makes itself are logged too. Stat channel names and temporary voice rooms are not: they have their own switches in Bot activity.')));
     if (!logs.WHO.some(w => w.key === arg)) return who();
     const off = logs.whoOff(guild.id), left = off.has(arg);
     left ? off.delete(arg) : off.add(arg);

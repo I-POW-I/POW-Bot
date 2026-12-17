@@ -123,19 +123,21 @@ const dateOf = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /** Every release with whether it was posted, the next one to post first in the menu. */
 function viewReleases(note) {
-  const list = releaseNotes.all(), next = releaseNotes.nextToPost();
+  const list = releaseNotes.all(), next = releaseNotes.nextToPost(), waiting = releaseNotes.unposted().slice(-25);
   const lines = list.slice(0, 12).map(r => `${releaseNotes.postedAt(r.id) ? `✅ posted ${dateOf(releaseNotes.postedAt(r.id))}` : '⬜ not posted'} · **${r.title}**${next?.id === r.id ? ' ← next' : ''}`);
   if (list.length > 12) lines.push(`…and ${list.length - 12} older (in the menus below)`);
   const options = list.slice(0, 25).map(r => ({ label: r.title.slice(0, 100), value: r.id, description: (releaseNotes.postedAt(r.id) ? `Posted ${dateOf(releaseNotes.postedAt(r.id))}` : 'Not posted yet').slice(0, 100) }));
   return {
     content: null,
     embeds: [ui.screen({ section: 'Announcements', title: 'Release notes', note,
-      intro: 'One post for each update, written for members. Pick one to preview it, change the style, edit the text and choose where it goes. The full CHANGELOG entry is one tap away.',
+      intro: 'One post for each update, written for members. Pick one to preview it, change the style, edit the text and choose where it goes. The full CHANGELOG entry is one tap away. Several not posted yet? Join them into one post: all of them with the button, or hand-picked with the last menu. Each one is ticked as posted once the joined post is sent.',
       fields: [['Releases', lines.join('\n')]] })],
     components: [
       row(new StringSelectMenuBuilder().setCustomId('owner:ann_relpick').setPlaceholder('Pick a release to post').addOptions(options)),
       row(new StringSelectMenuBuilder().setCustomId('owner:ann_reltoggle').setPlaceholder('Tick or untick a release (if you posted it yourself)').addOptions(options)),
-      row(btn('owner:announce', 'Back')),
+      ...(waiting.length >= 2 ? [row(new StringSelectMenuBuilder().setCustomId('owner:ann_relmergepick').setPlaceholder('Or pick the releases to join into one post').setMinValues(2).setMaxValues(waiting.length)
+        .addOptions(waiting.map(r => ({ label: r.title.slice(0, 100), value: r.id, description: 'Not posted yet' }))))] : []),
+      row(btn('owner:announce', 'Back'), ...(waiting.length >= 2 ? [btn('owner:ann_relmerge', `Join all ${waiting.length} unposted`, ButtonStyle.Primary)] : [])),
     ],
   };
 }
@@ -359,6 +361,19 @@ async function handle(interaction, client) {
     if (!r) { await respond(interaction, viewReleases('That release is not in the list any more.')); return true; }
     const id = newDraft(uid, releaseNotes.DEFAULT_STYLE, releaseNotes.valuesFor(r, releaseNotes.DEFAULT_STYLE), r.id);
     await respond(interaction, viewPreview(id, drafts.get(id), releaseNotes.postedAt(r.id) ? `⚠️ This one was already posted on ${dateOf(releaseNotes.postedAt(r.id))}.` : null));
+    return true;
+  }
+  if (action === 'ann_relmerge' || action === 'ann_relmergepick') {
+    const ids = action === 'ann_relmerge' ? releaseNotes.unposted().slice(-25).map(r => r.id) : interaction.values;
+    const r = releaseNotes.merged(ids);
+    if (!r) { await respond(interaction, viewReleases('Pick at least two releases to join.')); return true; }
+    const boxes = releaseNotes.valuesFor(r, 'sections'), fits = !announcements.build('sections', boxes).error && announcements.STYLES.sections.fields.every(f => (boxes[f.id] || '').length <= f.max);
+    const style = fits ? 'sections' : 'update', values = releaseNotes.valuesFor(r, style);
+    if ((values.body || '').length > 4000 || announcements.build(style, values).error) { await respond(interaction, viewReleases(`Those ${ids.length} releases are too long for one post (about ${(values.body || '').length} characters, the limit is 4000). Join fewer of them, for example with the menu.`)); return true; }
+    const id = newDraft(uid, style, values, r.id);
+    const note = [`Joined ${r.parts.length} releases (${r.label}). The same line is only shown once.`, fits ? null : 'Too long for the Boxes style, so it starts as Text.', ids.some(i => releaseNotes.postedAt(i)) ? '⚠️ Some of these were already posted.' : null].filter(Boolean).join('\n');
+    audit({ action: 'Release notes joined', actor: interaction.user, details: r.parts.join(', ') });
+    await respond(interaction, viewPreview(id, drafts.get(id), note));
     return true;
   }
   if (action === 'ann_reltoggle') {

@@ -7,6 +7,7 @@
  *
  * Every update adds its entry at the TOP of RELEASES, with the same version as package.json. `npm run check` fails when it is missing.
  * `covers` lists the CHANGELOG versions a post is about, so one post can sum up several small releases.
+ * Several posts that were never sent can also be joined into one from the Release notes screen (see `merged`).
  */
 
 const fs = require('fs');
@@ -15,6 +16,16 @@ const globalConfig = require('./globalConfig');
 
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
+  {
+    id: '5.38.0', label: '5.38', covers: ['5.38.0'], title: 'POW-Bot 5.38 update',
+    added: [],
+    improved: [],
+    fixed: [
+      'Buttons pressed in the Commands log now starts switched off, like menus and forms, because it records every button press. Tick it in /setup > Logs if you want it',
+      'Stat channel renames and temporary voice rooms no longer show in the Server changes log when "This bot" is on. They only follow their own switches in Bot activity',
+    ],
+    removed: [],
+  },
   {
     id: '5.37.0', label: '5.37', covers: ['5.37.0'], title: 'POW-Bot 5.37 update',
     added: [
@@ -205,8 +216,23 @@ const POST_STYLES = {
 };
 const DEFAULT_STYLE = 'sections';
 
+const MERGE = 'merge:';
+
+/** Several releases as one post: the oldest first, the same line only once, a title that names the range. */
+function merged(ids) {
+  const picked = RELEASES.filter(r => ids.includes(r.id)).reverse();
+  if (picked.length < 2 || picked.length !== new Set(ids).size) return null;
+  const once = (key) => [...new Set(picked.flatMap(r => r[key]))];
+  const from = picked[0].label.split(' to ')[0], to = picked[picked.length - 1].label.split(' to ').pop();
+  return {
+    id: `${MERGE}${picked.map(r => r.id).join('+')}`, label: `${from} to ${to}`, title: `POW-Bot ${from} to ${to} update`,
+    covers: [...picked].reverse().flatMap(r => r.covers), parts: picked.map(r => r.id),
+    added: once('added'), improved: once('improved'), fixed: once('fixed'), removed: once('removed'),
+  };
+}
+
 const all = () => RELEASES;
-const get = (id) => RELEASES.find(r => r.id === id) || null;
+const get = (id) => (String(id).startsWith(MERGE) ? merged(String(id).slice(MERGE.length).split('+')) : RELEASES.find(r => r.id === id) || null);
 const lineText = (list) => list.join('\n');
 
 /** The lines as one text with a heading for each part: used by the Text and Plain styles. */
@@ -230,11 +256,19 @@ function fullEntry(r, file = path.join(__dirname, '..', 'CHANGELOG.md')) {
   return found.length ? found.join('\n\n') : null;
 }
 
-const postedAt = (id) => Number(globalConfig.get().announce.releasesPosted[id]) || 0;
-const markPosted = (id) => globalConfig.update(s => { s.announce.releasesPosted[id] = Date.now(); });
+const postedOne = (id) => Number(globalConfig.get().announce.releasesPosted[id]) || 0;
+/** When a release was posted (0 = not yet). A merged post counts as posted when every release in it was. */
+const postedAt = (id) => {
+  const r = String(id).startsWith(MERGE) ? get(id) : null;
+  return r ? (r.parts.every(postedOne) ? Math.min(...r.parts.map(postedOne)) : 0) : postedOne(id);
+};
+const markPosted = (id) => globalConfig.update(s => { for (const one of (String(id).startsWith(MERGE) ? get(id)?.parts : null) || [id]) s.announce.releasesPosted[one] = Date.now(); });
 const clearPosted = (id) => globalConfig.update(s => { delete s.announce.releasesPosted[id]; });
+
+/** Every release that is not posted yet, the oldest first. */
+const unposted = () => [...RELEASES].reverse().filter(r => !postedAt(r.id));
 
 /** The release that is not posted yet and is the oldest, so catching up goes in order. */
 const nextToPost = () => [...RELEASES].reverse().find(r => !postedAt(r.id)) || null;
 
-module.exports = { RELEASES, POST_STYLES, DEFAULT_STYLE, all, get, asText, valuesFor, fullEntry, postedAt, markPosted, clearPosted, nextToPost };
+module.exports = { RELEASES, POST_STYLES, DEFAULT_STYLE, all, get, merged, asText, valuesFor, fullEntry, postedAt, markPosted, clearPosted, unposted, nextToPost };
