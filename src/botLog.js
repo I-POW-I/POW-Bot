@@ -92,12 +92,22 @@ function split(action) {
   return i > 0 ? { area: a.slice(0, i), what: a.slice(i + 2) } : { area: null, what: a };
 }
 
+// The shared channel maker reports "channels created for <page>", then the page reports its own "... channels made" for the
+// same click. Only the first is written, so one click is one entry.
+const madeJust = new Map();
+const SAME_CLICK_MS = 5000;
+
 /** Called by diagnostics.audit for every recorded change. Only a real server (with channels) can have a log. */
 function fromAudit({ action, actor, guild, details, content, before }) {
   if (!guild?.id || !guild.channels) return;
   const kind = classify(action);
   if (!kind) return;
   const user = actor && typeof actor === 'object' && actor.id ? actor : null;
+  const who = `${guild.id}|${user?.id || ''}`, now = Date.now();
+  if (/^Setup: channels created for /.test(action)) {
+    madeJust.set(who, now);
+    if (madeJust.size > 200) for (const [k, at] of madeJust) if (now - at > SAME_CLICK_MS) madeJust.delete(k);
+  } else if (/channels? made$/.test(action) && now - (madeJust.get(who) || 0) < SAME_CLICK_MS) return;
   const { area, what } = split(action);
   const fields = [];
   if (area) fields.push({ name: 'Where', value: area });

@@ -17,6 +17,15 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.38.1', label: '5.38.1', covers: ['5.38.1'], title: 'POW-Bot 5.38.1 update',
+    added: [],
+    improved: [],
+    fixed: [
+      'Making channels from /setup is now one entry in Bot settings changes, not two',
+    ],
+    removed: [],
+  },
+  {
     id: '5.38.0', label: '5.38', covers: ['5.38.0'], title: 'POW-Bot 5.38 update',
     added: [],
     improved: [],

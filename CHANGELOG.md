@@ -1,5 +1,12 @@
 # Changelog
 
+## 5.38.1
+
+Found by reading the log from the first hours of 5.38.0.
+
+- **One click, one entry.** Pressing the button that makes channels in /setup (for example the application channels) wrote two entries in Bot settings changes: one from the shared channel maker and one from the page. Only the first is written now. The console log and the owner audit are unchanged.
+- **The freeze reading on slow answers is current.** A slow-answer line says how long the bot was frozen "lately", but the reading was only reset when a slow answer happened to be written, so it could show a freeze from 40 minutes earlier (the 3.2 s shown on the "My card" button was the 3.1 s freeze from 16:58). It is now reset every 10 seconds, so it covers the last 10 to 20 seconds.
+
 ## 5.38.0
 
 The 5.37.0 Commands log recorded every button press, so a server with a Commands log channel got a line for each press in /setup, tickets and everywhere else, with the raw button name as the title. That is too busy to be on by default.

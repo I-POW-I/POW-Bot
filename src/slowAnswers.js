@@ -26,6 +26,7 @@ function recentFreezeMs() {
   } catch { return null; }
 }
 recentFreezeMs();
+setInterval(recentFreezeMs, 10_000).unref();   // so "lately" really is the last 10 to 20 seconds, not everything since the last slow answer was written
 
 // What is being answered right now, and how long each kind of command or button takes (since the last restart).
 // The freeze log reads the first to say what the bot was in the middle of; Health shows the second as "slowest".
