@@ -17,6 +17,18 @@ const globalConfig = require('./globalConfig');
 /** Newest first. One entry per post. Lines are plain text, one thing each, without a bullet. */
 const RELEASES = [
   {
+    id: '5.39.0', label: '5.39', covers: ['5.39.0'], title: 'POW-Bot 5.39 update',
+    added: [],
+    improved: [
+      'In /setup > Logs, the Ignore lists page now goes Back to the page you opened it from: a log, Who it records or More options',
+      'In /setup > Logs, the full log check is opened from the Logs page only, so its Back button always returns there',
+    ],
+    fixed: [],
+    removed: [
+      'The Message filters, Raid protection and Security Check Point buttons under Logs > More options, and the Auto roles button under Welcome extras. Each has its own place in the /setup menu, and a Back button there could not return to the page you had come from',
+    ],
+  },
+  {
     id: '5.38.3', label: '5.38.3', covers: ['5.38.3'], title: 'POW-Bot 5.38.3 update',
     added: [],
     improved: [],

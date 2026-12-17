@@ -1,5 +1,18 @@
 # Changelog
 
+## 5.39.0
+
+A clean-up of the owner panel and /setup after clicking through every page with a script and checking where each Back button lands. Several went somewhere other than the page you came from, and a few pages had the wrong heading. Nothing here changes what the bot does for members.
+
+- **Health is headed Health and goes back to Monitor.** Its screens (Freeze history, Restart history, Slowest answers, Recent errors) were headed "Owner · Owner tools" and their Back went to the Owner tools page in the Control group. They are now headed Health, Back on Health goes to Monitor and Back on the lists goes to Health. Usage is headed Usage. A server's tools page is headed Servers and goes back to that server.
+- **Recent errors goes back to where you opened it.** From Health it goes back to Health, from Usage back to Usage. It always went to Usage before.
+- **Release notes has a working Back button.** It pointed at an id nothing handled, so it did nothing.
+- **Links that could not lead back are gone.** Owner tools no longer has a Health button (Health is in Monitor), Health no longer has a Discloud button (Discloud is in Control), the Deploy page no longer links to Release notes and Restart history, and Alert rules no longer links to Quiet hours (the Alerts page has it).
+- **Maintenance and features and Features are one page.** Features now holds the maintenance mode button and shows when maintenance is on. The seven quick switches that were on the old page are gone: they switched the same settings as the Features list. Re-register commands and Back up now (with the backup status) moved to Owner tools. The bot admin permission is called Features too.
+- **Servers > Support is called Contact a server**, so it no longer clashes with The bot > Support server.
+- **/setup > Logs.** Ignore lists goes back to the page you opened it from. The full log check is opened from Logs only. The Message filters, Raid protection and Security Check Point buttons under More options are removed, and so is the Auto roles button under Welcome extras: each is on the /setup menu and its Back button goes there.
+- **Checked and left alone.** The dropdown that will not close when you click its arrow is a bug in Discord's own app (it does the same in Discord's settings), so the bot cannot change it. Press Esc or click outside the dropdown. "Buttons pressed" in the Commands log has been off by default since 5.38.0.
+
 ## 5.38.3
 
 Found by reading the first log from 5.38.1, the Health screens and the database console on Discloud. Nothing in them showed a slow database. They did show one handler that answers Discord late, and that the database logging could say more.

@@ -15,7 +15,7 @@ const btn = (id, label, style = ButtonStyle.Secondary, disabled = false) => new 
 const clip = (t, n) => String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t);
 const nameOf = (client, id) => client?.guilds?.cache?.get(id)?.name || `Server ${id}`;
 
-ui.helpFor('features', 'Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked). Settings stay saved.\n\nOpen a feature to switch it off everywhere, lock it for a server, or put it in beta so only the servers you pick can use it.');
+ui.helpFor('features', 'Maintenance mode pauses the bot for everyone except you and your bot admins, and shows them your message.\n\nEvery feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked). Settings stay saved.\n\nOpen a feature to switch it off everywhere, lock it for a server, or put it in beta so only the servers you pick can use it.');
 ui.helpFor('approval', 'With approval on, a server that adds the bot cannot use it until you approve it. You get a DM with Approve and Block buttons, and you can also pick a waiting server here. Servers already in were approved when you switched this on.\n\nBlock servers by ID stops a server from using the bot at all.');
 function viewList(note) {
   const lines = features.LIST.map(f => {
@@ -23,7 +23,9 @@ function viewList(note) {
     const beta = features.inBeta().includes(f.key) ? features.betaGuilds(f.key).length : null;
     return `${features.offEverywhere(f.key) ? '🔴' : '🟢'} **${f.label}**: ${features.offEverywhere(f.key) ? 'off everywhere' : 'on'}${beta !== null ? `, 🧪 in beta, open to ${beta} server${beta === 1 ? '' : 's'}` : ''}${locked ? `, locked off in ${locked} server${locked === 1 ? '' : 's'}` : ''}`;
   });
-  const embed = ui.screen({ section: 'Features', title: 'Features', note, intro: ['Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked).', '', ...lines].join('\n').slice(0, 3900) });
+  const globalConfig = require('./globalConfig'), m = globalConfig.get().maintenance;
+  const maintenance = m.enabled ? `🔧 **Maintenance mode is on** since <t:${Math.floor(m.since / 1000)}:R>.${m.message ? ` Everyone except you and your bot admins sees: "${m.message}"` : ''}` : null;
+  const embed = ui.screen({ section: 'Features', title: 'Features', note, colour: m.enabled ? AMBER : BLUE, intro: [maintenance, 'Every feature can be switched off for the whole bot, or locked off for one server. A switched-off feature answers with your wording (Messages, Switched off and blocked).', '', ...lines].filter(x => x !== null).join('\n').slice(0, 3900) });
   // Discord allows 25 options in one menu, so a long list is split across several.
   const menus = [];
   for (let i = 0; i < features.LIST.length; i += 25) {
@@ -32,7 +34,7 @@ function viewList(note) {
       .setPlaceholder(menus.length ? `Open a feature (${part[0].label} onwards)…` : 'Open a feature…')
       .addOptions(part.map(f => ({ label: f.label, value: f.key, description: clip(f.desc, 100) })))));
   }
-  return { embeds: [embed], components: [...menus, row(ui.helpButton('features'), btn('owner:to:grp_control', 'Back'))] };
+  return { embeds: [embed], components: [...menus, row(btn('owner:mt_toggle', m.enabled ? 'Turn maintenance OFF' : 'Turn maintenance ON', m.enabled ? ButtonStyle.Success : ButtonStyle.Danger), ui.helpButton('features'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 function viewFeature(key, client, note) {

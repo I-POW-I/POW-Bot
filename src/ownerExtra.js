@@ -56,7 +56,7 @@ async function serverTools(guild, note) {
   return { embeds: [embed], components: [
     ...lockMenus.map(m => row(m)),
     row(btn(`owner:x_look:${guild.id}`, `Format: ${look ? { auto: 'Smart', card: 'Images', embed: 'Embeds' }[look] : 'server choice'}`, ButtonStyle.Primary),
-      btn(`owner:x_export:${guild.id}`, 'Export data'), btn(`owner:x_erase:${guild.id}`, 'Erase data…', ButtonStyle.Danger), btn('owner:to:servers', 'Back to servers')),
+      btn(`owner:x_export:${guild.id}`, 'Export data'), btn(`owner:x_erase:${guild.id}`, 'Erase data…', ButtonStyle.Danger), btn(`owner:rp_srv:${guild.id}`, 'Back to the server')),
     row(btn(`owner:x_loglock:${guild.id}`, cfg.logLocks?.guilds?.[guild.id] ? 'Unlock log settings here' : 'Lock log settings here', cfg.logLocks?.guilds?.[guild.id] ? ButtonStyle.Success : ButtonStyle.Secondary),
       btn(`owner:x_loglockall:${guild.id}`, cfg.logLocks?.all ? 'Unlock log settings everywhere' : 'Lock log settings everywhere', cfg.logLocks?.all ? ButtonStyle.Success : ButtonStyle.Secondary)),
   ] };
@@ -75,16 +75,24 @@ const days = (v) => `${v} ${v === 1 ? 'day' : 'days'}`;
 const dayName = (n) => new Date(n * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 const ui = require('./ownerUi');
-ui.helpFor('tools', 'Small jobs for the bot owner. Stat check shows how one member\'s voice days and streaks add up, to check a number. Test update sources reads the newest post from every game source. Switch commands off turns slash commands off for everyone.\n\nSave data now writes everything to the database straight away. Erase a member removes what is stored about one person, in every server or one.');
+ui.helpFor('tools', 'Small jobs for the bot owner. Stat check shows how one member\'s voice days and streaks add up, to check a number. Test update sources reads the newest post from every game source. Switch commands off turns slash commands off for everyone. Re-register commands wipes and re-creates them; use it if one looks out of date.\n\nSave data now writes everything to the database straight away. Back up now sends a backup to your DMs. Erase a member removes what is stored about one person, in every server or one.');
 ui.helpFor('health', 'How responsive the bot is right now: typical and worst delays, the longest freeze, the database, memory and the Discord ping. Delays are measured since this was last opened or the bot restarted.\n\nMeasure again takes a fresh reading. Recent errors lists what went wrong lately.\n\nFreeze history lists every moment the bot could not answer for half a second or more, with what it was answering and which background job had just run. Restart history says why each start happened. Slowest shows which commands and buttons take longest. The Discloud button opens the host page (bot owner only).');
+function backupLine(b) {
+  if (!b?.lastAt && !b?.error) return 'weekly, none sent yet';
+  const sent = b.lastAt ? `last sent ${ts(b.lastAt)} (${(b.size / 1048576).toFixed(1)} MB, ${b.scope})` : 'none sent yet';
+  const cut = b.leftOut?.length ? `\nLeft out to fit Discord's size limit: ${b.leftOut.join(', ')}.` : '';
+  const near = b.full >= 60 ? `\nIt is ${b.full}% of Discord's upload limit and will stop fitting as the bot grows.` : '';
+  return `weekly, ${sent}${cut}${near}${b.error ? `\nThe last attempt failed: ${b.error}` : ''}`;
+}
 function toolsView(note) {
   return { embeds: [ui.screen({ section: 'Owner tools', title: 'Owner tools', note, intro: 'Small jobs for the bot owner.', fields: [
     ['Stat check', 'Look at how one member\'s voice days and streaks add up, to check a number.'],
-    ['Health', 'How responsive the bot is, memory and the database.'],
     ['Test update sources', 'Reads the newest post from every game source (Steam, Minecraft, Riot, Fortnite) and shows what worked.'],
+    ['Re-register commands', 'Wipes and re-creates the slash commands. Use it if one looks out of date.'],
+    ['Back up now', `Sends a backup to your DMs. ${backupLine(globalConfig.get().backup)}`],
     ['Erase a member', 'Removes what is stored about one person, in every server or one.']] })],
-  components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_health', 'Health'), btn('owner:x_src', 'Test update sources'), btn('owner:x_cmds', 'Switch commands off')),
-    row(btn('owner:x_save', 'Save data now'), btn('owner:mb_start', 'Erase a member…'), ui.helpButton('tools'), btn('owner:to:grp_control', 'Back'))] };
+  components: [row(btn('owner:x_stat', 'Stat check', ButtonStyle.Primary), btn('owner:x_src', 'Test update sources'), btn('owner:x_cmds', 'Switch commands off'), btn('owner:op_cmds', 'Re-register commands')),
+    row(btn('owner:x_save', 'Save data now'), btn('owner:op_backup', 'Back up now'), btn('owner:mb_start', 'Erase a member…'), ui.helpButton('tools'), btn('owner:to:grp_control', 'Back'))] };
 }
 
 /** Commands the owner can switch off for everyone (the owner and bot admins can still use them). /owner and /setup can never be switched off. */
@@ -182,8 +190,8 @@ async function healthView(client, userId = null) {
       ...(plan ? [{ name: 'Discloud plan', value: hx.planText(plan), inline: true }] : []),
     );
   return { embeds: [embed], components: [
-    row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), ui.helpButton('health'), btn('owner:x_tools', 'Back')),
-    row(btn('owner:x_health_freezes', 'Freeze history'), btn('owner:x_health_restarts', 'Restart history'), btn('owner:x_health_slow', 'Slowest'), ...(userId && require('./permissions').isOwner(userId) ? [btn('owner:dc_open', 'Discloud')] : [])),
+    row(btn('owner:x_health', 'Measure again', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), ui.helpButton('health'), btn('owner:to:grp_monitor', 'Back')),
+    row(btn('owner:x_health_freezes', 'Freeze history'), btn('owner:x_health_restarts', 'Restart history'), btn('owner:x_health_slow', 'Slowest')),
   ] };
 }
 
@@ -238,14 +246,14 @@ function usageView(days = 30, client = null, note) {
   const periods = row(...PERIODS.map(p => btn(`owner:x_stats:${p}`, p === 365 ? 'Year' : `${p} days`, p === days ? ButtonStyle.Primary : ButtonStyle.Secondary)));
   const keep = new StringSelectMenuBuilder().setCustomId(`owner:x_ret:${days}`).setPlaceholder(`How long to keep usage numbers: ${usage.retentionDays()} days`)
     .addOptions(usage.RETENTION_CHOICES.map(n => ({ label: n === 365 ? '12 months' : n === 730 ? '2 years' : `${n} days`, value: String(n), default: n === usage.retentionDays() })));
-  return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}:again`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
+  return { embeds: [embed], components: [periods, row(keep), row(btn('owner:x_errors:usage', 'Recent errors', ButtonStyle.Primary), btn(`owner:x_stats:${days}:again`, 'Refresh'), btn('owner:to:grp_monitor', 'Back'))] };
 }
 
 /** One list screen under Health: a title, the lines (or a sentence when there are none), and a way back. */
 function healthList(title, lines, empty, footer) {
   const embed = new EmbedBuilder().setColor(BLUE).setTitle(title).setDescription(lines.length ? lines.join('\n\n').slice(0, 3900) : empty);
   if (footer) embed.setFooter({ text: footer });
-  return { embeds: [embed], components: [row(btn('owner:x_health', 'Back to Health', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'), btn('owner:x_tools', 'Back'))] };
+  return { embeds: [embed], components: [row(btn('owner:x_health', 'Back to Health', ButtonStyle.Primary), btn('owner:x_errors', 'Recent errors'))] };
 }
 const freezeView = () => {
   const hx = require('./healthExtra');
@@ -260,12 +268,12 @@ const slowView = () => {
     'Since the last restart. Only the kind of command or button is kept, never who pressed it.');
 };
 
-function errorsView() {
+function errorsView(from) {
   const list = require('./diagnostics').getRecentErrors();
   const embed = new EmbedBuilder().setColor(list.length ? RED : GREEN).setTitle('Recent errors')
     .setDescription(list.length ? list.slice(0, 12).map(e => `${ts(e.at)} ${String(e.text).replace(/\s+/g, ' ').slice(0, 160)}`).join('\n') : 'No errors since the last restart.')
     .setFooter({ text: 'The last 25 are kept in memory and cleared on restart. The full detail is in the console logs.' });
-  return { embeds: [embed], components: [row(btn('owner:x_stats:30', 'Back to usage'), btn('owner:op_logs', 'Console logs'), btn('owner:home', 'Home'))] };
+  return { embeds: [embed], components: [row(from === 'usage' ? btn('owner:x_stats:30', 'Back to usage', ButtonStyle.Primary) : btn('owner:x_health', 'Back to Health', ButtonStyle.Primary), btn('owner:op_logs', 'Console logs'), btn('owner:home', 'Home'))] };
 }
 
 async function handle(interaction, client) {
@@ -310,7 +318,7 @@ async function handle(interaction, client) {
       if (require('./usageStats').setRetention(n)) audit({ action: 'Usage numbers kept', actor: by, details: `${n} days` });
       await interaction.update(usageView(parts[2], client || interaction.client, require('./usageStats').retentionDays() === n ? `Usage numbers are now kept for ${n} days.` : null)); return true;
     }
-    case 'x_errors': await interaction.update(errorsView()); return true;
+    case 'x_errors': await interaction.update(errorsView(parts[2])); return true;
     case 'x_look': {
       const cur = globalConfig.get().uiOverrides?.[guild.id] || null, next = LOOKS[(LOOKS.indexOf(cur) + 1) % LOOKS.length];
       globalConfig.update(s => { s.uiOverrides = s.uiOverrides || {}; if (next) s.uiOverrides[guild.id] = next; else delete s.uiOverrides[guild.id]; });

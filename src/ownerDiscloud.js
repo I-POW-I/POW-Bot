@@ -134,7 +134,7 @@ function viewDeploy() {
     ['Posts not sent yet', (() => { const n = notes.RELEASES.filter(r => !notes.postedAt(r.id)).length; return n ? `${n} release post${n === 1 ? '' : 's'}` : 'None'; })()],
     ['Recent starts', starts.length ? starts.map(r => `${ts(r.at)} · ${r.reason}`).join('\n') : 'None recorded yet'],
   ];
-  return { embeds: [ui.screen({ section: 'Discloud', title: 'Deploy', fields })], components: [backRow(btn('owner:ann_rel', 'Release notes'), btn('owner:x_health_restarts', 'Restart history'))] };
+  return { embeds: [ui.screen({ section: 'Discloud', title: 'Deploy', fields })], components: [backRow()] };
 }
 
 // ---- snapshots and the code backup

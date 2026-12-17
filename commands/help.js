@@ -159,7 +159,7 @@ const OWNER_CATEGORY = {
     '**Servers**: every server, details, leave or block.',
     '**Alerts**: where errors and changes go, mute, console digest, memory restart.',
     '**Bot status**: add, edit, reorder and remove the rotating status line.',
-    '**Announcements**, **Maintenance and features**, **Blocked users and servers**, **Recent changes**.',
+    '**Announcements**, **Features** (maintenance mode and every feature switch), **Blocked users and servers**, **Recent changes**.',
     '**Messages**: reword anything the bot says, or lock a message so servers cannot change it. **Scheduled tasks**, **Server inspector** (one server\'s settings, permission problems and recent warnings) and **Restore from backup** are in the same menu.',
     '**Feeds**: how every server\'s feeds are doing, a switch for Reddit, RSS, YouTube and Shorts, and a check that reads a real example of each from the machine the bot runs on. **Templates**: the review queue for templates servers want to share. **Servers** > **Limits** raises or lowers what one server may create.',
     '**Settings** (on a server\'s page): everything that server has saved, in words. Change the common settings from that server\'s own channels and roles, reset an area or the whole server (settings and watch lists only, never member data), and undo a reset for 7 days. **Features** can also be put in **beta** for chosen servers. **Blocked** users and servers can be blocked for a set time.',

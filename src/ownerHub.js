@@ -2,7 +2,7 @@
  * The bot owner's control panel, opened with /owner.
  *
  * One private screen with a menu of sections instead of a long list of subcommands:
- *   Overview · Servers · Alerts · Bot status · Announcements · Maintenance & features ·
+ *   Overview · Servers · Alerts · Bot status · Announcements · Features (with maintenance mode) ·
  *   Blocked users & servers · Recent changes
  * plus Restart, Console logs and Send digest on the home screen.
  *
@@ -44,13 +44,6 @@ const ephemeral = [MessageFlags.Ephemeral];
 const ts = (ms, s = 'R') => `<t:${Math.floor(ms / 1000)}:${s}>`;
 const n  = (v) => Number(v || 0).toLocaleString('en-GB');
 
-const FEATURES = {
-  streamerAlerts: 'Streamer alerts (Twitch / Kick / YouTube)', gameAlerts: 'Game alerts (free games and patch notes)',
-  raidProtection: 'Raid protection (join floods, raid mode, account age gate)', autoMod: 'AutoMod (message filters)', checkpoint: 'Security Check Point (trap channel)',
-  cardPanels: 'Image panels (the panel, member cards, Wrapped, leaderboard and alert posts drawn as images instead of embeds)',
-  modernPanels: 'Container screens (the /setup and /owner screens as containers, Discord\'s Components V2, instead of embeds; screens already open keep their format)',
-};
-
 const SECTIONS = [
   { key: 'overview',  group: 'monitor', emoji: '📊', label: 'Overview',                 desc: 'System, usage, services and safety settings' },
   { key: 'alerts',    group: 'monitor', emoji: '🔔', label: 'Alerts',                   desc: 'Where alerts go, mute, console digest, memory restart' },
@@ -59,7 +52,7 @@ const SECTIONS = [
   { key: 'audit',     group: 'monitor', emoji: '🧾', label: 'Recent changes',           desc: 'What was changed through the bot, and by whom' },
   { key: 'servers',   group: 'servers', emoji: '🌐', label: 'Servers',                  desc: 'Every server the bot is in' },
   { key: 'approval',  group: 'servers', emoji: '✅', label: 'Server approval',          desc: 'Approve new servers, block servers by ID', ownerOnly: true },
-  { key: 'support',   group: 'servers', emoji: '🛟', label: 'Support',                  desc: 'Look at one server and message its owner' },
+  { key: 'support',   group: 'servers', emoji: '🛟', label: 'Contact a server',         desc: 'Look at one server and message its owner' },
   { key: 'blocks',    group: 'servers', emoji: '⛔', label: 'Blocked users and servers', desc: 'Stop someone using the bot', ownerOnly: true },
   { key: 'status',    group: 'bot',     emoji: '💬', label: 'Bot status',               desc: 'The rotating status line under the bot\'s name', ownerOnly: true },
   { key: 'messages',  group: 'bot',     emoji: '✉️', label: 'Messages',                 desc: 'The wording of what the bot says: presets, your own text, locks', ownerOnly: true },
@@ -67,11 +60,10 @@ const SECTIONS = [
   { key: 'feeds',     group: 'bot',     emoji: '📰', label: 'Feeds',                    desc: 'How feeds are doing, a switch for each source, and a check', ownerOnly: true },
   { key: 'templates', group: 'bot',     emoji: '🗂️', label: 'Templates',                desc: 'Review server templates that servers want to share', ownerOnly: true },
   { key: 'kit',       group: 'bot',     emoji: '🏠', label: 'Support server',           desc: 'Build and run the POW-Bot support server in the server you are in', ownerOnly: true },
-  { key: 'control',   group: 'control', emoji: '🛠️', label: 'Maintenance and features', desc: 'Maintenance mode, global switches, commands', ownerOnly: true },
-  { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Switch any feature off for the whole bot or one server', ownerOnly: true },
+  { key: 'features',  group: 'control', emoji: '🧩', label: 'Features',                 desc: 'Maintenance mode, and switching any feature off for the whole bot or one server', ownerOnly: true },
   { key: 'tasks',     group: 'control', emoji: '⏰', label: 'Scheduled tasks',          desc: 'Backups, checks and restarts at times you choose', ownerOnly: true },
   { key: 'discloud',  group: 'control', emoji: '☁️', label: 'Discloud',                 desc: 'The host: status, plan, RAM, backups, database and terminal', ownerOnly: true },
-  { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, health, the update-source test, switching commands off and saving data', ownerOnly: true },
+  { key: 'tools',     group: 'control', emoji: '🧰', label: 'Owner tools',              desc: 'Stat check, the update-source test, commands, backup and saving data', ownerOnly: true },
   { key: 'database',  group: 'data',    emoji: '🗄️', label: 'Database',                 desc: 'PostgreSQL or file, dry run, backup and switch', ownerOnly: true },
   { key: 'access',    group: 'control', emoji: '🔑', label: 'Access',                   desc: 'What bot admins can and cannot do', ownerOnly: true },
 ];
@@ -110,9 +102,10 @@ const back = (to = 'home', label = 'Back') => btn(to === 'home' ? 'owner:home' :
 
 /** What each kind of owner button belongs to, for the "Owner · Section" line at the top of a screen. */
 const PREFIX_SECTION = {
-  ann_: 'Announcements', x_: 'Owner tools', db_: 'Database', acc_: 'Access', sp_: 'Support', fx_: 'Features', ap_: 'Features', tk_: 'Scheduled tasks', lm_: 'Limits',
+  ann_: 'Announcements', x_health: 'Health', x_errors: 'Health', x_stats: 'Usage', x_ret: 'Usage',
+  x_srv: 'Servers', x_lock: 'Servers', x_loglock: 'Servers', x_look: 'Servers', x_export: 'Servers', x_erase: 'Servers', x_: 'Owner tools', db_: 'Database', acc_: 'Access', sp_: 'Contact a server', fx_: 'Features', ap_: 'Features', tk_: 'Scheduled tasks', lm_: 'Limits',
   lg_: 'Logs', msg_: 'Messages', tp_: 'Templates', kit_: 'Support server', fd_: 'Feeds', ss_: 'Settings', mb_: 'Members', au_: 'Recent changes',
-  mt_: 'Maintenance and features', blk_: 'Blocked users and servers', st_: 'Bot status', dc_: 'Discloud', rp_: 'Servers',
+  mt_: 'Features', blk_: 'Blocked users and servers', st_: 'Bot status', dc_: 'Discloud', rp_: 'Servers',
 };
 function sectionLabel(parts) {
   const action = parts[1];
@@ -147,7 +140,6 @@ const uptimeText = (sec) => duration(sec * 1000);
 ui.helpFor('servers', 'Every server the bot is in, biggest first. Pick one to see its details, message its owner, make the bot leave or block it.\n\nRefresh panels everywhere updates the voice panel in every server.');
 ui.helpFor('alerts', 'Where the bot tells you about errors and problems: a private webhook channel, DMs to you, or both. Send test checks it works. Mute stops error alerts for an hour.\n\nAlert rules and Quiet hours choose what is sent and when. Digest and memory set the console digest and the memory auto-restart.');
 ui.helpFor('status', 'The rotating status line under the bot\'s name. Add your own, pick a ready-made set, change how fast it rotates and whether it shuffles. Only totals are ever shown, never a server, channel or member.\n\nReset goes back to the built-in statuses.');
-ui.helpFor('control', 'Maintenance mode pauses the bot for everyone except you and your bot admins, and shows them your message. The switches turn a feature off in every server at once. Settings stay saved.\n\nMore switches are under Features. Re-registering commands wipes and re-creates the slash commands; use it if one looks out of date.');
 ui.helpFor('blocks', 'Stop a user or a server from using the bot, for a time or for good. Unblock lists who is blocked so you can allow them again. Server approval is where new servers are approved.');
 ui.helpFor('audit', 'The last changes made in /owner and /setup that matter: who, what and where. Export saves the whole list as a CSV file.');
 function viewHome(client, userId, note) {
@@ -379,7 +371,7 @@ function viewAlertRules(userId, note) {
     pick('owner:al_rcat', 'Which alert…', cats.map(c => [c.key, c.label]), cat.key),
     pick('owner:al_rmode', 'What should it do…', Object.entries(alerts.MODES), r.mode),
     pick('owner:al_rto', 'Where should it go…', Object.entries(alerts.DESTS), r.to),
-    row(btn('owner:al_rreset', 'Reset all to default', ButtonStyle.Danger, !Object.keys(globalConfig.get().alerts.rules || {}).length), btn('owner:al_quiet', 'Quiet hours…'), btn('owner:al_view', 'Back to alerts')),
+    row(btn('owner:al_rreset', 'Reset all to default', ButtonStyle.Danger, !Object.keys(globalConfig.get().alerts.rules || {}).length), btn('owner:al_view', 'Back to alerts')),
   ] };
 }
 
@@ -592,28 +584,6 @@ async function viewStatusOne(client, id, note) {
 const statusTextModal = (customId, title, value = '') => new ModalBuilder().setCustomId(customId).setTitle(title).addComponents(
   row(new TextInputBuilder().setCustomId('text').setLabel('Status text').setStyle(TextInputStyle.Short).setRequired(true).setMaxLength(presence.MAX_TEXT).setValue(String(value).slice(0, presence.MAX_TEXT)).setPlaceholder('{servers} servers')));
 
-function backupLine(b) {
-  if (!b?.lastAt && !b?.error) return 'weekly, none sent yet';
-  const sent = b.lastAt ? `last sent ${ts(b.lastAt)} (${(b.size / 1048576).toFixed(1)} MB, ${b.scope})` : 'none sent yet';
-  const cut = b.leftOut?.length ? `\nLeft out to fit Discord's size limit: ${b.leftOut.join(', ')}.` : '';
-  const near = b.full >= 60 ? `\nIt is ${b.full}% of Discord's upload limit and will stop fitting as the bot grows.` : '';
-  return `weekly, ${sent}${cut}${near}${b.error ? `\nThe last attempt failed: ${b.error}` : ''}`;
-}
-
-function viewControl(note) {
-  const cfg = globalConfig.get(), m = cfg.maintenance, f = cfg.features;
-  const embed = ui.screen({ section: 'Maintenance and features', title: 'Maintenance and features', state: m.enabled ? 'on' : 'off', colour: m.enabled ? AMBER : BLUE, note,
-    intro: m.enabled ? `Maintenance mode is on since ${ts(m.since)}.${m.message ? ` Everyone except you and your bot admins sees: "${m.message}"` : ''}` : 'Maintenance mode pauses the bot for everyone except you. The switches below turn a feature off in every server at once.',
-    fields: [...Object.entries(FEATURES).map(([k, label]) => [label, f[k] !== false ? 'On' : 'Off']), ['Backup', backupLine(cfg.backup)]], inline: true });
-  return { embeds: [embed], components: [
-    row(btn('owner:mt_toggle', m.enabled ? 'Turn maintenance OFF' : 'Turn maintenance ON', m.enabled ? ButtonStyle.Success : ButtonStyle.Danger),
-      btn('owner:ft:streamerAlerts', `Streamer alerts: ${f.streamerAlerts !== false ? 'ON' : 'OFF'}`, f.streamerAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary),
-      btn('owner:ft:gameAlerts', `Game alerts: ${f.gameAlerts !== false ? 'ON' : 'OFF'}`, f.gameAlerts !== false ? ButtonStyle.Success : ButtonStyle.Secondary)),
-    row(...['raidProtection', 'autoMod', 'checkpoint', 'cardPanels', 'modernPanels'].map(k => btn(`owner:ft:${k}`, `${{ raidProtection: 'Raid protection', autoMod: 'AutoMod', checkpoint: 'Check Point', cardPanels: 'Image panels', modernPanels: 'Containers' }[k]}: ${f[k] !== false ? 'ON' : 'OFF'}`, f[k] !== false ? ButtonStyle.Success : ButtonStyle.Secondary))),
-    row(btn('owner:op_cmds', 'Re-register commands'), btn('owner:op_backup', 'Back up now'), ui.helpButton('control'), back(groupOf('control'))),
-  ] };
-}
-
 const maintenanceModal = () => new ModalBuilder().setCustomId('owner:mt_modal').setTitle('Maintenance mode').addComponents(
   row(new TextInputBuilder().setCustomId('message').setLabel('Message shown to users (optional)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(300).setPlaceholder('The bot is being updated and will be back shortly.')));
 
@@ -720,7 +690,6 @@ async function openSection(interaction, client, key) {
     case 'announce': return show(interaction, ownerAnnounce.viewHome());
     case 'tools':    return show(interaction, require('./ownerExtra').toolsView());
     case 'discloud': await interaction.deferUpdate(); return show(interaction, await require('./ownerDiscloud').viewHome());
-    case 'control':  return show(interaction, viewControl());
     case 'blocks':   return show(interaction, viewBlocks());
     case 'database': await interaction.deferUpdate(); return show(interaction, await require('./ownerDatabase').view());
     case 'audit':    return show(interaction, viewAudit());
@@ -786,7 +755,7 @@ async function handleComponent(interaction, client) {
       const message = interaction.fields.getTextInputValue('message').trim();
       globalConfig.update(s => { s.maintenance = { enabled: true, message, since: Date.now(), by: interaction.user.tag }; });
       audit({ action: 'Maintenance mode ON', actor: interaction.user, details: message || undefined });
-      await show(interaction, viewControl('Maintenance mode is on.'));
+      await show(interaction, require('./ownerFeatures').viewList('Maintenance mode is on.'));
       return true;
     }
     if (action === 'blk_modal') {
@@ -899,26 +868,18 @@ async function handleComponent(interaction, client) {
       await interaction.deferUpdate();
       const res = await require('./backup').run(client);
       audit({ action: 'Backup requested', actor: interaction.user, details: res.ok ? 'sent' : res.error });
-      await show(interaction, viewControl(res.ok ? `The backup was sent to your DMs.${res.leftOut?.length ? ` To fit Discord's size limit it leaves out: ${res.leftOut.join(', ')}.` : ''}` : `The backup failed: ${res.error}`));
+      await show(interaction, require('./ownerExtra').toolsView(res.ok ? `The backup was sent to your DMs.${res.leftOut?.length ? ` To fit Discord's size limit it leaves out: ${res.leftOut.join(', ')}.` : ''}` : `The backup failed: ${res.error}`));
       return true;
     }
     case 'mt_toggle': {
       if (globalConfig.isMaintenance()) {
         globalConfig.update(s => { s.maintenance = { enabled: false, message: '', since: null, by: interaction.user.tag }; });
         audit({ action: 'Maintenance mode OFF', actor: interaction.user });
-        await show(interaction, viewControl('Maintenance mode is off.'));
+        await show(interaction, require('./ownerFeatures').viewList('Maintenance mode is off.'));
       } else await interaction.showModal(maintenanceModal());
       return true;
     }
-    case 'ft': {
-      const feature = parts[2];
-      if (!FEATURES[feature]) return true;
-      const now = globalConfig.featureEnabled(feature);
-      globalConfig.update(s => { s.features[feature] = !now; });
-      audit({ action: `Feature ${!now ? 'enabled' : 'disabled'}: ${feature}`, actor: interaction.user });
-      await show(interaction, viewControl());
-      return true;
-    }
+    case 'ft': await show(interaction, require('./ownerFeatures').viewList()); return true;   // the old quick switches moved into the Features list; an old message just opens it
     case 'blk_add':    await interaction.showModal(blockModal()); return true;
     case 'blk_rmview': await show(interaction, viewUnblock()); return true;
     case 'st_new':     await show(interaction, viewStatusNew()); return true;
@@ -988,4 +949,4 @@ async function confirmed(interaction, client, nonce) {
   return false;
 }
 
-module.exports = { open, handleComponent, SECTIONS, GROUPS, _pending: pending, _views: { viewServer, viewGroup, viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewControl, viewBlocks, viewAudit } };
+module.exports = { open, handleComponent, SECTIONS, GROUPS, _sectionLabel: sectionLabel, _pending: pending, _views: { viewServer, viewGroup, viewAlertRules, viewAlertQuiet, viewStatusPacks, viewHome, viewServers, viewAlerts, viewStatus, viewBlocks, viewAudit } };

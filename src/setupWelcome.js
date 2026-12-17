@@ -143,7 +143,7 @@ function viewExtras(guild, note) {
   return {
     embeds: [embed],
     components: [
-      new ActionRowBuilder().addComponents(button('setup:welcome:dmt', 'Edit welcome message'), button('setup:welcome:bk', 'Edit welcome back text'), button('setup:autorole', 'Auto roles…')),
+      new ActionRowBuilder().addComponents(button('setup:welcome:dmt', 'Edit welcome message'), button('setup:welcome:bk', 'Edit welcome back text')),
       bar({ toggle: { id: 'setup:welcome:dm', on: !!c.welcomeDm }, back: ['welcome', 'Back'] }),
     ],
   };

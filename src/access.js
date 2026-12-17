@@ -30,11 +30,11 @@ const CAPS = [
   { key: 'announce',      label: 'Announcements',             desc: 'Send announcements to servers',                                    admin: false },
   { key: 'limits',        label: 'Server limits',             desc: 'Raise or lower what one server may create',                        admin: false },
   { key: 'blocks',        label: 'Block list',                desc: 'Block and unblock users and servers',                              admin: false },
-  { key: 'control',       label: 'Maintenance and features',  desc: 'Maintenance mode and the global switches',                         admin: false },
+  { key: 'control',       label: 'Features',  desc: 'Maintenance mode and switching features off',                         admin: false },
   { key: 'commands',      label: 'Re-register commands',      desc: 'Wipe and register the slash commands again',                       admin: false },
   { key: 'backup',        label: 'Back up now',               desc: 'Send a backup to the owner',                                       admin: false },
   { key: 'health',        label: 'Health screen',             desc: 'Delays, memory, database and backup at a glance',                  admin: true },
-  { key: 'support',       label: 'Support tools',             desc: 'Look at one server and message its owner',                         admin: true },
+  { key: 'support',       label: 'Contact a server',          desc: 'Look at one server and message its owner',                         admin: true },
   { key: 'tools',         label: 'Owner tools',               desc: 'Stat check, health, the update-source test, switching commands off and saving data',                      admin: false },
   { key: 'database',      label: 'Database',                  desc: 'Check, test, switch and export the database',                      admin: false },
 ];

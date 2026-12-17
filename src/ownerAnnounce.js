@@ -137,7 +137,7 @@ function viewReleases(note) {
       row(new StringSelectMenuBuilder().setCustomId('owner:ann_reltoggle').setPlaceholder('Tick or untick a release (if you posted it yourself)').addOptions(options)),
       ...(waiting.length >= 2 ? [row(new StringSelectMenuBuilder().setCustomId('owner:ann_relmergepick').setPlaceholder('Or pick the releases to join into one post').setMinValues(2).setMaxValues(waiting.length)
         .addOptions(waiting.map(r => ({ label: r.title.slice(0, 100), value: r.id, description: 'Not posted yet' }))))] : []),
-      row(btn('owner:announce', 'Back'), ...(waiting.length >= 2 ? [btn('owner:ann_relmerge', `Join all ${waiting.length} unposted`, ButtonStyle.Primary)] : [])),
+      row(btn('owner:to:announce', 'Back'), ...(waiting.length >= 2 ? [btn('owner:ann_relmerge', `Join all ${waiting.length} unposted`, ButtonStyle.Primary)] : [])),
     ],
   };
 }
